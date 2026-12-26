@@ -41,6 +41,7 @@ internal sealed partial class BrowserForm
         Shown += delegate { ArrangeHeaders(); };
         appMenu.Items.Add("新しいタブ", null, async delegate { await OpenHome(); });
         appMenu.Items.Add("閲覧履歴", null, delegate { ShowHub("history"); });
+        appMenu.Items.Add("Dashテンプレート", null, delegate { ShowHub("templates"); });
         appMenu.Items.Add(new ToolStripSeparator());
         var toggle = new ToolStripMenuItem("縦型タブ", null, delegate { ChangeLayout(!verticalTabs, false); });
         appMenu.Items.Add(toggle);
@@ -48,8 +49,6 @@ internal sealed partial class BrowserForm
         appMenu.Items.Add("すべてのウィンドウを表示", null, delegate {
             foreach (var window in session.Windows.ToArray()) window.Reveal();
         });
-        appMenu.Items.Add(new ToolStripSeparator());
-        session.Notifications.AddMenuItems(appMenu, false);
         appMenu.Items.Add(new ToolStripSeparator());
         appMenu.Items.Add("設定…", null, delegate { ShowHub("settings"); });
         appMenu.Items.Add("終了", null, async delegate { await session.ExitApplication(); });

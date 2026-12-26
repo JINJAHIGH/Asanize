@@ -112,7 +112,7 @@ internal sealed class NotificationBridge : IDisposable
             Trusted(tab.View.CoreWebView2.Source);
     }
 
-    internal void AddMenuItems(ContextMenuStrip menu, bool includeTools = true)
+    internal void AddMenuItems(ContextMenuStrip menu)
     {
         var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知");
         menu.Opening += delegate { stories.Checked = storiesEnabled; };
@@ -136,7 +136,6 @@ internal sealed class NotificationBridge : IDisposable
             if (SaveOption(option, enable)) UnreadEnabled = enable;
         };
         menu.Items.Add(toggle);
-        if (!includeTools) return;
         menu.Items.Add("Windows通知を試験", null, delegate {
             if (!TestWindowsNotification()) MessageBox.Show(Status(), "Asana WebApp");
         });

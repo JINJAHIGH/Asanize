@@ -28,7 +28,7 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 ### 基本・外観・プライバシー・情報
 
-設定から「テンプレート」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、Dashから直接開いた場合は「設定に戻る」を表示しない。
+設定から「テンプレート」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、タブバーの「⋯」→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDash入力欄から開く場合に限る。
 
 更新確認は既定でオン。`releaseFolder` を対象に、アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。スタートアップはWindowsユーザーのStartup内の `Asana WebApp.lnk` の存在で判定する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。既存リンクは初回登録で上書きしない。
 
@@ -78,7 +78,7 @@ Python起動部は配布EXEのあるフォルダーを `ASANA_WA_APP_DIR` でホ
 
 ## 通知の受信と表示
 
-`AppSession` は全ウィンドウで1つの `NotificationBridge` を共有する。タブバーの「⋯」と通知領域で個別通知・新着マーク通知を切り替える。「Windows通知を試験」と「通知について」は、設定画面の「通知とプライバシー」および通知領域のメニューから使える。`NotifyIcon` は常駐とメニューを担当し、Windowsへの表示要求は `WindowsToasts.cs` からWinRTの [ToastNotification](https://learn.microsoft.com/ja-jp/uwp/api/windows.ui.notifications.toastnotification) を使って送る。
+`AppSession` は全ウィンドウで1つの `NotificationBridge` を共有する。通知領域のメニューで個別通知・新着マーク通知を切り替える。「Windows通知を試験」と「通知について」は、設定画面の「プライバシー」および通知領域のメニューから使える。`NotifyIcon` は常駐とメニューを担当し、Windowsへの表示要求は `WindowsToasts.cs` からWinRTの [ToastNotification](https://learn.microsoft.com/ja-jp/uwp/api/windows.ui.notifications.toastnotification) を使って送る。
 
 通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Asana WebApp」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名や閲覧履歴の表示・保存は別の設定で管理する。
 

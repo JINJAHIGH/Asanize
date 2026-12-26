@@ -17,6 +17,16 @@ internal static class FeatureTests
         Check(false, label);
     }
 
+    static async Task<WebView2> WaitForPopup(BrowserForm form, FieldInfo field)
+    {
+        for (int i=0; i<100; i++) {
+            await Task.Delay(70);
+            var hub = (WebView2)field.GetValue(form);
+            if (hub!=null && hub.Visible && hub.CoreWebView2!=null) return hub;
+        }
+        throw new Exception("Dash popup failed to open");
+    }
+
     static async Task VerifyAutomaticChecks()
     {
         string folder = System.IO.Path.Combine(Program.PayloadDirectory, "update-fixture");
@@ -150,8 +160,15 @@ internal static class FeatureTests
         Check(session.Data.Templates.Count>=2,"Missing shared templates");
         var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(BrowserForm)
             .GetField("appMenu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form);
-        Check(!appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Windows通知を試験" || i.Text == "通知について"),
-            "Old notification commands left on the tab bar");
+        var commands = appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToList();
+        var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
+            .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
+        foreach (var label in new[] { "受信トレイの新着を本文付きで個別通知", "受信トレイの新着マークを通知",
+                                      "Windows通知を試験", "通知について" }) {
+            Check(!commands.Any(i => i.Text == label), "Notification command left on the tab bar");
+            Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Count(i => i.Text == label) == 1,
+                "Missing or duplicate tray command");
+        }
         var field = typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         Check(Program.TestMode, "Expected isolated settings");
         session.Data.Record("Direct", "https://app.asana.com/1/123/project/45/task/67");
@@ -170,13 +187,15 @@ internal static class FeatureTests
         for(int i=0;i<50 && field.GetValue(form)!=null;i++)await Task.Delay(30);
         Check(field.GetValue(form)==null, "Hub failed to close");
         Check(tab.View.Enabled, "Closing hub did not re-enable original tab");
+        commands.Single(i => i.Text == "Dashテンプレート").PerformClick();
+        hub = await WaitForPopup(form, field);
+        await WaitFor(hub, "byId('heading').textContent==='Dash テンプレート' && byId('nav').hidden && byId('back-settings').hidden && document.querySelector('.template-title') && !document.querySelector('.actions .primary')",
+            "Tab menu did not open standalone template management");
+        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        for(int i=0;i<50 && field.GetValue(form)!=null;i++) await Task.Delay(30);
+        Check(field.GetValue(form)==null && tab.View.Enabled,"Tab menu template popup did not close");
         form.ShowHub("templates",tab);
-        for(int i=0;i<100;i++){
-            await Task.Delay(70);
-            hub=(WebView2)field.GetValue(form);
-            if(hub!=null && hub.Visible && hub.CoreWebView2!=null) break;
-        }
-        Check(hub!=null && hub.Visible, "Dash popup failed to open");
+        hub = await WaitForPopup(form, field);
         await WaitFor(hub, "byId('nav').hidden && byId('back-settings').hidden && document.querySelector('.actions .primary')?.textContent==='Dash に挿入'", "Direct Dash popup mixed with settings");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.toolbar .primary').click()");
         await WaitFor(hub, "getComputedStyle(byId('rail')).display==='none' && document.querySelector('.editor')", "Editor still showed the library rail");
