@@ -20,7 +20,7 @@ internal sealed class Options
     public bool autoUpdate { get; set; }
     public bool windowsNotifications { get; set; }
     public bool backgroundNotifications { get; set; }
-    public Options() { history = clipboard = autoName = windowsNotifications = backgroundNotifications = true; }
+    public Options() { history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true; }
     internal Options Copy() { return (Options)MemberwiseClone(); }
 }
 

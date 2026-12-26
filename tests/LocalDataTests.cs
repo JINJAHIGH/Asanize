@@ -66,7 +66,7 @@ internal static class LocalDataTests
         File.WriteAllText(Path.Combine(p.Settings,"settings.json"),
             "{\"history\":true,\"clipboard\":false,\"privacy\":false,\"compact\":false,\"vertical\":true,\"autoName\":true}");
         var a = new LocalData(p);
-        Check(a.Settings.windowsNotifications && a.Settings.backgroundNotifications && !a.Settings.autoUpdate &&
+        Check(a.Settings.windowsNotifications && a.Settings.backgroundNotifications && a.Settings.autoUpdate &&
             a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
         var id = a.Save(null,"タイトル","カテゴリ","## Body");
         a.Favorite(id);
@@ -77,36 +77,42 @@ internal static class LocalDataTests
         Check(!File.ReadAllText(file).Contains("PRIVATE"),"History leaked");
         var target = new StoragePaths(root,"to",shared,null);
         var b = new LocalData(target);
-        b.Update(new Options { privacy=true, windowsNotifications=false });
+        b.Update(new Options { privacy=true, windowsNotifications=false, autoUpdate=false });
         b.Import(file,scope);
         b = new LocalData(target);
-        Check(b.Settings.privacy && !b.Settings.windowsNotifications && b.Settings.vertical &&
+        Check(b.Settings.privacy && !b.Settings.windowsNotifications && !b.Settings.autoUpdate && b.Settings.vertical &&
             b.Templates.Single().favorite && b.Templates.Single().body=="## Body","Prefer current");
         b.Save(id,"編集済み","カテゴリ","local");
         b.Import(file,scope);
         Check(b.Templates.Single().body=="local","Local edit lost");
         scope.preferFile=true;
         b.Import(file,scope);
-        Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Templates.Single().body=="## Body","Prefer import");
+        Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Settings.autoUpdate && b.Templates.Single().body=="## Body","Prefer import");
         File.WriteAllText(file,File.ReadAllText(file).Replace(id,"../bad"));
         Invalid(()=>b.Import(file,scope),"Unsafe template ID");
         a.Export(file,new TransferScope { settings=true });
         Check(!File.ReadAllText(file).Contains("## Body"), "Scope leak");
         Invalid(()=>b.Import(file,scope),"Missing section");
         string folder = Path.Combine(root,"startup-test");
-        var startup = new StartupLink(folder,root);
-        startup.Set(false);
+        var startup = new StartupLink(folder,root,p.Settings);
+        startup.Initialize();
+        Check(!startup.Enabled && startup.Warning != null, "Missing launcher must not register");
         Invalid(()=>startup.Set(true),"Missing launcher");
         File.WriteAllText(Path.Combine(root,"Asana-WebApp_START.cmd"),"");
-        startup.Set(true);
+        startup.Initialize();
+        Check(startup.Enabled && startup.Warning == null, "Default startup and retry");
         string link = Path.Combine(folder,"Asana WebApp.lnk");
         File.WriteAllText(link,"old");
+        new StartupLink(folder,root,target.Settings).Initialize();
+        Check(File.ReadAllText(link)=="old","Initialization overwrote existing link");
         startup.Set(true);
         Check(startup.Enabled && new FileInfo(link).Length>100, "Shortcut overwrite");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         Check(shell.CreateShortcut(link).TargetPath == Path.Combine(root,"Asana-WebApp_START.cmd"), "Wrong startup target");
         startup.Set(false); startup.Set(false);
         Check(!startup.Enabled,"Shortcut removal");
+        new StartupLink(folder,root,p.Settings).Initialize();
+        Check(!startup.Enabled,"Startup re-enabled after explicit opt-out");
         Check(ReleaseChecks.Latest(folder)==null && ReleaseChecks.Hour==3600000, "Update interval / empty folder");
         File.WriteAllText(Path.Combine(folder,"build-info.json"),"{\"version\":\"0.9.1\"}");
         Check(ReleaseChecks.Latest(folder)==new Version(0,9,1),"Build metadata");
@@ -130,7 +136,7 @@ internal static class LocalDataTests
             var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&
                 data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "embedded fallback");
-            Check(data.Settings.history && data.Settings.clipboard && data.Settings.autoName &&
+            Check(data.Settings.autoUpdate && data.Settings.history && data.Settings.clipboard && data.Settings.autoName &&
                   !data.Settings.vertical && !data.Settings.compact && !data.Settings.privacy, "defaults");
             Directory.CreateDirectory(defaults);
             data.ReloadTemplates();

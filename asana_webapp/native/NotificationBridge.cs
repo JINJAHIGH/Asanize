@@ -58,7 +58,7 @@ internal sealed class NotificationBridge : IDisposable
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)
     {
-        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。情報ページをご確認ください。", true, false, false);
+        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。設定の「情報」をご確認ください。", true, false, false);
     }
     internal bool UnreadEnabled
     {

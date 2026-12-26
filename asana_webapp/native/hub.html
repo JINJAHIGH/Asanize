@@ -94,14 +94,51 @@ body.leaving #veil { pointer-events:none; }
 .brand { display: flex; gap: 10px; align-items: center; font-size: 15px; font-weight: 650; letter-spacing: -.025em; margin: 0 6px 7px; }
 .brand img { width: 28px; height: 28px; }
 #nav, #filters { display: flex; flex-direction: column; gap: 3px; }
-#filters:not(:empty) { min-height: 135px; overflow-y: auto; }
-#panel[data-page="templates"] #rail { gap: 10px; }
+#filters:empty { display:none; }
+#filters:not(:empty) { min-height:0; overflow-y:auto; flex:1; }
+.nav-item[data-page=templates] svg:last-child { width:10px; height:10px; margin-left:auto; }
+#panel[data-page=templates] {
+  --accent:#6351ca; --accent-hover:#4c3db0; --tint:#efedff; --pad:20px;
+  grid-template-rows:auto auto minmax(0,1fr); background:#fafafe;
+}
+#panel[data-page=templates] #main { display:contents; }
+#panel[data-page=templates] #header {
+  grid-row:1; grid-column:1/-1; padding:16px 21px; gap:11px;
+  background:white; border-bottom:1px solid var(--edge);
+}
+#panel[data-page=templates] #heading { font-size:19px; }
+#panel[data-page=templates] #alert { grid-row:2; grid-column:1/-1; margin-top:8px; }
+#panel[data-page=templates] #rail {
+  grid-column:1; grid-row:3; padding:17px 11px 10px; gap:10px;
+  background:#f3f4fa; overflow:hidden;
+}
+#panel[data-page=templates] .brand { display:none; }
+#panel[data-page=templates] #page { grid-column:2; grid-row:3; padding-top:var(--pad); min-width:0; }
+#panel[data-page=templates].editing #page { grid-column:1/-1; }
+#panel.editing #rail { display:none; }
+#template-emblem { display:none; }
+#panel[data-page=templates] #template-emblem {
+  display:grid; place-items:center; width:32px; height:32px; border-radius:10px;
+  color:white; background:linear-gradient(145deg,#9886ef,#5742c3); box-shadow:0 2px 5px #5949ba29;
+}
+#template-emblem svg { width:17px; height:17px; }
+#back-settings { color:#454962; border-top:1px solid var(--edge); border-radius:0; padding:13px 8px 5px; justify-content:flex-start; font-size:13px; }
+#back-settings:hover { color:var(--accent); background:transparent; }
+#filters .section-label:first-child { margin-top:1px; }
+#filters .filter { min-height:35px; }
+#filters .filter[aria-pressed=true] { color:#4937ac; background:#e3dffd; }
+#filters .filter[aria-pressed=true] small { color:inherit; }
+#panel[data-page=templates] .selected .template-title strong { color:#4734ac; }
+@keyframes switch-panel { from { opacity:.45; transform:translateY(6px) scale(.985); } }
+@media(prefers-reduced-motion:no-preference) {
+  body:not(.leaving) #panel.switching { animation:switch-panel .21s ease-out; }
+}
 .rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
 .nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
 .nav-item svg { width: 16px; height: 16px; color: #586175; }
 .nav-item[aria-current=page] svg { color: inherit; }
-#filters:not(:empty) { border-top: 1px solid #19294917; padding-top: 13px; }
+
 .filter { font-size: 13px; gap: 7px; padding: 5px 9px; min-height: 31px; }
 .filter svg { width: 14px; height: 14px; color: var(--muted); }
 .filter[aria-pressed=true] { background: #0b4d9414; color: #094d9f; font-weight: 600; }
@@ -277,11 +314,12 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
     <aside id="rail">
       <div class="brand"><img id="app-icon" alt="" hidden><span>Asana WebApp</span></div>
       <nav id="nav" aria-label="メニュー"></nav>
-      <div id="filters" aria-label="絞り込み"></div>
+      <nav id="filters" aria-label="テンプレートの絞り込み"></nav>
+      <button type="button" id="back-settings" hidden>設定に戻る</button>
       <p id="note" class="rail-note"></p>
     </aside>
     <main id="main">
-      <header id="header"><h1 id="heading"></h1><button id="close" type="button" class="circle" aria-label="閉じる" title="閉じる (Esc)"></button></header>
+      <header id="header"><span id="template-emblem" aria-hidden="true"></span><h1 id="heading"></h1><button id="close" type="button" class="circle" aria-label="閉じる" title="閉じる (Esc)"></button></header>
       <p id="alert" role="alert" hidden></p>
       <div id="page"></div>
     </main>
@@ -317,9 +355,9 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'テンプレート', info:'情報ページ'};
+const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'テンプレート', info:'情報'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
-let rows, listBody, preview;
+let rows, listBody, preview, returnPage;
 
 // All external text, including Markdown, task titles and categories, is plain text.
 function element(tag, cls='', text='') {
@@ -386,6 +424,12 @@ function dismiss() {
   setTimeout(()=>send('close'),matchMedia('(prefers-reduced-motion:reduce)').matches?0:500);
 }
 function closePanel() { if (pending!=='insert') leaveEditor(dismiss); }
+byId('template-emblem').append(icon('layer-group'));
+byId('back-settings').prepend(icon('arrow-left'));
+byId('back-settings').onclick=()=>leaveEditor(()=>display(returnPage));
+panel.addEventListener('animationend',e=>{
+  if(e.animationName==='switch-panel') panel.classList.remove('switching');
+});
 byId('close').append(icon('close'));
 byId('close').onclick = closePanel;
 byId('veil').addEventListener('click', e => { if (e.target === e.currentTarget) closePanel(); });
@@ -401,14 +445,22 @@ document.addEventListener('keydown', e => {
 });
 function display(key) {
   showError('');
+  const library=key==='templates';
+  const switching=current && (current==='templates')!==library;
+  if (switching && library) returnPage=current;
   current = key;
   panel.dataset.page = current;
-  byId('heading').textContent = current === 'templates' && data.canInsert ? 'Dash に挿入' : headings[current];
+  panel.classList.remove('editing');
+  if (switching) panel.classList.add('switching');
+  byId('heading').textContent = library ? 'Dash テンプレート' : headings[current];
   const nav = byId('nav');
+  nav.hidden=library;
+  byId('back-settings').hidden=!library || !returnPage;
   nav.replaceChildren();
-  for (const [value,title] of Object.entries(headings)) {
+  if (!library) for (const [value,title] of Object.entries(headings)) {
     const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value);
     choice.dataset.page=value;
+    if (value==='templates') choice.append(icon('chevron-right'));
     if (value === current) choice.setAttribute('aria-current','page');
     nav.append(choice);
   }
@@ -422,7 +474,11 @@ function display(key) {
   if (['settings','appearance','privacy'].includes(current)) settingsPage();
   if (current === 'info') aboutPage();
   if (current === 'history') historyPage();
-  if (current === 'templates') templatePage();
+  if (library) templatePage();
+  if (switching) {
+    const focus=library?page.querySelector('.search input'):nav.querySelector('[data-page=templates]');
+    focus?.focus({preventScroll:true});
+  }
 }
 function aboutPage() {
   const body=element('div','page-scroll about');
@@ -598,7 +654,7 @@ function templateFilters() {
     ...categories().map(key=>['category:'+key,key,'folder'])
   ];
   if (!options.some(([key])=>key===scope)) scope='all';
-  filters.replaceChildren();
+  filters.replaceChildren(element('p','section-label','ライブラリ'));
   for (const [key, label, glyph] of options) {
     if (key===options[4]?.[0]) filters.append(element('p','section-label','カテゴリ'));
     const el = button('','filter',()=>{
@@ -690,6 +746,7 @@ function selectTemplate(item,row) {
 }
 function editTemplate(source) {
   showError('');
+  panel.classList.add('editing');
   filters.replaceChildren();
   page.replaceChildren();
   byId('heading').textContent = source ? source.shared?'個人用に複製':'テンプレートを編集' : 'テンプレートを作成';
@@ -787,9 +844,9 @@ host.addEventListener('message', e=>{
     for(const el of page.querySelectorAll('.segment button'))
       el.setAttribute('aria-pressed',String(data.settings.vertical===(el.dataset.setting==='vertical')));
   } else if (action==='favorite'&&current==='templates') {
-    const rail=byId('rail'), scroll=rail.scrollTop;
+    const scroll=filters.scrollTop;
     templateFilters();
-    rail.scrollTop=scroll;
+    filters.scrollTop=scroll;
     updateTemplates();
     listBody?.querySelector('.selected .star')?.focus({preventScroll:true});
   } else if (!draft) display(current);

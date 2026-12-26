@@ -10,13 +10,34 @@ using System.Windows.Forms;
 // Startup is per PC. It is deliberately not part of portable preferences.
 internal sealed class StartupLink
 {
-    readonly string link, tool;
-    internal StartupLink(string folder, string directory)
+    readonly string link, tool, marker;
+    internal string Warning { get; private set; }
+    internal StartupLink(string folder, string directory, string settings)
     {
         tool = directory;
+        // Settings may be shared across machines, but Startup is local to this PC.
+        marker = Path.Combine(settings, ".startup-" + Environment.MachineName);
         if (!String.IsNullOrWhiteSpace(folder)) link = Path.Combine(folder, "Asana WebApp.lnk");
     }
     internal bool Enabled { get { return File.Exists(link); } }
+
+    void Remember()
+    {
+        if (!File.Exists(marker))
+            using (File.Open(marker, FileMode.CreateNew, FileAccess.Write)) { }
+    }
+
+    internal void Initialize()
+    {
+        try {
+            // Once initialized, respect a missing shortcut, including one removed in Explorer.
+            if (File.Exists(marker)) return;
+            if (Enabled) Remember();
+            else Set(true);
+        } catch (Exception ex) {
+            Warning = ex is InvalidOperationException ? ex.Message : "スタートアップの初期設定を保存できませんでした。";
+        }
+    }
 
     internal void Set(bool enable)
     {
@@ -25,7 +46,12 @@ internal sealed class StartupLink
         if (enable && !File.Exists(launcher)) throw new InvalidOperationException("EXE と同じ場所に Asana-WebApp_START.cmd が必要です。");
         string stage = link + "." + Guid.NewGuid().ToString("N") + ".lnk";
         try {
-            if (!enable) { if (Enabled) File.Delete(link); return; }
+            if (!enable) {
+                Remember();
+                if (Enabled) File.Delete(link);
+                Warning = null;
+                return;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(link));
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
             try {
@@ -40,6 +66,8 @@ internal sealed class StartupLink
             } finally { Marshal.ReleaseComObject(shell); }
             if (Enabled) File.Replace(stage, link, null);
             else File.Move(stage, link);
+            Remember();
+            Warning = null;
         } catch (Exception ex) {
             throw new InvalidOperationException("スタートアップのショートカットを変更できませんでした。アクセス権をご確認ください。", ex);
         } finally { if (File.Exists(stage)) File.Delete(stage); }

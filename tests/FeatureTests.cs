@@ -51,7 +51,7 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,テンプレート,情報ページ'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,テンプレート,情報'", "Navigation order");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
         await WaitFor(hub, "byId('transfer').open && byId('conflicts').hidden", "Export selection");
         await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelectorAll('.group .btn')[1].click()");
@@ -82,6 +82,7 @@ internal static class FeatureTests
         }
         var originalCount = session.Data.Templates.Count;
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=templates]').click()");
+        await WaitFor(hub, "byId('nav').hidden && !byId('nav').childElementCount && !byId('back-settings').hidden && byId('heading').textContent==='Dash テンプレート' && document.querySelectorAll('#filters button').length>=4", "Standalone template picker");
         await WaitFor(hub, "getComputedStyle(document.querySelector('.selected .star')).opacity==='1' && [...document.querySelectorAll('.template:not(.selected):not(:hover) .star')].some(b=>getComputedStyle(b).opacity==='0') && !document.body.innerText.includes('EXE 横')",
             "Template favorite visibility or old location note");
         await core.ExecuteScriptAsync(@"document.querySelector('.toolbar .primary').click();
@@ -103,6 +104,8 @@ internal static class FeatureTests
         await core.ExecuteScriptAsync("document.querySelector('.actions .danger').click();document.querySelector('#proceed').click()");
         await WaitFor(hub, "!document.querySelector('.selected .star') || document.querySelector('.preview-text h2').textContent!=='Fixture edited'", "Template delete did not refresh");
         Check(session.Data.Templates.Count==originalCount && session.Data.Templates.All(t=>t.id!=id), "Template delete failed");
+        await core.ExecuteScriptAsync("byId('back-settings').click()");
+        await WaitFor(hub,"current==='privacy' && !byId('nav').hidden && !byId('filters').childElementCount && byId('back-settings').hidden", "Back to original page");
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=history]').click()");
         await WaitFor(hub, "document.querySelectorAll('.visit').length===2 && document.querySelector('.visit .source').textContent==='受信トレイ' && document.querySelectorAll('.source')[1].textContent==='直接リンク'", "History source badges");
         await core.ExecuteScriptAsync(@"const search=document.querySelector('.toolbar input');
@@ -167,6 +170,19 @@ internal static class FeatureTests
         for(int i=0;i<50 && field.GetValue(form)!=null;i++)await Task.Delay(30);
         Check(field.GetValue(form)==null, "Hub failed to close");
         Check(tab.View.Enabled, "Closing hub did not re-enable original tab");
+        form.ShowHub("templates",tab);
+        for(int i=0;i<100;i++){
+            await Task.Delay(70);
+            hub=(WebView2)field.GetValue(form);
+            if(hub!=null && hub.Visible && hub.CoreWebView2!=null) break;
+        }
+        Check(hub!=null && hub.Visible, "Dash popup failed to open");
+        await WaitFor(hub, "byId('nav').hidden && byId('back-settings').hidden && document.querySelector('.actions .primary')?.textContent==='Dash に挿入'", "Direct Dash popup mixed with settings");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.toolbar .primary').click()");
+        await WaitFor(hub, "getComputedStyle(byId('rail')).display==='none' && document.querySelector('.editor')", "Editor still showed the library rail");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.edit-buttons .btn').click();byId('close').click()");
+        for(int i=0;i<50 && field.GetValue(form)!=null;i++) await Task.Delay(30);
+        Check(field.GetValue(form)==null && tab.View.Enabled,"Dash popup did not close");
         Program.Log("verify-links-task-name-dash-settings");
     }
 }

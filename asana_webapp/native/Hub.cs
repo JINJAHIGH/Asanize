@@ -105,7 +105,7 @@ internal sealed partial class BrowserForm
                 switch (request.action) {
                     case "ready":
                         try { data.ReloadTemplates(); } catch (InvalidOperationException ex) { error = ex.Message; }
-                        error = error ?? historyWarning ?? data.Warning;
+                        error = error ?? historyWarning ?? session.Startup.Warning ?? data.Warning;
                         header.Enabled = content.Enabled = false;
                         if (clipboardBar != null) clipboardBar.Enabled = false;
                         view.Bounds = ClientRectangle;
