@@ -34,6 +34,15 @@ internal sealed class InboxReader : IDisposable
     WebView2 reader;
     string inboxUrl;
     DateTime opened, nextIdentityCheck;
+    DateTime? refreshAt;
+
+    // A hidden feed can lag behind the title mark. Refresh it once while
+    // keeping the delta baseline. Never guess a story from its list position.
+    internal void MarkArrived()
+    {
+        if (Ready) refreshAt = DateTime.UtcNow.AddSeconds(5);
+    }
+    internal void CancelRefresh() { refreshAt = null; }
     bool disposed, busy, failed;
     internal bool Ready { get; private set; }
     internal string Status { get; private set; }
@@ -179,8 +188,14 @@ internal sealed class InboxReader : IDisposable
         Ready = true;
         Status = rows.Count == 0 ? "一覧待ち" : "受信中";
         while (waiting.Count > 0 && waiting.Peek().Expires < now) waiting.Dequeue();
-        foreach (var path in changes) waiting.Enqueue(new Pending { Path = path, Expires = now.AddSeconds(6) });
-        if (waiting.Count == 0) return;
+        foreach (var path in changes) waiting.Enqueue(new Pending { Path = path, Expires = now.AddSeconds(12) });
+        if (waiting.Count == 0) {
+            if (refreshAt.HasValue && now >= refreshAt.Value) {
+                refreshAt = null;
+                core.Reload();
+            }
+            return;
+        }
         // The mark is used as a mute gate, not as the event ID. Leave time for
         // the independent title and feed updates to arrive in either order.
         tab = source();
@@ -223,6 +238,7 @@ internal sealed class InboxReader : IDisposable
 
     void CloseView()
     {
+        refreshAt = null;
         Ready = failed = false;
         inboxUrl = null;
         delta.Reset();

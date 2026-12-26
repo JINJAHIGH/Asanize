@@ -53,22 +53,28 @@ svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events:
 .destructive { color: #fff; background: var(--red); }
 .destructive:hover { background: #af2626; }
 .link { color: var(--accent); font-size: 13px; }
-#backdrop { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; filter: blur(20px) saturate(105%); transform: scale(1.085); pointer-events: none; }
+#backdrop { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; filter: blur(5px); transform: scale(1.012); pointer-events: none; }
 #veil {
   position: fixed; inset: 0; display: grid; place-items: center; isolation: isolate;
 }
 #veil::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(120deg, #2530474d, #18263e57);
+  background: linear-gradient(120deg, #25304730, #18263e3d);
 }
-/* Tilt just the panel on entry. The blurred preview stays still. */
+@keyframes focus-out { from { filter: blur(0); transform: none; } to { filter: blur(5px); transform: scale(1.012); } }
+@keyframes fade-away { to { opacity: 0; transform: scale(.975) translateY(5px); } }
+body.leaving #veil { pointer-events:none; }
 @keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
 @keyframes settle {
   from { transform: perspective(1100px) translateY(-8px) rotateX(-9deg) scale(.93); }
   to   { transform: perspective(1100px) translateY(0) rotateX(0) scale(1); }
 }
 @media(prefers-reduced-motion:no-preference) {
-  #veil::before { animation: reveal .16s ease-out; }
+  #backdrop { animation: focus-out .46s ease-out; }
+  #veil::before { animation: reveal .46s ease-out; }
+  .leaving #backdrop { animation: focus-out .5s ease-in-out reverse both; }
+  .leaving #veil::before { animation: reveal .5s ease-in-out reverse both; }
+  .leaving #panel { animation: fade-away .5s ease-in-out both; }
   #panel { animation: reveal .15s ease-out, settle .24s cubic-bezier(.2,.78,.28,1.07); }
 }
 #panel {
@@ -78,7 +84,7 @@ svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events:
   box-shadow: 0 1px 1px #1520331a, 0 8px 26px #101a3329, 0 26px 76px #101a3345;
   background: #f9fafce6; position: relative; isolation: isolate;
 }
-#panel[data-page="settings"] { height: min(624px, calc(100vh - 62px)); }
+
 #panel[data-page="templates"] { width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px)); }
 #rail {
   display: flex; flex-direction: column; gap: 15px; border-right: 1px solid #25385a1a;
@@ -88,7 +94,7 @@ svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events:
 .brand { display: flex; gap: 10px; align-items: center; font-size: 15px; font-weight: 650; letter-spacing: -.025em; margin: 0 6px 7px; }
 .brand img { width: 28px; height: 28px; }
 #nav, #filters { display: flex; flex-direction: column; gap: 3px; }
-#filters:not(:empty) { min-height: 0; overflow-y: auto; }
+#filters:not(:empty) { min-height: 135px; overflow-y: auto; }
 #panel[data-page="templates"] #rail { gap: 10px; }
 .rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
@@ -132,15 +138,20 @@ svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events:
 .coral { --a:#fe7486; --b:#e64256; }
 .green { --a:#55d597; --b:#1b9e70; }
 .orange { --a:#ffa753; --b:#ed7628; }
-.segment { display: flex; flex: none; padding: 3px; gap: 2px; border-radius: 10px; background: #eef0f4; box-shadow: inset 0 0 0 1px #20273606; }
+.segment { position:relative; isolation:isolate; display:grid; grid-template-columns:1fr 1fr; flex: none; padding: 3px; gap: 2px; border-radius: 10px; background: #eef0f4; box-shadow: inset 0 0 0 1px #20273606; }
 .segment button { font-size: 13px; padding: 5px 12px; gap: 6px; color: #596272; border-radius: 7px; }
 .segment svg { width: 14px; height: 14px; }
-.segment [aria-pressed=true] { background: white; color: var(--ink); box-shadow: 0 1px 3px #15234421, 0 0px 1px #15234433; }
-.toggle { width: 40px; height: 24px; border-radius: 30px; padding: 2px; flex-shrink: 0; justify-content: flex-start; background: #c9ccd4; transition: background .17s; }
+.segment [aria-pressed=true] { color:var(--ink); background:none; }
+.segment::before { content:""; position:absolute; inset:3px auto 3px 3px; z-index:-1; width:calc(50% - 4px); border-radius:7px;
+  transition:transform .32s cubic-bezier(.22,.86,.34,1.12); background:white; box-shadow: 0 1px 3px #15234421, 0 0px 1px #15234433; }
+.segment:has([data-setting=vertical][aria-pressed=true])::before { transform:translateX(calc(100% + 2px)); }
+.toggle { width: 44px; height: 26px; border-radius: 30px; padding: 3px; flex-shrink: 0; justify-content: flex-start; background: #c9ccd4; transition: background .17s; }
 .toggle:hover { background: #b8bdc7; }
-.toggle::before { content: ""; width: 20px; height: 20px; background: white; border-radius: 50%; box-shadow: 0 1px 3px #1d23344d; transition: transform .17s; }
+.toggle::before { content: ""; width: 20px; height: 20px; background: white; border-radius: 20px; box-shadow: 0 1px 3px #1d23344d; transition: transform .3s cubic-bezier(.19,.86,.36,1.13), width .18s; }
 .toggle[aria-checked=true] { background: #1477ed; }
-.toggle[aria-checked=true]::before { transform: translateX(16px); }
+.toggle[aria-checked=true]::before { transform: translateX(18px); }
+.toggle:enabled:active::before { width:25px; }
+.toggle[aria-checked=true]:enabled:active::before { transform:translateX(13px); }
 .toggle[aria-checked=true]:hover { background: #0966db; }
 .toggle:focus-visible { outline-offset: 2px; }
 .setting:has(.toggle:disabled) .text { opacity: .65; }
@@ -201,8 +212,21 @@ svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events:
 .edit-buttons { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .edit-buttons .muted { margin-right: auto; }
 #alert { margin: 0 var(--pad) 8px; border-radius: 8px; padding: 9px 12px; color: #9c2637; background: #ffe8e8; font-size: 13px; }
+.about { display:flex; flex-direction:column; align-items:center; text-align:center; padding-top:clamp(18px,7vh,65px); }
+.about img { width:84px; height:84px; margin-bottom:14px; }
+.about h2 { font-size:24px; letter-spacing:-.4px; }
+.about .version { color:var(--muted); margin:3px 0 27px; font-variant-numeric:tabular-nums; }
+.about button { padding:10px 19px; border-radius:10px; }
+.about [role=status] { margin:14px 0; font-size:13px; }
+#transfer { width:min(416px,92vw); }
+#transfer label { display:flex; align-items:center; gap:10px; padding:7px 0; cursor:pointer; }
+#transfer input { width:17px; height:17px; accent-color:var(--accent); }
+#transfer fieldset { border:1px solid var(--edge); border-radius:12px; padding:10px 14px; margin:12px 0; }
+#transfer legend { font-weight:600; font-size:13px; }
+#transfer .muted { margin:4px 0; }
+#transfer div { margin-top:18px; }
 dialog { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; padding: 23px; border-radius: 17px; box-shadow: 0 7px 50px #13213d3b; }
-dialog::backdrop { background: #1b253f50; backdrop-filter: blur(6px); }
+dialog::backdrop { background: #1b253f50; backdrop-filter: blur(2px); }
 dialog p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
 dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 #notice { width: min(528px,90vw); }
@@ -261,6 +285,21 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
       <p id="alert" role="alert" hidden></p>
       <div id="page"></div>
     </main>
+    <dialog id="transfer" aria-labelledby="transfer-title">
+      <h2 id="transfer-title"></h2>
+      <fieldset><legend>対象を選択</legend>
+        <label><input type="checkbox" name="settings" checked>設定（起動・受信元の登録を除く）</label>
+        <label><input type="checkbox" name="templates" checked>個人用 Dash テンプレート</label>
+        <label><input type="checkbox" name="favorites" checked>テンプレートのお気に入り</label>
+      </fieldset>
+      <fieldset id="conflicts"><legend>データが重複したとき</legend>
+        <label><input type="radio" name="priority" checked>現在の変更を優先</label>
+        <label><input type="radio" name="priority" id="prefer-file">ファイルを優先</label>
+        <p class="muted">現在の変更を優先すると、初期値の設定と未登録のテンプレートだけを取り込み、お気に入りは統合します。</p>
+      </fieldset>
+      <p class="muted">閲覧履歴、ログイン情報、共用テンプレートの本文は含みません。</p>
+      <div><button type="button" class="btn" id="cancel-transfer">キャンセル</button><button type="button" class="primary" id="start-transfer"></button></div>
+    </dialog>
     <dialog id="notice" aria-labelledby="notice-title" aria-describedby="notice-text">
       <h2 id="notice-title"></h2><p id="notice-text"></p>
       <div><button type="button" class="primary" id="dismiss-notice" autofocus>閉じる</button></div>
@@ -278,7 +317,7 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'設定', history:'閲覧履歴', templates:'テンプレート'};
+const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'テンプレート', info:'情報ページ'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview;
 
@@ -340,12 +379,18 @@ function leaveEditor(next) {
   if (draft?.dirty()) confirmAction('変更を破棄しますか？', '保存していないテンプレートの変更は失われます。', '破棄', leave);
   else leave();
 }
-function closePanel() { leaveEditor(() => send('close')); }
+function dismiss() {
+  if (document.body.classList.contains('leaving')) return;
+  document.body.classList.add('leaving');
+  panel.inert = true;
+  setTimeout(()=>send('close'),matchMedia('(prefers-reduced-motion:reduce)').matches?0:500);
+}
+function closePanel() { if (pending!=='insert') leaveEditor(dismiss); }
 byId('close').append(icon('close'));
 byId('close').onclick = closePanel;
 byId('veil').addEventListener('click', e => { if (e.target === e.currentTarget) closePanel(); });
 document.addEventListener('keydown', e => {
-  if (e.isComposing || e.repeat || ask.open || byId('notice').open) return;
+  if (e.isComposing || e.repeat || document.querySelector('dialog[open]') || panel.inert) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     if (draft) leaveEditor(() => display('templates')); else closePanel();
@@ -362,20 +407,52 @@ function display(key) {
   const nav = byId('nav');
   nav.replaceChildren();
   for (const [value,title] of Object.entries(headings)) {
-    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value);
+    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value);
+    choice.dataset.page=value;
     if (value === current) choice.setAttribute('aria-current','page');
     nav.append(choice);
   }
   filters.replaceChildren();
   page.replaceChildren();
   byId('note').textContent = {
-    settings:'変更は自動で保存されます。',
+    info:'',
     history:'最近開いたタスクを新しい順に最大200件表示します。',
     templates:''
-  }[current];
-  if (current === 'settings') settingsPage();
+  }[current] ?? '変更は自動で保存されます。';
+  if (['settings','appearance','privacy'].includes(current)) settingsPage();
+  if (current === 'info') aboutPage();
   if (current === 'history') historyPage();
   if (current === 'templates') templatePage();
+}
+function aboutPage() {
+  const body=element('div','page-scroll about');
+  const logo=byId('app-icon').cloneNode();
+  logo.removeAttribute('id');
+  const check=button('アップデートを確認','primary',()=>send('check'),'search');
+  check.disabled=pending==='check';
+  const status=element('p','',check.disabled?'確認中…':data.result||'リリースフォルダーから最新バージョンを確認できます。');
+  status.setAttribute('role','status');
+  check.onclick=()=>{ check.disabled=true; status.textContent='確認中…'; };
+  body.append(logo,element('h2','','Asana WebApp'),element('p','version','バージョン '+data.version),check,status);
+  page.append(body);
+}
+function transfer(action) {
+  const dialog=byId('transfer'), start=byId('start-transfer');
+  const importing=action==='import';
+  byId('transfer-title').textContent=importing?'個人設定をインポート':'個人設定をエクスポート';
+  byId('conflicts').hidden=!importing;
+  start.textContent=importing?'ファイルを選択…':'保存先を選択…';
+  const fields=[...dialog.querySelectorAll('[type=checkbox]')];
+  dialog.onchange=()=>{ start.disabled=!fields.some(el=>el.checked); };
+  dialog.onchange();
+  byId('cancel-transfer').onclick=()=>dialog.close();
+  start.onclick=()=>{
+    const scope=Object.fromEntries(fields.map(el=>[el.name,el.checked]));
+    scope.preferFile=byId('prefer-file').checked;
+    dialog.close();
+    send(action,{scope});
+  };
+  dialog.showModal();
 }
 function settingsPage() {
   const body = element('div','page-scroll');
@@ -398,27 +475,43 @@ function settingsPage() {
     if (value !== data.settings[key]) send('settings',{settings:{...data.settings,[key]:value}});
   }
   function toggle(parent,key,glyph,color,title,description,disabled=false) {
-    const el = button('','toggle',()=>change(key,!data.settings[key]));
+    const el = button('','toggle',()=>key==='startup'?send('startup',{enabled:!data.startup}):change(key,!data.settings[key]));
     el.setAttribute('role','switch');
-    el.setAttribute('aria-checked',String(data.settings[key]));
+    el.setAttribute('aria-checked',String(key==='startup'?data.startup:data.settings[key]));
     el.setAttribute('aria-label',title);
     el.dataset.setting = key;
     el.disabled = disabled;
     row(parent,glyph,color,title,description).append(el);
   }
-  const tabs = group('タブ');
-  const location = row(tabs,'vertical','blue','タブの配置','すべてのウィンドウに適用');
-  const layout = element('div','segment');
-  location.append(layout);
-  for (const vertical of [false,true]) {
-    const control = button(vertical?'縦型':'横型','',()=>change('vertical',vertical),vertical?'vertical':'horizontal');
-    control.dataset.setting = vertical?'vertical':'horizontal';
-    control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
-    layout.append(control);
+  if(current==='settings') {
+    const general=group('起動とアップデート');
+    toggle(general,'autoUpdate','history','blue','アップデートの自動確認','起動時と60分ごとにリリースフォルダーを確認');
+    toggle(general,'startup','power-off','green','PC 立ち上げ時に起動','Windows へのサインイン時にランチャーを起動');
+    const prefs=group('個人設定の引き継ぎ');
+    row(prefs,'arrow-up','indigo','エクスポート','設定やテンプレートを選んでファイルに保存')
+      .append(button('エクスポート…','btn',()=>transfer('export')));
+    row(prefs,'arrow-down','aqua','インポート','取り込む項目と優先するデータを選択')
+      .append(button('インポート…','btn',()=>transfer('import')));
+    return;
   }
-  toggle(tabs,'compact','compact','indigo','縦型タブを折りたたむ','左のタブバーをコンパクトに表示',!data.settings.vertical);
-  toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
-  const options = group('通知とプライバシー');
+  if(current==='appearance') {
+    const tabs = group('タブ');
+    const location = row(tabs,'vertical','blue','タブの配置','すべてのウィンドウに適用');
+    const layout = element('div','segment');
+    location.append(layout);
+    for (const vertical of [false,true]) {
+      const control = button(vertical?'縦型':'横型','',()=>change('vertical',vertical),vertical?'vertical':'horizontal');
+      control.dataset.setting = vertical?'vertical':'horizontal';
+      control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
+      layout.append(control);
+    }
+    toggle(tabs,'compact','compact','indigo','縦型タブを折りたたむ','左のタブバーをコンパクトに表示',!data.settings.vertical);
+    toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
+    return;
+  }
+  const options = group('Windows 通知');
+  toggle(options,'windowsNotifications','notification','blue','Windows 通知を受け取る','バナーと通知センターに新着を表示');
+  toggle(options,'backgroundNotifications','window-restore','indigo','バックグラウンドでも通知','全ウィンドウを閉じたときや最小化したときも通知',!data.settings.windowsNotifications);
   toggle(options,'privacy','privacy','coral','通知のプライバシーモード','新着のみを知らせ、タスク名と本文を非表示');
   const tools = element('div','notification-tools');
   for (const [action,label,glyph] of [
@@ -429,6 +522,7 @@ function settingsPage() {
     control.dataset.setting = action;
     tools.append(control);
   }
+  tools.firstChild.disabled=!data.settings.windowsNotifications;
   options.append(tools);
   toggle(options,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
   toggle(options,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
@@ -659,6 +753,7 @@ function picture(id,uri,prefix) {
 }
 host.addEventListener('message', e=>{
   const next=e.data;
+  if (next?.type==='dismiss') { dismiss(); return; }
   if (!next||next.type!=='state') return;
   const action=pending;
   pending=null;
@@ -679,15 +774,18 @@ host.addEventListener('message', e=>{
     searchTerm='';
   }
   if (action==='clear') historyTerm='';
-  if ((action==='settings'||action==='testNotification'||action==='aboutNotifications')&&current==='settings') {
-    const focused=document.activeElement.dataset.setting;
-    const scroll=page.firstElementChild.scrollTop;
-    page.replaceChildren();
-    settingsPage();
-    page.firstElementChild.scrollTop=scroll;
-    for(const el of page.querySelectorAll('[data-setting]')) {
-      if(el.dataset.setting===focused) el.focus({preventScroll:true});
+  if (['settings','startup','testNotification','aboutNotifications'].includes(action) &&
+      ['settings','appearance','privacy'].includes(current)) {
+    for(const el of page.querySelectorAll('.toggle')) {
+      const key=el.dataset.setting;
+      el.setAttribute('aria-checked',String(key==='startup'?data.startup:data.settings[key]));
+      if(key==='compact') el.disabled=!data.settings.vertical;
+      if(key==='backgroundNotifications') el.disabled=!data.settings.windowsNotifications;
     }
+    const test=page.querySelector('[data-setting=testNotification]');
+    if(test) test.disabled=!data.settings.windowsNotifications;
+    for(const el of page.querySelectorAll('.segment button'))
+      el.setAttribute('aria-pressed',String(data.settings.vertical===(el.dataset.setting==='vertical')));
   } else if (action==='favorite'&&current==='templates') {
     const rail=byId('rail'), scroll=rail.scrollTop;
     templateFilters();
@@ -696,8 +794,8 @@ host.addEventListener('message', e=>{
     listBody?.querySelector('.selected .star')?.focus({preventScroll:true});
   } else if (!draft) display(current);
   showError(data.error);
-  if (data.notice && current==='settings') {
-    byId('notice-title').textContent=action==='testNotification'?'Windows通知を試験':'通知について';
+  if (data.notice) {
+    byId('notice-title').textContent=action==='testNotification'?'Windows通知を試験':action==='aboutNotifications'?'通知について':'個人設定の引き継ぎ';
     byId('notice-text').textContent=data.notice;
     byId('notice').showModal();
   }

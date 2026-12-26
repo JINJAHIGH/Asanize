@@ -19,6 +19,8 @@ internal sealed partial class BrowserForm
     sealed class Request
     {
         public string action { get; set; }
+        public bool enabled { get; set; }
+        public TransferScope scope { get; set; }
         public Options settings { get; set; }
         public string id { get; set; }
         public string title { get; set; }
@@ -109,6 +111,13 @@ internal sealed partial class BrowserForm
                         view.Bounds = ClientRectangle;
                         view.Visible = true; view.BringToFront(); view.Focus();
                         break;
+                    case "startup": session.Startup.Set(request.enabled); break;
+                    case "check": CheckRelease(view); return;
+                    case "export":
+                    case "import":
+                        notice = TransferPreferences(request.action == "import", request.scope);
+                        if (hubView != view) return;
+                        break;
                     case "settings": SaveSettings(request.settings); break;
                     case "testNotification":
                         notice = session.Notifications.TestWindowsNotification()
@@ -121,20 +130,57 @@ internal sealed partial class BrowserForm
                     case "clear": data.Clear(); historyWarning = null; break;
                     case "open":
                         if (!data.History.Any(row => row.url == request.url) || !IsTaskPage(request.url)) return;
-                        CloseHub();
-                        OpenFromHistory(request.url);
+                        pendingHistory = request.url;
+                        DismissHub(view);
                         return;
                     case "favorite": data.Favorite(request.id); break;
                     case "save": saved = data.Save(request.id, request.title, request.category, request.body); break;
                     case "delete": data.Delete(request.id); break;
                     case "insert": InsertPrompt(view, request.id); return;
-                    case "close": CloseHub(); return;
+                    case "close":
+                        var url = pendingHistory;
+                        CloseHub();
+                        if (url != null) OpenFromHistory(url);
+                        return;
                     default: return;
                 }
                 SendState(error, saved, notice);
             } catch (InvalidOperationException ex) { SendState(ex.Message, null); }
               catch (Exception) { SendState("操作に失敗しました。入力内容を確認してください。", null); }
         }));
+    }
+
+    string pendingHistory;
+
+    static void DismissHub(WebView2 view)
+    {
+        view.CoreWebView2.PostWebMessageAsJson("{\"type\":\"dismiss\"}");
+    }
+
+    async void CheckRelease(WebView2 view)
+    {
+        await session.Updates.Check();
+        if (hubView == view) SendState(null, null);
+    }
+
+    string TransferPreferences(bool import, TransferScope scope)
+    {
+        if (scope == null) return null;
+        using (FileDialog dialog = import ? (FileDialog)new OpenFileDialog() : new SaveFileDialog {
+            FileName = "Asana-WebApp-" + DateTime.Now.ToString("yyyyMMdd") + ".json", OverwritePrompt = true }) {
+            dialog.Title = import ? "個人設定をインポート" : "個人設定をエクスポート";
+            dialog.RestoreDirectory = true;
+            dialog.Filter = "Asana WebApp (*.json)|*.json";
+            dialog.DefaultExt = "json";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            if (import) {
+                session.Data.Import(dialog.FileName, scope);
+                ApplySettings(session.Data.Settings);
+                return "選択した項目をインポートしました。";
+            }
+            session.Data.Export(dialog.FileName, scope);
+            return "選択した項目をエクスポートしました。";
+        }
     }
 
     async void OpenFromHistory(string url) { await OpenLink(url); }
@@ -146,6 +192,7 @@ internal sealed partial class BrowserForm
         try {
             hubView.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
                 type = "state", page = hubPage, canInsert = hubTarget != null,
+                startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
                 settings = data.Settings, history = data.History, templates = data.Templates,
                 icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));
@@ -173,7 +220,7 @@ internal sealed partial class BrowserForm
                 content.Enabled = true;
                 string result = await target.View.CoreWebView2.ExecuteScriptAsync(InsertScript(template.body));
                 if (hubView != view) return;
-                if (result == "true") { CloseHub(); return; }
+                if (result == "true") { DismissHub(view); return; }
             }
         } catch (Exception e) { Program.Log("dash-insert " + e.GetType().Name); }
         finally {
@@ -187,7 +234,7 @@ internal sealed partial class BrowserForm
     {
         var current = hubView;
         if (current == null) return;
-        hubView = null; hubTarget = null; backdrop = null;
+        hubView = null; hubTarget = null; backdrop = null; pendingHistory = null;
         if (!closing && !IsDisposed) {
             header.Enabled = content.Enabled = true;
             if (clipboardBar != null) clipboardBar.Enabled = true;

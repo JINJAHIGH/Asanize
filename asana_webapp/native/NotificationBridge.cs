@@ -55,6 +55,11 @@ internal sealed class NotificationBridge : IDisposable
     internal int ActiveCount { get { return active.Count; } }
     internal string LastId { get; private set; }
     internal bool Privacy { get; set; }
+    internal Func<bool> AllowDelivery;
+    internal void UpdateAvailable(string version)
+    {
+        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。情報ページをご確認ください。", true, false, false);
+    }
     internal bool UnreadEnabled
     {
         get { return unreadEnabled; }
@@ -203,7 +208,7 @@ internal sealed class NotificationBridge : IDisposable
     {
         string setting = windows.Setting;
         string readers = String.Join("、", inboxes.Values.Where(i => i.Reader != null).Select(i => i.Reader.Status));
-        return "Windows 通知　" + (setting == "Enabled" ? "有効" : setting) +
+        return "Windows 通知　" + (AllowDelivery != null && !AllowDelivery() ? "アプリで停止中" : setting == "Enabled" ? "有効" : setting) +
             "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
             "\n本文付き個別通知　" + (!storiesEnabled ? "無効" : readers == "" ? "ログイン待ち" : readers) +
@@ -259,8 +264,10 @@ internal sealed class NotificationBridge : IDisposable
         }
         if (!inbox.Marked.Add(tab) || inbox.Marked.Count > 1 || baseline || (DateTime.UtcNow - since).TotalSeconds < 5) return;
         MarkChanges++;
+        if (inbox.Reader != null && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6)
+            inbox.Reader.MarkArrived();
         if (UnreadEnabled && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6) {
-            inbox.Pending = DateTime.UtcNow.AddMilliseconds(inbox.Reader == null ? 2500 : 9500);
+            inbox.Pending = DateTime.UtcNow.AddMilliseconds(inbox.Reader == null ? 2500 : 18000);
             debounce.Start();
         }
     }
@@ -268,6 +275,7 @@ internal sealed class NotificationBridge : IDisposable
     void CancelUnread(string key)
     {
         inboxes[key].Pending = null;
+        if (inboxes[key].Reader != null) inboxes[key].Reader.CancelRefresh();
         foreach (var item in active.Values.Where(i => i.Unread && i.Workspace == key).ToArray()) Finish(item.Id, false);
     }
 
@@ -320,6 +328,13 @@ internal sealed class NotificationBridge : IDisposable
 
     bool Submit(Item item, string title, string body, bool silent, bool requireInteraction, bool quietUpdate)
     {
+        if (AllowDelivery != null && !AllowDelivery()) {
+            if (item.Web != null) {
+                item.Web.CloseRequested -= item.CloseHandler;
+                Report(item.Web.ReportClosed);
+            }
+            return false;
+        }
         if (Privacy) {
             title = "Asana WebApp";
             body = "新しい通知があります。";

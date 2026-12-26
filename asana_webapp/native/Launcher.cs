@@ -160,7 +160,7 @@ public static class Launcher
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString("Asana WebApp", titleFont, titleBrush, 50, 190, textFormat);
                 graphics.DrawString("Asanaを起動しています...", messageFont, textBrush, 52, 247, textFormat);
-                graphics.DrawString("0.1.0   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
+                graphics.DrawString("0.2.0   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
             finally { graphics.Restore(state); }
         }

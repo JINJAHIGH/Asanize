@@ -18,6 +18,8 @@ internal sealed class AppSession : ApplicationContext
     internal readonly Icon Icon;
     internal readonly NotificationBridge Notifications;
     internal readonly LocalData Data;
+    internal readonly ReleaseChecks Updates;
+    internal readonly StartupLink Startup;
     internal uint ClipboardSequence;
     internal bool Exiting;
     readonly NotifyIcon tray;
@@ -33,7 +35,7 @@ internal sealed class AppSession : ApplicationContext
         Data = new LocalData(paths);
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
-        tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp 0.1.0", ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
         Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();
             else if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
@@ -46,6 +48,12 @@ internal sealed class AppSession : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
         Notifications.Privacy = Data.Settings.privacy;
+        Notifications.AllowDelivery = () => Data.Settings.windowsNotifications &&
+            (Data.Settings.backgroundNotifications || Windows.Any(w => w.Visible && w.WindowState != FormWindowState.Minimized));
+        Startup = new StartupLink(Program.TestMode ? paths.Settings :
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup), StoragePaths.Tool);
+        Updates = new ReleaseChecks(paths.Releases, version => Notifications.UpdateAvailable(version));
+        Updates.Enable(Data.Settings.autoUpdate);
         ModernMenu.Apply(menu);
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
         activation.Interval = 150;
@@ -120,7 +128,7 @@ internal sealed class AppSession : ApplicationContext
     protected override void Dispose(bool disposing)
     {
         if (disposing) {
-            activation.Dispose(); Notifications.Dispose();
+            Updates.Dispose(); activation.Dispose(); Notifications.Dispose();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); Icon.Dispose();
         }
         base.Dispose(disposing);

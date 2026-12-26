@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $configPath = Join-Path $root 'build-config.json'
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-foreach ($setting in @('sharedTemplates','userDataRoot')) {
+foreach ($setting in @('sharedTemplates','userDataRoot','releaseFolder')) {
     $path = $config.$setting
     if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path) -or $path -ne $path.Trim() -or
         $path -match '(^|[\\/])\.\.([\\/]|$)|[<>"|?*\x00-\x1f]|^([a-z]:($|[^\\/])|[\\/](?![\\/]))|^(?![a-z]:).*:|^[a-z]:.*:') {
@@ -22,7 +22,7 @@ $notificationPng = Join-Path $output 'app.notification-color.png'
 & (Join-Path $PSScriptRoot 'build-icons.ps1') -NotificationPng $notificationPng
 $exe = Join-Path $output 'Asana-WebApp.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
-$refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll',
+$refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll',
     'System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll',
     (Join-Path $env:windir 'System32/WinMetadata/Windows.Foundation.winmd'),
     (Join-Path $env:windir 'System32/WinMetadata/Windows.UI.winmd'),
@@ -55,7 +55,7 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
-foreach ($name in @('TabLayout.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Features.cs','Hub.cs')) {
+foreach ($name in @('TabLayout.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
     $sources += (Join-Path $root "asana_webapp/native/$name")
 }
 if ($TransferTests) {

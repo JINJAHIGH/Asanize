@@ -58,6 +58,63 @@ internal static class LocalDataTests
         Invalid(()=>offline.Update(new Options()),"fallback settings write");
     }
 
+    static void VerifyPreferences(string root)
+    {
+        string shared = Path.Combine(root, "empty");
+        Directory.CreateDirectory(shared);
+        var p = new StoragePaths(root,"from",shared,null);
+        File.WriteAllText(Path.Combine(p.Settings,"settings.json"),
+            "{\"history\":true,\"clipboard\":false,\"privacy\":false,\"compact\":false,\"vertical\":true,\"autoName\":true}");
+        var a = new LocalData(p);
+        Check(a.Settings.windowsNotifications && a.Settings.backgroundNotifications && !a.Settings.autoUpdate &&
+            a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
+        var id = a.Save(null,"タイトル","カテゴリ","## Body");
+        a.Favorite(id);
+        a.Record("PRIVATE","https://app.asana.com/1/1/task/2");
+        var file = Path.Combine(root,"prefs.json");
+        var scope = new TransferScope { settings=true, templates=true, favorites=true };
+        a.Export(file,scope);
+        Check(!File.ReadAllText(file).Contains("PRIVATE"),"History leaked");
+        var target = new StoragePaths(root,"to",shared,null);
+        var b = new LocalData(target);
+        b.Update(new Options { privacy=true, windowsNotifications=false });
+        b.Import(file,scope);
+        b = new LocalData(target);
+        Check(b.Settings.privacy && !b.Settings.windowsNotifications && b.Settings.vertical &&
+            b.Templates.Single().favorite && b.Templates.Single().body=="## Body","Prefer current");
+        b.Save(id,"編集済み","カテゴリ","local");
+        b.Import(file,scope);
+        Check(b.Templates.Single().body=="local","Local edit lost");
+        scope.preferFile=true;
+        b.Import(file,scope);
+        Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Templates.Single().body=="## Body","Prefer import");
+        File.WriteAllText(file,File.ReadAllText(file).Replace(id,"../bad"));
+        Invalid(()=>b.Import(file,scope),"Unsafe template ID");
+        a.Export(file,new TransferScope { settings=true });
+        Check(!File.ReadAllText(file).Contains("## Body"), "Scope leak");
+        Invalid(()=>b.Import(file,scope),"Missing section");
+        string folder = Path.Combine(root,"startup-test");
+        var startup = new StartupLink(folder,root);
+        startup.Set(false);
+        Invalid(()=>startup.Set(true),"Missing launcher");
+        File.WriteAllText(Path.Combine(root,"Asana-WebApp_START.cmd"),"");
+        startup.Set(true);
+        string link = Path.Combine(folder,"Asana WebApp.lnk");
+        File.WriteAllText(link,"old");
+        startup.Set(true);
+        Check(startup.Enabled && new FileInfo(link).Length>100, "Shortcut overwrite");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        Check(shell.CreateShortcut(link).TargetPath == Path.Combine(root,"Asana-WebApp_START.cmd"), "Wrong startup target");
+        startup.Set(false); startup.Set(false);
+        Check(!startup.Enabled,"Shortcut removal");
+        Check(ReleaseChecks.Latest(folder)==null && ReleaseChecks.Hour==3600000, "Update interval / empty folder");
+        File.WriteAllText(Path.Combine(folder,"build-info.json"),"{\"version\":\"0.9.1\"}");
+        Check(ReleaseChecks.Latest(folder)==new Version(0,9,1),"Build metadata");
+        File.WriteAllText(Path.Combine(folder,"Asana-WebApp_v0.10.0.exe"),"");
+        File.WriteAllText(Path.Combine(folder,"other-7.0.0.exe"),"");
+        Check(ReleaseChecks.Latest(folder)==new Version(0,10,0),"Numerical version order");
+    }
+
     internal static void Run()
     {
         string root = Path.Combine(Path.GetTempPath(), "Asana-WA-data-" + Guid.NewGuid().ToString("N"));
@@ -68,6 +125,7 @@ internal static class LocalDataTests
         string file = Path.Combine(defaults, "01-test.md");
         try {
             VerifyMigration(root);
+            VerifyPreferences(root);
             Directory.CreateDirectory(tool);
             var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&

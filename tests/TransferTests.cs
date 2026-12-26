@@ -389,7 +389,12 @@ internal static class TransferTests
         TransferTo(tab, first, Tabs(first).Count);
         Check(session.Windows.Count == 1 && second.IsDisposed, "Empty source remained");
         Check(Tabs(first).Last() == tab && navigations == 0, "Order or navigation changed");
+        session.Data.Settings.backgroundNotifications = false;
+        Check(session.Notifications.AllowDelivery(), "Foreground notification incorrectly suppressed");
         first.Hide();
+        Check(!session.Notifications.TestWindowsNotification(), "Background notification leaked while hidden");
+        session.Data.Settings.backgroundNotifications = true;
+        Check(session.Notifications.AllowDelivery(), "Default background delivery lost");
         Check(session.DropWindow(first.PointToScreen(new Point(30,50))) == null, "Hidden target accepted");
         first.Reveal();
         using (var cover = new Form { TopMost = true, StartPosition = FormStartPosition.Manual, Bounds = first.Bounds, Text = "Integration test cover" }) {

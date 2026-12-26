@@ -17,10 +17,56 @@ internal static class FeatureTests
         Check(false, label);
     }
 
+    static async Task VerifyAutomaticChecks()
+    {
+        string folder = System.IO.Path.Combine(Program.PayloadDirectory, "update-fixture");
+        System.IO.Directory.CreateDirectory(folder);
+        string build = System.IO.Path.Combine(folder, "build-info.json");
+        int calls = 0;
+        try {
+            using (var checks = new ReleaseChecks(folder, v => calls++)) {
+                var timer = (System.Windows.Forms.Timer)typeof(ReleaseChecks)
+                    .GetField("timer",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(checks);
+                Check(!timer.Enabled && timer.Interval == 3600000, "Default auto-check timer");
+                System.IO.File.WriteAllText(build, "{\"version\":\"4.0.0\"}");
+                await checks.Check();
+                Check(calls == 0 && checks.Result.Contains("4.0.0"), "Manual check must not notify");
+                timer.Interval = 100; // accelerate only the isolated test timer
+                checks.Enable(true);
+                await checks.Check();
+                Check(calls == 1, "Missing first auto-check");
+                await Task.Delay(250);
+                Check(calls == 1, "Repeated alert");
+                System.IO.File.WriteAllText(build, "{\"version\":\"4.1.0\"}");
+                for (int i=0; i<30 && calls<2; ++i) await Task.Delay(50);
+                Check(calls == 2, "Periodic update not detected");
+                checks.Enable(false);
+                Check(!timer.Enabled, "Timer still active");
+            }
+        } finally { System.IO.File.Delete(build); }
+    }
+
     static async Task VerifyHub(WebView2 hub, AppSession session)
     {
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
+        await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,テンプレート,情報ページ'", "Navigation order");
+        await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
+        await WaitFor(hub, "byId('transfer').open && byId('conflicts').hidden", "Export selection");
+        await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelectorAll('.group .btn')[1].click()");
+        await WaitFor(hub, "byId('transfer').open && !byId('conflicts').hidden && !byId('prefer-file').checked", "Import priority");
+        await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelector('#nav [data-page=info]').click();document.querySelector('.about button').click()");
+        await WaitFor(hub, "data.result && document.querySelector('.about .version').textContent.includes(data.version)", "Version / manual check");
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=appearance]').click();document.querySelector('[data-setting=vertical]').click()");
+        await WaitFor(hub, "data.settings.vertical && !pending && !document.querySelector('[data-setting=compact]').disabled", "Vertical layout");
+        await core.ExecuteScriptAsync("document.querySelector('[data-setting=horizontal]').click()");
+        await WaitFor(hub, "!data.settings.vertical && !pending", "Horizontal layout");
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=privacy]').click();document.querySelector('[data-setting=windowsNotifications]').click()");
+        await WaitFor(hub, "!pending && document.querySelector('[data-setting=backgroundNotifications]').disabled", "Master switch");
+        Check(!session.Notifications.TestWindowsNotification(), "Master switch leaked notification");
+        await core.ExecuteScriptAsync("document.querySelector('[data-setting=windowsNotifications]').click()");
+        await WaitFor(hub, "!pending && data.settings.windowsNotifications", "Master switch restore");
         await WaitFor(hub, "document.querySelectorAll('.notification-tools button').length===2 && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
             "Notification tools or Font Awesome icons missing");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=aboutNotifications]').click()");
@@ -35,7 +81,7 @@ internal static class FeatureTests
             Check(session.Notifications.Privacy == state && session.Data.Settings.privacy == state, "Privacy state mismatch");
         }
         var originalCount = session.Data.Templates.Count;
-        await core.ExecuteScriptAsync("document.querySelector('#nav button:last-child').click()");
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=templates]').click()");
         await WaitFor(hub, "getComputedStyle(document.querySelector('.selected .star')).opacity==='1' && [...document.querySelectorAll('.template:not(.selected):not(:hover) .star')].some(b=>getComputedStyle(b).opacity==='0') && !document.body.innerText.includes('EXE 横')",
             "Template favorite visibility or old location note");
         await core.ExecuteScriptAsync(@"document.querySelector('.toolbar .primary').click();
@@ -57,7 +103,7 @@ internal static class FeatureTests
         await core.ExecuteScriptAsync("document.querySelector('.actions .danger').click();document.querySelector('#proceed').click()");
         await WaitFor(hub, "!document.querySelector('.selected .star') || document.querySelector('.preview-text h2').textContent!=='Fixture edited'", "Template delete did not refresh");
         Check(session.Data.Templates.Count==originalCount && session.Data.Templates.All(t=>t.id!=id), "Template delete failed");
-        await core.ExecuteScriptAsync("document.querySelectorAll('#nav button')[1].click()");
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=history]').click()");
         await WaitFor(hub, "document.querySelectorAll('.visit').length===2 && document.querySelector('.visit .source').textContent==='受信トレイ' && document.querySelectorAll('.source')[1].textContent==='直接リンク'", "History source badges");
         await core.ExecuteScriptAsync(@"const search=document.querySelector('.toolbar input');
             search.value='Direct';search.dispatchEvent(new Event('input'))");
@@ -113,7 +159,7 @@ internal static class FeatureTests
             await Task.Delay(70);
             hub = (WebView2)field.GetValue(form);
             if(hub!=null && hub.Visible && hub.CoreWebView2!=null &&
-                await hub.CoreWebView2.ExecuteScriptAsync("!!document.querySelector('[data-setting=privacy]')")=="true")break;
+                await hub.CoreWebView2.ExecuteScriptAsync("!!document.querySelector('[data-setting=autoUpdate]')")=="true")break;
         }
         Check(hub!=null && hub.Visible && hub.CoreWebView2.Source=="about:blank","Local settings hub did not open");
         await VerifyHub(hub, session);

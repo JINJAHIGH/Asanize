@@ -30,7 +30,7 @@ def build():
     stage.mkdir(parents=True)
     run(['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1', '-OutputDirectory', stage / 'native', '-Python', python])
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,1,0,0),prodvers=(0,1,0,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.1.0'),StringStruct('ProductVersion','0.1.0')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
+    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,2,0,0),prodvers=(0,2,0,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.2.0'),StringStruct('ProductVersion','0.2.0')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
     run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Asana-WebApp',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
          '--version-file', version, '--add-data', str(stage / 'native/Asana-WebApp.exe') + ';native',
@@ -53,12 +53,15 @@ def build():
         shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.1.0', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
+    metadata = {'version': '0.2.0', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
                 'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
                 'exe_bytes': (package / 'Asana-WebApp.exe').stat().st_size,
                 'exe_sha256': hashlib.sha256((package / 'Asana-WebApp.exe').read_bytes()).hexdigest()}
     (package / 'build-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if config['releaseFolder'] == 'releases':
+        (package / 'releases').mkdir(exist_ok=True)
+        shutil.copy2(package / 'build-info.json', package / 'releases/build-info.json')
     # All compilation/tests precede replacement. Never report old dist as a successful build.
     dist = ROOT / 'dist'
     if dist.exists():

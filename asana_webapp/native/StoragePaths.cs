@@ -8,19 +8,21 @@ using System.Web.Script.Serialization;
 // The build chooses the roots. The signed-in Windows account is resolved at run time.
 internal sealed class StoragePaths
 {
-    internal readonly string Settings, Personal, Shared;
+    internal readonly string Settings, Personal, Shared, Releases;
+    internal static string Tool { get { return Environment.GetEnvironmentVariable("ASANA_WA_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory; } }
     internal bool Unavailable { get; private set; }
     internal string Warning { get; private set; }
 
     sealed class Config
     {
         public string userDataRoot { get; set; }
+        public string releaseFolder { get; set; }
         public string sharedTemplates { get; set; }
     }
 
     internal static StoragePaths Open()
     {
-        var tool = Environment.GetEnvironmentVariable("ASANA_WA_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory;
+        var tool = Tool;
         if (Program.TestMode)
             return new StoragePaths(Path.Combine(Program.PayloadDirectory, "TestSettings"), "Fixture",
                 Path.Combine(Program.PayloadDirectory, "templates"), null);
@@ -29,11 +31,11 @@ internal sealed class StoragePaths
             var config = new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
             var shared = Path.GetFullPath(Path.Combine(tool, config.sharedTemplates));
             var legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA");
-            return new StoragePaths(config.userDataRoot, Environment.UserName, shared, legacy);
+            return new StoragePaths(config.userDataRoot, Environment.UserName, shared, legacy, Path.GetFullPath(Path.Combine(tool, config.releaseFolder)));
         }
     }
 
-    internal StoragePaths(string root, string account, string shared, string legacy)
+    internal StoragePaths(string root, string account, string shared, string legacy, string releases = null)
     {
         if (String.IsNullOrWhiteSpace(account) || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             account.EndsWith(".") || account.EndsWith(" ") || !Path.IsPathRooted(root))
@@ -42,6 +44,7 @@ internal sealed class StoragePaths
         Settings = Path.Combine(user, "Settings");
         Personal = Path.Combine(user, "DashTemplate");
         Shared = shared;
+        Releases = releases ?? Path.Combine(root, "releases");
         try {
             Directory.CreateDirectory(Settings);
             Directory.CreateDirectory(Personal);

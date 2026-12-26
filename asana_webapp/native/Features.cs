@@ -49,9 +49,9 @@ internal sealed partial class BrowserForm
 
     internal void ChangeLayout(bool vertical, bool compact)
     {
-        var o = session.Data.Settings;
-        var next = new Options { vertical = vertical, compact = compact && vertical, clipboard = o.clipboard,
-            history = o.history, privacy = o.privacy, autoName = o.autoName };
+        var next = session.Data.Settings.Copy();
+        next.vertical = vertical;
+        next.compact = compact && vertical;
         try { SaveSettings(next); }
         catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, "Asana WebApp"); }
     }
@@ -59,6 +59,12 @@ internal sealed partial class BrowserForm
     void SaveSettings(Options options)
     {
         session.Data.Update(options);
+        ApplySettings(options);
+    }
+
+    void ApplySettings(Options options)
+    {
+        session.Updates.Enable(options.autoUpdate);
         session.Notifications.Privacy = options.privacy;
         foreach (var form in session.Windows.ToArray()) {
             if (form.closing || form.IsDisposed) continue;

@@ -17,7 +17,11 @@ internal sealed class Options
     public bool history { get; set; }
     public bool clipboard { get; set; }
     public bool autoName { get; set; }
-    public Options() { history = clipboard = autoName = true; }
+    public bool autoUpdate { get; set; }
+    public bool windowsNotifications { get; set; }
+    public bool backgroundNotifications { get; set; }
+    public Options() { history = clipboard = autoName = windowsNotifications = backgroundNotifications = true; }
+    internal Options Copy() { return (Options)MemberwiseClone(); }
 }
 
 internal sealed class HistoryEntry
@@ -38,7 +42,7 @@ internal sealed class PromptTemplate
 }
 
 // Accessed on the app's UI thread. The shared directory is always read-only.
-internal sealed class LocalData
+internal sealed partial class LocalData
 {
     const string Timestamp = "yyyy/MM/dd HH:mm";
     const int HistoryLimit = 200;
@@ -75,11 +79,7 @@ internal sealed class LocalData
         }
         try {
             var saved = Read<Dictionary<string, object>>(preferencesFile);
-            if (saved != null) {
-                if (typeof(Options).GetProperties().Any(p => !saved.ContainsKey(p.Name) || !(saved[p.Name] is bool)))
-                    throw new InvalidDataException();
-                Settings = json.ConvertToType<Options>(saved);
-            }
+            if (saved != null) Settings = ParseSettings(saved);
         }
         catch (Exception) {
             // Avoid exposing notifications or collecting more history after a damaged settings file.
