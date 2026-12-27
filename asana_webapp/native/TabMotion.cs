@@ -20,8 +20,60 @@ internal sealed partial class BrowserForm
             !SystemInformation.HighContrast; }
     }
 
+    // Animate the clipping edge, not the tab list or the page. The full-width
+    // buttons remain in place throughout a reveal and never reflow per frame.
+    readonly Timer sidebarPulse = new Timer { Interval = 16 };
+    readonly Stopwatch sidebarClock = new Stopwatch();
+    int sidebarNarrow, sidebarWide;
+    bool sidebarOpen;
+    double sidebarFraction, sidebarFrom, sidebarDuration;
+
+    int SidebarWidth()
+    {
+        return sidebarNarrow + (int)Math.Round((sidebarWide-sidebarNarrow)*sidebarFraction);
+    }
+
+    void StopSidebarMotion()
+    {
+        sidebarPulse.Stop();
+        sidebarClock.Reset();
+    }
+
+    void MoveSidebar(bool open)
+    {
+        if (!verticalTabs || closing || IsDisposed) return;
+        sidebarOpen = open;
+        sidebarFrom = sidebarFraction;
+        double distance = open ? 1-sidebarFrom : sidebarFrom;
+        if (open && compactTabs) SetTabDisplay(true, false);
+        if (distance < .001 || !CanAnimateTabs) { FinishSidebarMotion(); return; }
+        sidebarDuration = Math.Max(80, (open ? 225 : 185) * Math.Sqrt(distance));
+        sidebarClock.Restart();
+        sidebarPulse.Start();
+    }
+
+    void RenderSidebar()
+    {
+        if (closing || !verticalTabs || IsDisposed) { StopSidebarMotion(); return; }
+        double t = sidebarClock.Elapsed.TotalMilliseconds / sidebarDuration;
+        if (t >= 1 || !CanAnimateTabs) { FinishSidebarMotion(); return; }
+        double eased = sidebarOpen ? 1 - Math.Pow(1-t, 3) : t*t*(3-2*t);
+        sidebarFraction = sidebarFrom + ((sidebarOpen ? 1 : 0)-sidebarFrom)*eased;
+        header.Width = SidebarWidth();
+    }
+
+    void FinishSidebarMotion()
+    {
+        StopSidebarMotion();
+        sidebarFraction = sidebarOpen ? 1 : 0;
+        if (compactTabs == sidebarOpen) SetTabDisplay(true, !sidebarOpen);
+        else header.Width = SidebarWidth();
+    }
+
     void InstallTabMotion()
     {
+        sidebarPulse.Tick += delegate { RenderSidebar(); };
+        Disposed += delegate { sidebarPulse.Dispose(); };
         tabPulse.Tick += delegate { RenderTabMotion(); };
         strip.Scroll += delegate { StopTabMotion(); };
         VisibleChanged += delegate { if (!Visible) StopTabMotion(); };

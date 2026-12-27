@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Asana WebApp")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyFileVersion("0.4.1.0")]
 
 internal static class Program
 {
@@ -136,6 +136,8 @@ internal sealed partial class BrowserForm : Form
     readonly TabStrip strip = new TabStrip();
     readonly Panel content = new Panel();
     readonly TabCommand plus = new TabCommand(TabCommand.Symbol.New);
+    // Dock a stable spacer behind the floating header. Only the spacer lays out WebView2.
+    readonly Panel tabSpace = new Panel { BackColor = TabButton.Band };
     readonly Panel header = new Panel();
     bool arranging;
     CoreWebView2Environment environment;
@@ -163,7 +165,7 @@ internal sealed partial class BrowserForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         content.Dock = DockStyle.Fill;
         InstallTabBar();
-        Controls.Add(content); Controls.Add(header);
+        Controls.Add(header); Controls.Add(content); Controls.Add(tabSpace);
         Shown += async delegate
         {
             try
@@ -319,7 +321,11 @@ internal sealed partial class BrowserForm : Form
         tab.Header.MouseEnter += delegate { tab.Owner.EnterSidebar(); };
         tab.CloseButton.MouseEnter += delegate { tab.Owner.EnterSidebar(); };
         tab.Header.Click += delegate { tab.Owner.SelectTab(tab); };
-        tab.Header.MouseDown += delegate(object sender, MouseEventArgs e) { tab.Owner.StartTabDrag(tab, e); };
+        tab.Header.MouseDown += delegate(object sender, MouseEventArgs e) {
+            tab.Owner.blankPress.Reset();
+            tab.Owner.StartTabDrag(tab, e);
+        };
+        tab.CloseButton.MouseDown += delegate { tab.Owner.blankPress.Reset(); };
         tab.Header.MouseMove += delegate(object sender, MouseEventArgs e) { tab.Owner.MoveTabDrag(tab, e); };
         tab.Header.Release = delegate(MouseEventArgs e) { tab.Owner.EndTabDrag(tab, e); };
         tab.Header.MouseCaptureChanged += delegate {
@@ -593,6 +599,7 @@ internal sealed partial class BrowserForm : Form
     internal int DropIndex(Point screenPoint)
     {
         if (closing || windowClosePending || groupClosing || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
+        if (!header.ClientRectangle.Contains(header.PointToClient(screenPoint))) return -1;
         Point point = strip.PointToClient(screenPoint);
         if (!strip.ClientRectangle.Contains(point)) return -1;
         if (verticalTabs) return tabs.TakeWhile(tab => point.Y > tab.Header.Top + tab.Header.Height/2).Count();

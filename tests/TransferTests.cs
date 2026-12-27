@@ -16,7 +16,7 @@ internal static class TransferTests
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     static readonly bool VerifyNotifications = Environment.GetEnvironmentVariable("ASANA_WA_VERIFY_NOTIFICATIONS") == "1";
     internal static List<BrowserTab> Tabs(BrowserForm form) { return (List<BrowserTab>)typeof(BrowserForm).GetField("tabs", Private).GetValue(form); }
-    static void Call(BrowserForm form, string method, params object[] args) { typeof(BrowserForm).GetMethod(method, Private).Invoke(form, args); }
+    internal static void Call(BrowserForm form, string method, params object[] args) { typeof(BrowserForm).GetMethod(method, Private).Invoke(form, args); }
     internal static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 
     [STAThread]
@@ -36,7 +36,7 @@ internal static class TransferTests
                 timer.Stop();
                 try {
                     await Verify(session);
-                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, tab motion, bulk close, task names, link validation, local history, settings, templates, Dash isolation, comment and Dash quick menus and custom order, independent Dash/comment context menus and icon hide/restore, variables and recents";
+                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, overlay width and pinning, tab motion, bulk close, task names, link validation, local history, settings, templates, Dash isolation, comment and Dash quick menus and custom order, independent Dash/comment context menus and icon hide/restore, variables and recents";
                     if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, EXE mark and notification icon contrast at 16-32px, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }

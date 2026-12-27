@@ -8,6 +8,69 @@ using System.Windows.Forms;
 // the layout and grouping methods without emulating a mouse or keyboard.
 internal static class TabLayoutTests
 {
+    static void Press(Control target, Point screen)
+    {
+        Point p = target.PointToClient(screen);
+        typeof(Control).GetMethod("OnMouseDown", System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance).Invoke(target, new object[] {
+                new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0)
+            });
+    }
+
+    static async Task VerifySidebar(BrowserForm form, BrowserTab tab)
+    {
+        var strip = tab.Header.Parent;
+        var header = strip.Parent;
+        var page = tab.View.Parent;
+        var core = tab.View.CoreWebView2;
+        int narrow = header.Width;
+        var original = page.Bounds;
+        TransferTests.Check(page.Left==narrow && form.Controls.GetChildIndex(header)<form.Controls.GetChildIndex(page),
+            "Sidebar must be in front and reserve only the rail");
+        string width = await core.ExecuteScriptAsync("window.sidebarResizes=0;window.addEventListener('resize',()=>window.sidebarResizes++);innerWidth");
+        int pageChanges = 0;
+        EventHandler changed = delegate { pageChanges++; };
+        page.SizeChanged += changed;
+        TransferTests.Call(form,"MoveSidebar",true);
+        await Task.Delay(300);
+        int wide = header.Width;
+        TransferTests.Check(wide>narrow && header.Right>page.Left && page.Bounds==original && tab.CloseButton.Visible,
+            "Auto expansion changed the page bounds or failed to overlap it");
+        TransferTests.Call(form,"MoveSidebar",false);
+        await Task.Delay(70);
+        int during = header.Width;
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+            TransferTests.Check(during>narrow && during<wide,"Sidebar did not shrink smoothly");
+        TransferTests.Call(form,"MoveSidebar",true);
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+            TransferTests.Check(header.Width==during,"Reversal jumped to an endpoint");
+        await Task.Delay(300);
+        TransferTests.Check(header.Width==wide,"Reversal did not settle");
+        TransferTests.Call(form,"MoveSidebar",false);
+        await Task.Delay(280);
+        page.SizeChanged -= changed;
+        TransferTests.Check(header.Width==narrow && pageChanges==0 && page.Bounds==original &&
+            await core.ExecuteScriptAsync("innerWidth")==width && await core.ExecuteScriptAsync("window.sidebarResizes")=="0",
+            "Hover animation resized WebView2");
+        TransferTests.Check(form.DropIndex(header.PointToScreen(new Point(narrow+8,strip.Top+12)))==-1,
+            "Hidden portion accepted drops");
+
+        // Simulate two single presses on adjacent blank surfaces, including while moving.
+        var point = strip.PointToScreen(new Point(9,strip.Height-16));
+        Press(strip,point);
+        TransferTests.Call(form,"MoveSidebar",true);
+        Press(header,point);
+        await Task.Delay(290);
+        TransferTests.Check(header.Width==wide && page.Left==wide && tab.Header.CompactNumber==0,
+            "Cross-control double press did not pin the sidebar");
+        Press(strip,point);
+        Press(strip,point);
+        await Task.Delay(280);
+        TransferTests.Check(header.Width==narrow && page.Left==narrow && tab.Header.CompactNumber!=0,
+            "Unpin did not fold immediately");
+        Program.Log("verify-overlay-no-resize-reverse-blank-double-press");
+    }
+
     internal static async Task Verify(BrowserForm form)
     {
         var a = new RectangleF(0,0,100,32);
@@ -51,6 +114,8 @@ internal static class TabLayoutTests
             .SequenceEqual(new[] { "以降のタブを閉じる", "以外を閉じる", "重複を整理" }), "Incorrect bulk actions");
 
         form.ApplyTabLayout(true, true);
+        await Task.Delay(280);
+        await VerifySidebar(form, other);
         TransferTests.Check(first.Width < expandedWidth && second.CompactNumber == 2 && !other.CloseButton.Visible &&
             !String.IsNullOrEmpty(second.AccessibleName), "Collapsed tab identity or control visibility failed");
         await form.OpenHome();
@@ -67,7 +132,7 @@ internal static class TabLayoutTests
         TransferTests.Check(tail.Closed && tabs.SequenceEqual(new[] { anchor, other }) && other.Header.Selected,
             "Closing later tabs changed the clicked tab or the prefix");
 
-        form.ApplyTabLayout(false, false);
+        form.ChangeLayout(false, true);
         await Task.Yield();
         TransferTests.Check(first.Top == second.Top && first.Right <= second.Left && other.CloseButton.Visible &&
             second.CompactNumber == 0, "Switching back to horizontal tabs failed");

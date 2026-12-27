@@ -604,7 +604,7 @@ function settingsPage() {
       control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
       layout.append(control);
     }
-    toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','カーソルを離すと1秒後に折りたたみます。余白をダブルクリックすると展開を固定できます',!data.settings.vertical);
+    toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','Asanaに重ねて展開し、離れると1秒後に折りたたみます。余白をダブルクリックして固定・解除できます',!data.settings.vertical);
     toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
     return;
   }

@@ -267,7 +267,7 @@ internal sealed partial class BrowserForm
         open.Click += async delegate { string url = offered; HideClipboard(); await OpenLink(url); };
         dismiss.Click += delegate { HideClipboard(); };
         bar.Controls.Add(prompt); bar.Controls.Add(open); bar.Controls.Add(dismiss);
-        Controls.Add(bar); Controls.SetChildIndex(bar, 1);
+        Controls.Add(bar); Controls.SetChildIndex(bar, Controls.GetChildIndex(content) + 1);
     }
 
     async Task OpenLink(string url)
