@@ -33,7 +33,10 @@ internal sealed partial class LocalData
         var required = new[] {"vertical","compact","privacy","history","autoName","clipboard"};
         if (required.Any(k => !values.ContainsKey(k)) || values.Any(p => !(p.Value is bool)))
             throw new InvalidOperationException("設定ファイルの形式が正しくありません。");
-        return json.ConvertToType<Options>(values);
+        var options = json.ConvertToType<Options>(values);
+        // Earlier builds saved compact=false even when vertical tabs had never been enabled.
+        if (!options.vertical) options.compact = true;
+        return options;
     }
 
     internal void Export(string file, TransferScope scope)
@@ -49,7 +52,7 @@ internal sealed partial class LocalData
             .Select(t => Create(t.id,t.title,t.category,t.body,false)).ToList();
         if (scope.favorites) bundle.favorites = favorites.ToList();
         string output = Path.GetFullPath(file);
-        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, commentIconFile, dashIconFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
+        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, quickFile, commentIconFile, dashIconFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("保存中の設定ファイルと別の名前を指定してください。");
         Write(output, json.Serialize(bundle));
     }

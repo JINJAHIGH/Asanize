@@ -3,10 +3,35 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
+// One moving selection, clipped by the strip and each native child (including the ×).
+internal sealed class TabStrip : FlowLayoutPanel
+{
+    internal RectangleF Highlight { get; set; }
+    internal TabStrip() { DoubleBuffered = true; }
+
+    internal void PaintHighlight(Graphics g, int x, int y, float scale)
+    {
+        var area = Highlight;
+        if (area.Width < 2 || area.Height < 2) return;
+        area.Offset(-x, -y);
+        area.Width--; area.Height--;
+        using (var path = TabButton.Rounded(area, 8 * scale))
+        using (var brush = new SolidBrush(Color.White)) g.FillPath(brush, path);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        PaintHighlight(e.Graphics, 0, 0, e.Graphics.DpiX / 96F);
+        base.OnPaint(e);
+    }
+}
+
 // Real buttons retain keyboard and accessibility support; only their painting is custom.
 internal sealed class TabButton : Button
 {
     internal bool Selected;
+    internal float Reveal = 1;
     internal bool Divider = true;
     internal bool CloseGlyph;
     internal bool Vertical;
@@ -32,17 +57,35 @@ internal sealed class TabButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(BackColor);
+        g.Clear(Band);
+        if (Width < 2 || Height < 2) return;
         float scale = g.DpiX / 96F;
+        var host = CloseGlyph ? Parent as TabButton : this;
+        if (host == null) return;
+        var strip = host.Parent as TabStrip;
+        bool moving = strip != null && !strip.Highlight.IsEmpty;
         var rect = new RectangleF(0, 0, Width - 1, Height - 1);
-        using (var path = Rounded(rect, 7 * scale))
-        using (var brush = new SolidBrush(Selected ? Color.White : hover ? Color.FromArgb(238, 238, 240) : Band))
-            g.FillPath(brush, path);
+        if (CloseGlyph) {
+            if (!moving && host.Selected) g.Clear(Color.White);
+            else if (host.hover) g.Clear(Color.FromArgb(238, 238, 240));
+        } else if (host.hover || (!moving && host.Selected)) {
+            using (var path = Rounded(rect, 8 * scale))
+            using (var brush = new SolidBrush(!moving && host.Selected ? Color.White : Color.FromArgb(238, 238, 240)))
+                g.FillPath(brush, path);
+        }
+        if (moving) strip.PaintHighlight(g, host.Left + (CloseGlyph ? Left : 0), host.Top + (CloseGlyph ? Top : 0), scale);
+        if (CloseGlyph && hover) {
+            using (var path = Rounded(rect, 6 * scale))
+            using (var brush = new SolidBrush(Color.FromArgb(24, 35, 38, 52))) g.FillPath(brush, path);
+        }
+        if (host.Reveal < 1) {
+            if (host.Height < 18 * scale || (!host.Vertical && host.Width < 52 * scale)) return;
+        }
         if (CloseGlyph) {
             int size = (int)Math.Round(11 * scale);
             FontIcons.Draw(g, "close", new Rectangle((Width-size)/2, (Height-size)/2, size, size), ForeColor);
         } else {
-            if (Vertical && Selected) {
+            if (Vertical && Selected && !moving) {
                 using (var pen = new Pen(Color.FromArgb(233, 63, 80), 3 * scale)) {
                     pen.StartCap = pen.EndCap = LineCap.Round;
                     g.DrawLine(pen, 3 * scale, Height / 2F - 7 * scale, 3 * scale, Height / 2F + 7 * scale);
@@ -54,9 +97,11 @@ internal sealed class TabButton : Button
                 Selected ? Color.FromArgb(28, 29, 35) : ForeColor, TextFormatFlags.VerticalCenter |
                 (compact ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            if (!Vertical && !Selected && Divider && !hover)
+            if (!Vertical && !Selected && Divider && !hover && !moving)
                 using (var pen = new Pen(Color.FromArgb(201, 202, 205))) g.DrawLine(pen, Width-1, 8*scale, Width-1, Height-8*scale);
         }
+        if (host.Reveal < 1)
+            using (var veil = new SolidBrush(Color.FromArgb((int)(255*(1-host.Reveal)), Band))) g.FillRectangle(veil, ClientRectangle);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3));
     }
     internal static GraphicsPath Rounded(RectangleF r, float radius)

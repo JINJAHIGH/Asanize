@@ -10,6 +10,11 @@ internal static class TabLayoutTests
 {
     internal static async Task Verify(BrowserForm form)
     {
+        var a = new RectangleF(0,0,100,32);
+        var b = new RectangleF(300,0,100,32);
+        var middle = BrowserForm.Slide(a,b,.5f,false);
+        TransferTests.Check(BrowserForm.Slide(a,b,0,false)==a && BrowserForm.Slide(a,b,1,false)==b &&
+            middle.X>0 && middle.X<300 && middle.Width>100 && middle.Height==32,"Selection motion bounds");
         var tabs = TransferTests.Tabs(form);
         var anchor = tabs.Single();
         await form.OpenHome();
@@ -24,6 +29,16 @@ internal static class TabLayoutTests
         await Task.Yield();
         var first = anchor.Header;
         var second = other.Header;
+        var strip = (TabStrip)first.Parent;
+        form.SelectTab(anchor);
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast) {
+            TransferTests.Check(!strip.Highlight.IsEmpty,"Missing vertical slide");
+            await Task.Delay(65);
+            TransferTests.Check(strip.Highlight.Top<second.Top && strip.Highlight.Top>=first.Top-4,"Vertical motion");
+        }
+        form.SelectTab(other);
+        await Task.Delay(290);
+        TransferTests.Check(strip.Highlight.IsEmpty && second.Selected,"Slide did not settle");
         int expandedWidth = first.Width;
         TransferTests.Check(first.Left == second.Left && second.Top >= first.Bottom && other.CloseButton.Visible,
             "Expanded tabs must stack vertically and retain close controls");
@@ -63,6 +78,21 @@ internal static class TabLayoutTests
         await form.CloseGroup(anchor, BrowserForm.TabGroup.Others);
         TransferTests.Check(other.Closed && tabs.Single() == anchor && anchor.Header.Selected && form.Visible,
             "Closing other tabs must leave the clicked tab visible, even when it is the only one");
-        Program.Log("verify-tab-layout-compact-drop-bulk-actions");
+        var opening = form.OpenHome();
+        var added = tabs.Last();
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+            TransferTests.Check(added.Header.Reveal<1,"Missing open animation");
+        await opening;
+        await TransferTests.Ready(added);
+        await Task.Delay(270);
+        TransferTests.Check(added.Header.Reveal==1 && added.Header.Width==first.Width,"Opening did not settle");
+        var close = (Task<bool>)typeof(BrowserForm).GetMethod("CloseTab",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(form,new object[]{added});
+        TransferTests.Check(await close && added.Closed && anchor.Header.Selected,"Animated close failed");
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+            TransferTests.Check(strip.Controls.Count==3,"No closing animation");
+        await Task.Delay(290);
+        TransferTests.Check(strip.Controls.Count==2 && strip.Highlight.IsEmpty && first.Width>0,"Header cleanup after close");
+        Program.Log("verify-tab-layout-compact-drop-bulk-actions-and-motion");
     }
 }

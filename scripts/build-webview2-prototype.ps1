@@ -58,7 +58,7 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
-foreach ($name in @('TabLayout.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
+foreach ($name in @('TabLayout.cs','TabMotion.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
     $sources += (Join-Path $root "asana_webapp/native/$name")
 }
 if ($TransferTests) {

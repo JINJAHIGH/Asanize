@@ -215,6 +215,26 @@ body.leaving #veil { pointer-events:none; }
 .empty strong { color: var(--ink); font-size: 14px; }
 .empty p { font-size: 12px; }
 .library { display: grid; grid-template-columns: minmax(203px, 36%) minmax(0,1fr); min-height: 0; flex: 1; margin: 0 var(--pad) var(--pad); border-radius: 14px; border: 1px solid var(--edge); background: white; overflow: hidden; }
+.library.ordering { display:block; overflow-y:auto; margin-top:var(--pad); padding:clamp(12px, 2vw, 24px); }
+.order-head, .order-row { display:flex; align-items:center; gap:9px; }
+.order-head { justify-content:space-between; margin-bottom:6px; }
+.order-head h2 { font-size:16px; }
+.order-head .tag { margin-right:auto; color:var(--accent); background:var(--tint); }
+.order-list { margin-top:14px; }
+.order-row { border-top:1px solid var(--edge); padding:11px 2px; cursor:grab; user-select:none; touch-action:pan-x; }
+.order-row:hover { background:var(--base); }
+.order-row.dragging { position:relative; z-index:1; cursor:grabbing; background:white; box-shadow:0 5px 17px #25204424, 0 0 0 1px var(--accent); border-radius:9px; }
+@media(prefers-reduced-motion:no-preference) {
+  .order-list.moving .order-row:not(.dragging) { transition:transform .13s ease-out; }
+}
+.order-row .grip { width:12px; height:18px; flex:none; background:radial-gradient(circle, #9096a7 1.35px, transparent 1.5px) 0 0 / 6px 6px; }
+.order-row .rank { flex:none; width:24px; line-height:24px; border-radius:7px; text-align:center; background:var(--tint); color:var(--accent); font-weight:600; }
+.order-row .caption { min-width:0; flex:1; font-weight:600; font-size:13px; }
+.order-row .caption .muted { font-weight:400; margin-top:2px; }
+.order-row .circle { font-size:17px; }
+.order-row .replace { position:relative; font-size:12px; color:var(--accent); white-space:nowrap; padding:6px; border-radius:6px; }
+.replace:hover,.replace:focus-within { background:var(--tint); }
+.replace select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
 .library:has(.empty) { grid-template-columns: 1fr; }
 .catalog { overflow-y: auto; background: #fdfdfe; padding: 7px; border-right: 1px solid var(--edge); }
 .template { display: flex; align-items: center; gap: 1px; padding: 2px 4px 2px 0; border-radius: 9px; position: relative; }
@@ -366,6 +386,7 @@ let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
 const comments = () => current==='comments';
 const libraryItems = () => comments() ? data.comments : data.templates;
+const quickIds = () => comments() ? data.quickComments : data.quickDash;
 const recentIds = () => comments() ? data.recentComments : data.recentDash;
 
 // All external text, including Markdown, task titles and categories, is plain text.
@@ -578,12 +599,12 @@ function settingsPage() {
     const layout = element('div','segment');
     location.append(layout);
     for (const vertical of [false,true]) {
-      const control = button(vertical?'縦型':'横型','',()=>change('vertical',vertical),vertical?'vertical':'horizontal');
+      const control = button(vertical?'縦型':'横型','',()=>{ if (vertical!==data.settings.vertical) send('settings',{settings:{...data.settings,vertical,compact:true}}); },vertical?'vertical':'horizontal');
       control.dataset.setting = vertical?'vertical':'horizontal';
       control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
       layout.append(control);
     }
-    toggle(tabs,'compact','compact','indigo','縦型タブを折りたたむ','左のタブバーをコンパクトに表示',!data.settings.vertical);
+    toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','カーソルを離すと1秒後に折りたたみます。余白をダブルクリックすると展開を固定できます',!data.settings.vertical);
     toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
     return;
   }
@@ -678,19 +699,22 @@ function templateFilters() {
   const options = [
     ['all','すべて','templates'],['favorite','お気に入り','star'],
     ['recent','最近使ったもの','history'],
+    ['quick','上位5件を編集','layer-group'],
     ['shared','共用','shared'],['personal','個人用','personal'],
     ...categories().map(key=>['category:'+key,key,'folder'])
   ];
   if (!options.some(([key])=>key===scope)) scope='all';
   filters.replaceChildren(element('p','section-label','ライブラリ'));
+  let categoryHeading=true;
   for (const [key, label, glyph] of options) {
-    if (key===options[5]?.[0]) filters.append(element('p','section-label','カテゴリ'));
+    if (categoryHeading && key.startsWith('category:')) { categoryHeading=false; filters.append(element('p','section-label','カテゴリ')); }
     const el = button('','filter',()=>{
       scope=key;
       for (const other of filters.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other===el));
       updateTemplates();
     },glyph);
-    const count = libraryItems().filter(t=>matches(t,key)).length;
+    el.dataset.scope=key;
+    const count = key==='quick' ? quickIds().length : libraryItems().filter(t=>matches(t,key)).length;
     el.setAttribute('aria-pressed',String(scope===key));
     el.title = label;
     el.append(element('span','truncate',label),element('small','',String(count)));
@@ -711,7 +735,97 @@ function templatePage() {
   page.append(rows);
   updateTemplates();
 }
+function quickEditor() {
+  selected='';
+  const ids=quickIds(), manual=comments()?data.manualComments:data.manualDash;
+  const head=element('div','order-head');
+  const save=order=>send('quickOrder',{order});
+  const reset=button('自動順に戻す','btn',()=>save([]));
+  reset.disabled=!manual;
+  head.append(element('h2','','上位5件'),element('span','tag',manual?'手動':'自動'),reset);
+  const list=element('div','order-list');
+  rows.replaceChildren(head,element('p','muted','行をドラッグして並べ替えます。「変更」で別の候補を選べます。変更は自動保存されます。'),list);
+  if (!ids.length) { list.append(blank('templates','候補がありません','「すべて」からテンプレートを作成できます。')); return; }
+  let drag;
+  function move(start,end) {
+    if (start<0 || end<0 || end>=ids.length || start===end) return;
+    const order=ids.slice();
+    order.splice(end,0,order.splice(start,1)[0]);
+    save(order);
+  }
+  function track(e) {
+    const rect=list.getBoundingClientRect(), height=rect.height/ids.length;
+    const dy=e.clientY-rect.top-drag.offset;
+    const target=Math.max(0,Math.min(ids.length-1,Math.floor((e.clientY-rect.top)/height)));
+    if (Math.abs(dy)<4 && !list.classList.contains('moving')) return drag.from;
+    list.classList.add('moving');
+    const start=drag.from;
+    drag.row.classList.add('dragging');
+    for (const [j,el] of Array.from(list.children).entries()) {
+      const shift=j===start ? Math.max(-start*height,Math.min((ids.length-1-start)*height,dy)) :
+        j>start && j<=target ? -height : j<start && j>=target ? height : 0;
+      el.style.transform='translateY('+shift+'px)';
+    }
+    return target;
+  }
+  function finish(e) {
+    if (!drag || drag.pointer!==e.pointerId) return;
+    const end=e.type==='pointerup' ? track(e) : -1;
+    list.classList.remove('moving');
+    for (const el of list.children) {
+      el.style.transform='';
+      el.classList.remove('dragging');
+    }
+    move(drag.from,end);
+    drag=null;
+  }
+  list.onpointermove=e=>{
+    if (!drag || drag.pointer!==e.pointerId) return;
+    const bounds=rows.getBoundingClientRect();
+    if (e.clientY<bounds.top+24) rows.scrollTop-=12;
+    if (e.clientY>bounds.bottom-24) rows.scrollTop+=12;
+    track(e);
+  };
+  list.onpointerup=list.onpointercancel=list.onlostpointercapture=finish;
+  ids.forEach((id,i)=>{
+    const item=libraryItems().find(t=>t.id===id);
+    const row=element('div','order-row');
+    const caption=element('div','caption');
+    caption.title=item.title;
+    caption.append(element('div','truncate',item.title),element('div','muted truncate',(item.shared?'共用':'個人用')+' ・ '+item.category));
+    const replace=element('label','replace','変更');
+    const pick=name(element('select'),(i+1)+'番目の候補を変更');
+    for (const t of libraryItems()) {
+      const option=element('option','',t.title+'（'+(t.shared?'共用':'個人用')+'）');
+      option.value=t.id;
+      option.selected=t.id===id;
+      pick.append(option);
+    }
+    pick.onchange=()=>{
+      const order=ids.slice(), other=ids.indexOf(pick.value);
+      if (other>=0) order[other]=id;
+      order[i]=pick.value;
+      save(order);
+    };
+    replace.append(pick);
+    const up=name(button('↑','circle',()=>move(i,i-1)),item.title+'を上へ');
+    const down=name(button('↓','circle',()=>move(i,i+1)),item.title+'を下へ');
+    up.disabled=i===0;
+    down.disabled=i===ids.length-1;
+    row.append(element('span','grip'),element('span','rank',String(i+1)),caption,replace,up,down);
+    row.onpointerdown=e=>{
+      if (pending || drag || e.button!==0 || e.target.closest('button,label')) return;
+      e.preventDefault();
+      if (e.isTrusted) list.setPointerCapture(e.pointerId);
+      drag={from:i, pointer:e.pointerId, row, offset:e.clientY-list.getBoundingClientRect().top};
+    };
+    list.append(row);
+  });
+}
 function updateTemplates() {
+  page.querySelector('.toolbar').hidden=scope==='quick';
+  rows.classList.toggle('ordering',scope==='quick');
+  if (scope==='quick') { quickEditor(); return; }
   const query=norm(searchTerm);
   const items = libraryItems().filter(t=>matches(t,scope)&&
     (!query||[t.title,t.category,t.body].some(s=>norm(s).includes(query))));
@@ -910,6 +1024,10 @@ host.addEventListener('message', e=>{
     if(test) test.disabled=!data.settings.windowsNotifications;
     for(const el of page.querySelectorAll('.segment button'))
       el.setAttribute('aria-pressed',String(data.settings.vertical===(el.dataset.setting==='vertical')));
+  } else if (action==='quickOrder' && isLibrary(current) && scope==='quick') {
+    const scroll=rows.scrollTop;
+    quickEditor();
+    rows.scrollTop=scroll;
   } else if (action==='favorite'&&isLibrary(current)) {
     const scroll=filters.scrollTop;
     templateFilters();

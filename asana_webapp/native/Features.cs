@@ -51,7 +51,7 @@ internal sealed partial class BrowserForm
     {
         var next = session.Data.Settings.Copy();
         next.vertical = vertical;
-        next.compact = compact && vertical;
+        next.compact = !vertical || compact;
         try { SaveSettings(next); }
         catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, "Asana WebApp"); }
     }
@@ -68,7 +68,7 @@ internal sealed partial class BrowserForm
         session.Notifications.Privacy = options.privacy;
         foreach (var form in session.Windows.ToArray()) {
             if (form.closing || form.IsDisposed) continue;
-            if (form.verticalTabs != options.vertical || form.compactTabs != (options.compact && options.vertical))
+            if (form.verticalTabs != options.vertical || form.autoCollapse != (options.compact && options.vertical))
                 form.ApplyTabLayout(options.vertical, options.compact);
             if (!options.clipboard) form.HideClipboard();
             foreach (var tab in form.tabs) form.RefreshTabName(tab);

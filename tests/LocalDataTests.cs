@@ -146,6 +146,19 @@ internal static class LocalDataTests
         Check(dashQuick.Count==5 && dashQuick[0].id==pinned.id && dashQuick[1].id==dash.id &&
             dashQuick.All(t=>data.Templates.Contains(t)) && data.QuickTemplates(true).SequenceEqual(quick),
             "Dash quick ranking and comment isolation");
+        var dashOrder = dashQuick.Select(t=>t.id).Reverse().ToArray();
+        var commentOrder = quick.Select(t=>t.id).Reverse().ToArray();
+        data.SetQuickOrder(false,dashOrder);
+        data.SetQuickOrder(true,commentOrder);
+        data = new LocalData(paths);
+        data.RecordInsertion(shared.id);
+        Check(data.QuickTemplates(false).Select(t=>t.id).SequenceEqual(dashOrder) &&
+              data.QuickTemplates(true).Select(t=>t.id).SequenceEqual(commentOrder),"Manual orders survive restart");
+        Invalid(()=>data.SetQuickOrder(false,commentOrder),"Cross-library order");
+        Invalid(()=>data.SetQuickOrder(true,Enumerable.Repeat(id,5).ToArray()),"Duplicate quick items");
+        data.SetQuickOrder(false,new string[0]);
+        Check(!data.HasQuickOrder(false) && data.HasQuickOrder(true) &&
+              data.QuickTemplates(false).First().id==pinned.id,"Reset only Dash");
         var copy = new LocalData(new StoragePaths(root, "second", paths.Shared, null));
         var scope = new TransferScope {templates=true, favorites=true};
         var file = Path.Combine(root, "comments.json");
@@ -154,6 +167,7 @@ internal static class LocalDataTests
         Check(copy.Comments.Single(t=>!t.shared).id==id && copy.Comments.Single(t=>t.favorite).id==shared.id &&
             copy.Templates.All(t=>t.shared) && !copy.Recent(true).Any(),"Comment export and import isolation");
         data.Delete(id);
+        Check(data.QuickTemplates(true).Count()==5 && data.QuickTemplates(true).All(t=>t.id!=id), "Deleted slot fallback");
         Check(!new LocalData(paths).Recent(true).Contains(id),"Deleted comment in recent");
         var folder = Path.Combine(paths.Shared,"comments");
         Directory.CreateDirectory(folder);
@@ -180,7 +194,7 @@ internal static class LocalDataTests
             Check(data.Warning == "" && data.Templates.Count >= 2 &&
                 data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "embedded fallback");
             Check(data.Settings.autoUpdate && data.Settings.history && data.Settings.clipboard && data.Settings.autoName &&
-                  !data.Settings.vertical && !data.Settings.compact && !data.Settings.privacy, "defaults");
+                  !data.Settings.vertical && data.Settings.compact && !data.Settings.privacy, "defaults");
             Directory.CreateDirectory(defaults);
             data.ReloadTemplates();
             Check(data.Templates.Count == 0 && !data.QuickTemplates(false).Any(), "explicit empty directory must remain empty");

@@ -20,7 +20,7 @@ internal sealed class Options
     public bool autoUpdate { get; set; }
     public bool windowsNotifications { get; set; }
     public bool backgroundNotifications { get; set; }
-    public Options() { history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true; }
+    public Options() { compact = history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true; }
     internal Options Copy() { return (Options)MemberwiseClone(); }
 }
 
@@ -50,7 +50,9 @@ internal sealed partial class LocalData
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
     readonly string sharedDir, personalDir, commentDir, preferencesFile, historyFile, favoritesFile, recentFile;
-    readonly string commentIconFile, dashIconFile;
+    readonly string commentIconFile, dashIconFile, quickFile;
+    const int QuickLimit = 5;
+    List<string> quickOrder = new List<string>();
     internal DateTime DashIconHiddenUntil { get; private set; }
     internal DateTime CommentIconHiddenUntil { get; private set; }
     const int RecentLimit = 10;
@@ -81,6 +83,7 @@ internal sealed partial class LocalData
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
         dashIconFile = Path.Combine(dataDirectory, "dash-icon.json");
         commentIconFile = Path.Combine(dataDirectory, "comment-icon.json");
+        quickFile = Path.Combine(dataDirectory, "quick-templates.json");
         recentFile = Path.Combine(dataDirectory, "recent-templates.json");
         personalDir = paths.Personal;
         commentDir = Path.Combine(Path.GetDirectoryName(personalDir), "CommentTemplate");
@@ -117,6 +120,11 @@ internal sealed partial class LocalData
             if (ids != null) recent = ids.Where(id => !String.IsNullOrEmpty(id) && id.Length <= 300)
                 .Distinct().Take(RecentLimit * 2).ToList();
         } catch (Exception) { Program.Log("template-recents-unavailable"); }
+        try {
+            var order = Read<List<string>>(quickFile);
+            if (order != null) quickOrder = order.Where(id => !String.IsNullOrEmpty(id) && id.Length <= 300)
+                .Distinct().Take(2 * QuickLimit).ToList();
+        } catch (Exception) { Program.Log("template-order-unavailable"); }
         try { ReloadTemplates(); }
         catch (InvalidOperationException e) { templateWarning = e.Message; }
     }
@@ -389,9 +397,27 @@ internal sealed partial class LocalData
 
     internal IEnumerable<PromptTemplate> QuickTemplates(bool comments)
     {
-        return Library(comments).OrderByDescending(t => t.favorite)
+        // Stored IDs outrank automatic suggestions. Missing files leave space for a fallback.
+        return Library(comments).OrderBy(t => quickOrder.Contains(t.id) ? quickOrder.IndexOf(t.id) : Int32.MaxValue)
+            .ThenByDescending(t => t.favorite)
             .ThenBy(t => recent.Contains(t.id) ? recent.IndexOf(t.id) : Int32.MaxValue)
-            .ThenBy(t => t.shared).Take(5);
+            .ThenBy(t => t.shared).Take(QuickLimit);
+    }
+
+    internal bool HasQuickOrder(bool comments)
+    {
+        return quickOrder.Any(id => IsComment(id) == comments);
+    }
+
+    internal void SetQuickOrder(bool comments, string[] ids)
+    {
+        var items = Library(comments);
+        if (ids == null || (ids.Length != 0 && ids.Length != Math.Min(QuickLimit, items.Count)) ||
+            ids.Distinct().Count() != ids.Length || ids.Any(id => !items.Any(t => t.id == id)))
+            throw new InvalidOperationException("候補が変更されました。もう一度並べ替えてください。");
+        var next = quickOrder.Where(id => IsComment(id) != comments).Concat(ids).ToList();
+        Write(quickFile, json.Serialize(next));
+        quickOrder = next;
     }
 
     internal void Favorite(string id)

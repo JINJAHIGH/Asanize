@@ -24,6 +24,7 @@ internal sealed partial class BrowserForm
         public TransferScope scope { get; set; }
         public Options settings { get; set; }
         public string id { get; set; }
+        public string[] order { get; set; }
         public string title { get; set; }
         public string category { get; set; }
         public string body { get; set; }
@@ -141,6 +142,7 @@ internal sealed partial class BrowserForm
                         pendingHistory = request.url;
                         DismissHub(view);
                         return;
+                    case "quickOrder": data.SetQuickOrder(request.comments, request.order); break;
                     case "favorite": data.Favorite(request.id); break;
                     case "save": saved = data.Save(request.id, request.title, request.category, request.body, request.comments); break;
                     case "delete": data.Delete(request.id); break;
@@ -232,6 +234,8 @@ internal sealed partial class BrowserForm
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
                 inbox = session.Notifications.InboxSettings, settings = data.Settings, history = data.History, templates = data.Templates,
                 commentIconVisible = session.CommentIconVisible, dashIconVisible = session.DashIconVisible,
+                quickDash = data.QuickTemplates(false).Select(t => t.id).ToArray(), quickComments = data.QuickTemplates(true).Select(t => t.id).ToArray(),
+                manualDash = data.HasQuickOrder(false), manualComments = data.HasQuickOrder(true),
                 comments = data.Comments, recentDash = data.Recent(false).ToArray(), recentComments = data.Recent(true).ToArray(),
                 icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));

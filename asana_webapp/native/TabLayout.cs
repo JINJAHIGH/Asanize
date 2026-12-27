@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -12,7 +13,48 @@ internal sealed partial class BrowserForm
     readonly TabCommand more = new TabCommand(TabCommand.Symbol.More);
     readonly Label tabCount = new Label { TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(79, 81, 89),
         Font = new Font("Yu Gothic UI", 9.5F, FontStyle.Bold), AutoEllipsis = true };
-    bool verticalTabs, compactTabs, groupClosing;
+    // autoCollapse is the saved mode. compactTabs is only the current visual state.
+    bool verticalTabs, compactTabs, autoCollapse, groupClosing;
+    readonly Timer sidebarWatch = new Timer { Interval = 50 };
+    readonly Stopwatch away = new Stopwatch();
+
+    void EnterSidebar()
+    {
+        if (!autoCollapse || closing || !Visible || hubView != null || dragging != null) return;
+        away.Reset();
+        if (compactTabs) SetTabDisplay(true, false);
+        sidebarWatch.Start();
+    }
+
+    void CheckSidebar()
+    {
+        if (closing || !autoCollapse || compactTabs) { sidebarWatch.Stop(); return; }
+        if (Visible && hubView == null && (header.ClientRectangle.Contains(header.PointToClient(Cursor.Position)) ||
+            dragging != null || insertion >= 0 || appMenu.Visible || tabs.Any(t => t.Header.ContextMenuStrip.Visible))) {
+            away.Reset();
+            return;
+        }
+        if (!away.IsRunning) away.Start();
+        if (Visible && away.ElapsedMilliseconds < 1000) return;
+        sidebarWatch.Stop();
+        away.Reset();
+        SetTabDisplay(true, true);
+    }
+
+    void ToggleSidebar()
+    {
+        if (!verticalTabs || dragging != null) return;
+        bool over = header.ClientRectangle.Contains(header.PointToClient(Cursor.Position));
+        ChangeLayout(true, !autoCollapse);
+        // Turning auto-collapse on under the pointer must not immediately hide the bar.
+        if (autoCollapse && over) EnterSidebar();
+    }
+
+    void SidebarDoubleClick(object sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) ToggleSidebar();
+    }
+
     int TabPx(int units) { return (int)Math.Round(units * DeviceDpi / 96.0); }
 
     void InstallTabBar()
@@ -22,15 +64,23 @@ internal sealed partial class BrowserForm
         header.Height = 40;
         strip.WrapContents = false;
         strip.AutoScroll = true;
+        InstallTabMotion();
         strip.Paint += DrawTabInsert;
+        sidebarWatch.Tick += delegate { CheckSidebar(); };
+        Disposed += delegate { sidebarWatch.Dispose(); };
+        foreach (Control part in new Control[] { header, strip, direction, collapse, more, tabCount, plus })
+            part.MouseEnter += delegate { EnterSidebar(); };
+        strip.MouseDoubleClick += SidebarDoubleClick;
+        header.MouseDoubleClick += SidebarDoubleClick;
+        tabCount.MouseDoubleClick += SidebarDoubleClick;
         plus.Enabled = false;
         plus.Click += async delegate { await OpenHome(); };
-        direction.Click += delegate { ChangeLayout(!verticalTabs, false); };
-        collapse.Click += delegate { ChangeLayout(true, !compactTabs); };
+        direction.Click += delegate { ChangeLayout(!verticalTabs, true); };
+        collapse.Click += delegate { ToggleSidebar(); };
         more.Click += delegate {
-            bool left = verticalTabs && !compactTabs;
-            appMenu.Show(more, new Point(left ? 0 : more.Width, compactTabs ? 0 : more.Height),
-                compactTabs ? ToolStripDropDownDirection.AboveRight :
+            bool left = verticalTabs && !autoCollapse;
+            appMenu.Show(more, new Point(left ? 0 : more.Width, autoCollapse ? 0 : more.Height),
+                autoCollapse ? ToolStripDropDownDirection.AboveRight :
                 left ? ToolStripDropDownDirection.BelowRight : ToolStripDropDownDirection.BelowLeft);
         };
         strip.Controls.Add(plus);
@@ -44,7 +94,7 @@ internal sealed partial class BrowserForm
         appMenu.Items.Add("コメント定型文", null, delegate { ShowHub("comments"); });
         appMenu.Items.Add("Dashテンプレート", null, delegate { ShowHub("templates"); });
         appMenu.Items.Add(new ToolStripSeparator());
-        var toggle = new ToolStripMenuItem("縦型タブ", null, delegate { ChangeLayout(!verticalTabs, false); });
+        var toggle = new ToolStripMenuItem("縦型タブ", null, delegate { ChangeLayout(!verticalTabs, true); });
         appMenu.Items.Add(toggle);
         appMenu.Opening += delegate { toggle.Checked = verticalTabs; };
         appMenu.Items.Add("すべてのウィンドウを表示", null, delegate {
@@ -70,7 +120,16 @@ internal sealed partial class BrowserForm
     {
         if (closing || IsDisposed) return;
         if (dragging != null) CancelTabDrag();
-        verticalTabs = vertical; compactTabs = vertical && compact;
+        sidebarWatch.Stop();
+        away.Reset();
+        autoCollapse = vertical && compact;
+        SetTabDisplay(vertical, autoCollapse);
+    }
+
+    void SetTabDisplay(bool vertical, bool compact)
+    {
+        StopTabMotion();
+        verticalTabs = vertical; compactTabs = compact;
         SuspendLayout(); header.SuspendLayout();
         try {
             strip.AutoScrollPosition = Point.Empty;
@@ -80,8 +139,8 @@ internal sealed partial class BrowserForm
             direction.Glyph = vertical ? TabCommand.Symbol.Horizontal : TabCommand.Symbol.Vertical;
             SetCommandTip(direction, vertical ? "横型タブに切り替え" : "縦型タブに切り替え");
             collapse.Visible = vertical;
-            collapse.Glyph = compactTabs ? TabCommand.Symbol.Expand : TabCommand.Symbol.Collapse;
-            SetCommandTip(collapse, compactTabs ? "タブを展開" : "タブを折りたたむ");
+            collapse.Glyph = autoCollapse ? TabCommand.Symbol.Expand : TabCommand.Symbol.Collapse;
+            SetCommandTip(collapse, autoCollapse ? "展開したまま固定" : "自動で折りたたむ");
             tabCount.Visible = plus.ShowLabel = vertical && !compactTabs;
             plus.Invalidate();
         } finally { header.ResumeLayout(); ResumeLayout(); }
@@ -93,6 +152,7 @@ internal sealed partial class BrowserForm
     {
         if (arranging || closing || IsDisposed) return;
         arranging = true;
+        StopTabMotion();
         strip.SuspendLayout();
         try {
             int row = TabPx(32), outer = TabPx(40), gap = TabPx(4), unit = TabPx(1);
@@ -101,18 +161,18 @@ internal sealed partial class BrowserForm
             var margin = new Padding(unit);
             if (verticalTabs) {
                 int wide = Math.Min(TabPx(234), Math.Max(TabPx(165), ClientSize.Width - TabPx(454)));
-                int bottom = compactTabs ? outer : 0;
+                int bottom = autoCollapse ? outer : 0;
                 int height = Math.Max(1, header.ClientSize.Height - outer - bottom);
                 bool scrolling = (row + margin.Vertical) * (tabs.Count+1) + strip.Padding.Vertical > height;
                 int scrollbar = scrolling ? SystemInformation.VerticalScrollBarWidth : 0;
                 header.Width = compactTabs ? TabPx(52) + scrollbar : wide;
                 width = Math.Max(row, header.Width - strip.Padding.Horizontal - margin.Horizontal - scrollbar);
-                direction.SetBounds(gap, gap, row, row);
-                tabCount.SetBounds(outer+gap, 0, Math.Max(1, header.Width-3*outer-gap), outer);
+                direction.SetBounds(autoCollapse ? header.Width-row-gap : header.Width-outer-row, gap, row, row);
+                tabCount.SetBounds(outer+2*gap, 0, Math.Max(1, header.Width-3*outer-2*gap), outer);
                 tabCount.Text = "タブ  " + tabs.Count;
-                collapse.SetBounds(compactTabs ? (header.Width-row)/2 : header.Width-outer-row, gap, row, row);
-                more.SetBounds(compactTabs ? (header.Width-row)/2 : header.Width-row-gap,
-                    compactTabs ? header.Height-outer+gap : gap, row, row);
+                collapse.SetBounds(compactTabs ? (header.Width-row)/2 : TabPx(10), gap, row, row);
+                more.SetBounds(autoCollapse ? TabPx(10) : header.Width-row-gap,
+                    autoCollapse ? header.Height-outer+gap : gap, row, row);
                 strip.SetBounds(0, outer, header.Width, height);
             } else {
                 int space = Math.Max(1, header.ClientSize.Width - 2*outer);

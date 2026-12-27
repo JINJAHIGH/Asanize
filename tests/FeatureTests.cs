@@ -111,7 +111,7 @@ internal static class FeatureTests
         await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelector('#nav [data-page=info]').click();document.querySelector('.about button').click()");
         await WaitFor(hub, "data.result && document.querySelector('.about .version').textContent.includes(data.version)", "Version / manual check");
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=appearance]').click();document.querySelector('[data-setting=vertical]').click()");
-        await WaitFor(hub, "data.settings.vertical && !pending && !document.querySelector('[data-setting=compact]').disabled", "Vertical layout");
+        await WaitFor(hub, "data.settings.vertical && data.settings.compact && !pending && !document.querySelector('[data-setting=compact]').disabled", "Vertical layout");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=horizontal]').click()");
         await WaitFor(hub, "!data.settings.vertical && !pending", "Horizontal layout");
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=privacy]').click();document.querySelector('[data-setting=windowsNotifications]').click()");
@@ -207,7 +207,32 @@ internal static class FeatureTests
         menu.Items[1].PerformClick(); menu.Close();
         var hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='"+page+"' && byId('restore-template-icon').hidden && document.querySelector('.actions .primary')?.textContent==='"+insert+"'","Context menu lost insertion target");
-        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        var expectedOrder=session.Data.QuickTemplates(comments).Select(t=>t.id).ToList();
+        var otherBefore=session.Data.QuickTemplates(!comments).Select(t=>t.id).ToList();
+        var core=hub.CoreWebView2;
+        await core.ExecuteScriptAsync("document.querySelector('[data-scope=quick]').click()");
+        await WaitFor(hub,"document.querySelectorAll('.order-row').length===5","Missing sortable slots");
+        await core.ExecuteScriptAsync(@"(()=>{
+            const rows=document.querySelectorAll('.order-row');
+            const fire=(row,type,y)=>row.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:21,clientY:y}));
+            const first=rows[0].getBoundingClientRect().top+16, last=rows[4].getBoundingClientRect().top+16;
+            fire(rows[4],'pointerdown',last); fire(rows[4],'pointermove',first); fire(rows[4],'pointerup',first);
+        })()");
+        await WaitFor(hub,"!pending && !document.querySelector('.order-head button').disabled","Quick order was not saved");
+        var moved=expectedOrder[4]; expectedOrder.RemoveAt(4); expectedOrder.Insert(0,moved);
+        Check(session.Data.QuickTemplates(comments).Select(t=>t.id).SequenceEqual(expectedOrder) &&
+              session.Data.QuickTemplates(!comments).Select(t=>t.id).SequenceEqual(otherBefore),"Wrong drop order");
+        await core.ExecuteScriptAsync(@"(()=>{
+            const pick=document.querySelector('.order-row select');
+            pick.value=libraryItems().find(t=>!quickIds().includes(t.id)).id;
+            pick.dispatchEvent(new Event('change'));
+        })()");
+        await WaitFor(hub,"!pending && !byId('alert').textContent","Replace failed");
+        Check(session.Data.QuickTemplates(comments).First().id!=moved,"Quick replacement missing");
+        await core.ExecuteScriptAsync("document.querySelector('.order-head button').click()");
+        await WaitFor(hub,"!pending && document.querySelector('.order-head button').disabled","Reset failed");
+        Check(!session.Data.HasQuickOrder(comments),"Manual order not reset");
+        await core.ExecuteScriptAsync("byId('close').click()");
         await WaitClosed(form,field);
 
         foreach (int minutes in new[]{1,60,0}) {
