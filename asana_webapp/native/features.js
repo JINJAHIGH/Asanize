@@ -1,8 +1,8 @@
-(() => {
+((showComments) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
     const key = '__asanaWaPageTools';
-    if (window[key]) { window[key].refresh(); return; }
+    if (window[key]) { window[key].setCommentIcon(showComments); return; }
 
     let pending = null, last = '', timer;
     const cards = '.CopilotInputObjectiveCard-container';
@@ -53,7 +53,7 @@
         }
         return null;
     }
-    function begin(button,comments,full) {
+    function begin(button,comments,signal) {
         const target=comments ? commentTarget(button) : null;
         const card = comments ? target?.card : button.closest(cards);
         const editor = comments ? target?.editor : card?.querySelector(editors);
@@ -61,7 +61,7 @@
         const s = window.getSelection();
         const range = s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.getRangeAt(0).cloneRange() : null;
         pending = { editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
-        window.chrome.webview.postMessage(comments ? full ? 'awa.comments' : 'awa.quick' : 'awa.templates');
+        window.chrome.webview.postMessage(signal);
     }
     function decorate(card) {
         const at = card.querySelector('.CopilotInputObjectiveCard-inputActions .AtMentionIcon')?.closest('button,[role="button"]') ||
@@ -77,7 +77,7 @@
         btn.type = 'button';
         if (comments) btn.dataset.awaComment='templates';
         else btn.dataset.awaDash='templates';
-        btn.title = comments ? 'コメント定型文（Ctrl+クリックですべて表示）' : 'プロンプトテンプレート';
+        btn.title = comments ? 'コメント定型文（Ctrl+クリックで一覧、右クリックでメニュー）' : 'プロンプトテンプレート';
         btn.setAttribute('aria-label', comments ? 'コメント定型文' : btn.title);
         btn.setAttribute('aria-haspopup',comments?'menu':'dialog');
         const size = comments ? Math.max(24,Math.min(32,at.offsetHeight)) : at.offsetWidth || 28;
@@ -91,14 +91,24 @@
         btn.onmouseenter = () => btn.style.backgroundColor = 'rgba(127,127,145,.15)';
         btn.onmouseleave = () => btn.style.backgroundColor = 'transparent';
         btn.onmousedown = e => e.preventDefault();
-        btn.addEventListener('click',e=>{
+        function invoke(e,signal) {
             e.preventDefault();
             e.stopPropagation();
-            if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,e.ctrlKey);
-        });
+            if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,signal);
+        }
+        btn.addEventListener('click', e=>invoke(e,comments ? (e.ctrlKey?'awa.comments':'awa.quick') : 'awa.templates'));
+        if (comments) btn.addEventListener('contextmenu', e=>invoke(e,'awa.commentMenu'));
         at.insertAdjacentElement('afterend',btn);
     }
+    function setCommentIcon(visible) {
+        showComments=visible;
+        if (!visible) {
+            document.querySelectorAll('[data-awa-comment]').forEach(btn=>btn.remove());
+        }
+        refresh();
+    }
     function decorateComments() {
+        if (!showComments) return;
         const keep=new Set();
         const candidates=document.querySelectorAll('[aria-label*="感謝"],[title*="感謝"],[aria-label*="appreciat" i],[title*="appreciat" i],'+
             '[aria-label*="kudos" i],[class*="Appreciation"],[class*="Celebration"],[class*="Composer"] button,[class*="Composer"] [role="button"]');
@@ -158,7 +168,7 @@
         if (changed) pending = null;
         return changed;
     }
-    const api = {refresh,taskName,insert,hasTarget};
+    const api = {refresh,taskName,insert,hasTarget,setCommentIcon};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener('focusin',refresh,true);
@@ -166,4 +176,4 @@
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
     inspect();
-})();
+})(__SHOW_COMMENTS__);

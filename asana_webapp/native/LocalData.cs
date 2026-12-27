@@ -50,6 +50,8 @@ internal sealed partial class LocalData
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
     readonly string sharedDir, personalDir, commentDir, preferencesFile, historyFile, favoritesFile, recentFile;
+    readonly string commentIconFile;
+    internal DateTime CommentIconHiddenUntil { get; private set; }
     const int RecentLimit = 10;
     List<string> recent = new List<string>();
     readonly StoragePaths paths;
@@ -76,6 +78,7 @@ internal sealed partial class LocalData
         preferencesFile = Path.Combine(dataDirectory, "settings.json");
         historyFile = Path.Combine(dataDirectory, "task-history.json");
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
+        commentIconFile = Path.Combine(dataDirectory, "comment-icon.json");
         recentFile = Path.Combine(dataDirectory, "recent-templates.json");
         personalDir = paths.Personal;
         commentDir = Path.Combine(Path.GetDirectoryName(personalDir), "CommentTemplate");
@@ -85,6 +88,11 @@ internal sealed partial class LocalData
             try { ReloadTemplates(); } catch (InvalidOperationException ex) { templateWarning = ex.Message; }
             return;
         }
+        try {
+            var saved = Read<string>(commentIconFile);
+            if (saved != null) CommentIconHiddenUntil = DateTime.ParseExact(saved, "o",
+                CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        } catch (Exception) { Program.Log("comment-icon-reset"); }
         try {
             var saved = Read<Dictionary<string, object>>(preferencesFile);
             if (saved != null) Settings = ParseSettings(saved);
@@ -154,6 +162,12 @@ internal sealed partial class LocalData
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+    }
+
+    internal void SaveCommentIcon(DateTime until)
+    {
+        Write(commentIconFile, json.Serialize(until.ToString("o", CultureInfo.InvariantCulture)));
+        CommentIconHiddenUntil = until;
     }
 
     internal void Update(Options settings)

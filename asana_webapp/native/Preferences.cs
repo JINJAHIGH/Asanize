@@ -49,7 +49,7 @@ internal sealed partial class LocalData
             .Select(t => Create(t.id,t.title,t.category,t.body,false)).ToList();
         if (scope.favorites) bundle.favorites = favorites.ToList();
         string output = Path.GetFullPath(file);
-        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
+        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, commentIconFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("保存中の設定ファイルと別の名前を指定してください。");
         Write(output, json.Serialize(bundle));
     }

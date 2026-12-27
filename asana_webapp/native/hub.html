@@ -701,6 +701,13 @@ function templatePage() {
   templateFilters();
   const add = button('新規作成','primary',()=>editTemplate(),'add');
   toolbar('テンプレートを検索',searchTerm,value=>{searchTerm=value;updateTemplates();},add);
+  if (comments()) {
+    const restore=button('アイコンを再表示','btn',()=>send('showCommentIcon'),'expand');
+    restore.id='restore-comment-icon';
+    restore.title='すべてのコメント欄で「感謝」の横にアイコンを再表示します';
+    restore.hidden=data.commentIconVisible;
+    add.before(restore);
+  }
   rows=element('div','library');
   page.append(rows);
   updateTemplates();
@@ -853,6 +860,12 @@ function picture(id,uri,prefix) {
 host.addEventListener('message', e=>{
   const next=e.data;
   if (next?.type==='dismiss') { dismiss(); return; }
+  if (next?.type==='commentIcon' && data) {
+    data.commentIconVisible=next.visible;
+    const restore=byId('restore-comment-icon');
+    if (restore) restore.hidden=next.visible;
+    return;
+  }
   if (next?.type==='inbox' && data) {
     data.inbox=next.inbox;
     if (next.acknowledge && pending==='inbox') {

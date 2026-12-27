@@ -20,6 +20,7 @@ internal sealed class AppSession : ApplicationContext
     internal readonly LocalData Data;
     internal readonly ReleaseChecks Updates;
     internal readonly StartupLink Startup;
+    internal bool CommentIconVisible { get; private set; }
     internal uint ClipboardSequence;
     internal bool Exiting;
     readonly NotifyIcon tray;
@@ -33,6 +34,7 @@ internal sealed class AppSession : ApplicationContext
     {
         var paths = StoragePaths.Open();
         Data = new LocalData(paths);
+        CommentIconVisible = Data.CommentIconHiddenUntil <= DateTime.UtcNow;
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
@@ -60,9 +62,26 @@ internal sealed class AppSession : ApplicationContext
         ModernMenu.Apply(menu);
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
         activation.Interval = 150;
-        activation.Tick += delegate { if (Program.ShowEvent.WaitOne(0)) Reveal(); };
+        activation.Tick += delegate {
+            if (Program.ShowEvent.WaitOne(0)) Reveal();
+            // Check the absolute deadline so sleep and restart count towards the duration.
+            if (!CommentIconVisible && Data.CommentIconHiddenUntil <= DateTime.UtcNow)
+                RefreshCommentIcon();
+        };
         activation.Start();
         CreateWindow(false).Show();
+    }
+
+    internal void SetCommentIcon(DateTime until)
+    {
+        Data.SaveCommentIcon(until);
+        RefreshCommentIcon();
+    }
+
+    void RefreshCommentIcon()
+    {
+        CommentIconVisible = Data.CommentIconHiddenUntil <= DateTime.UtcNow;
+        foreach (var window in Windows.ToArray()) window.SyncCommentIcon();
     }
 
     internal int NextTabId() { return ++nextTab; }

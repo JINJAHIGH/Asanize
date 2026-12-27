@@ -177,10 +177,16 @@ internal static class FeatureTests
         if(hub!=null) throw new Exception("Picker still open " + await hub.CoreWebView2.ExecuteScriptAsync("[current,pending,byId('alert').textContent]"));
     }
 
-    static async Task<System.Windows.Forms.ContextMenuStrip> OpenQuick(BrowserForm form, WebView2 view)
+    static async Task<System.Windows.Forms.ContextMenuStrip> OpenQuick(BrowserForm form, WebView2 view, bool context = false)
     {
         var field=typeof(BrowserForm).GetField("quickMenu",BindingFlags.NonPublic|BindingFlags.Instance);
-        await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-comment]').click()");
+        if (context) {
+            Check(await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
+                const fire=el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+                return fire(document.querySelector('[data-awa-dash] img')) && fire(document.querySelector('#reply')) &&
+                    !fire(document.querySelector('[data-awa-comment] img'));
+            })()")=="true","The override must target only the comment icon");
+        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-comment]').click()");
         for (int i=0;i<60;i++) {
             await Task.Delay(40);
             var menu=field.GetValue(form) as System.Windows.Forms.ContextMenuStrip;
@@ -189,10 +195,55 @@ internal static class FeatureTests
         throw new Exception("Quick menu missing");
     }
 
+    static async Task VerifyCommentMenu(BrowserForm form, AppSession session, BrowserTab tab, FieldInfo field)
+    {
+        var menu=await OpenQuick(form,tab.View,true);
+        Check(menu.Items.Count==2 && menu.Items[0].Text=="非表示" && menu.Items[1].Text=="コメント定型文を表示","Comment context menu");
+        menu.Items[1].PerformClick(); menu.Close();
+        var hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"current==='comments' && byId('restore-comment-icon').hidden && document.querySelector('.actions .primary')?.textContent==='コメントに挿入'","Context menu lost insertion target");
+        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        await WaitClosed(form,field);
+
+        foreach (int minutes in new[]{1,60,0}) {
+            menu=await OpenQuick(form,tab.View,true);
+            var hide=(System.Windows.Forms.ToolStripMenuItem)menu.Items[0];
+            Check(hide.DropDownItems.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>i.Text)
+                .SequenceEqual(new[]{"1分","1時間","無期限"}),"Hide durations");
+            var before=DateTime.UtcNow;
+            hide.DropDownItems[minutes==1?0:minutes==60?1:2].PerformClick();
+            menu.Close();
+            var saved=new LocalData(StoragePaths.Open()).CommentIconHiddenUntil;
+            Check(minutes==0 ? saved==DateTime.MaxValue :
+                saved>=before.AddMinutes(minutes) && saved<=DateTime.UtcNow.AddMinutes(minutes),"Persisted hide deadline");
+            await WaitFor(tab.View,"!document.querySelector('[data-awa-comment]') && document.querySelector('[data-awa-dash]')","Hide only comments");
+            await tab.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#reply').parentNode.append(document.createElement('span'))");
+            await Task.Delay(250);
+            Check(await tab.View.CoreWebView2.ExecuteScriptAsync("!document.querySelector('[data-awa-comment]')")=="true","Mutation recreated hidden icon");
+            if (minutes>0) {
+                // Accelerate only the fixture's deadline. The normal session timer must restore the icon.
+                session.SetCommentIcon(DateTime.UtcNow.AddMilliseconds(450));
+                Check(!session.CommentIconVisible,"Temporary hide ended early");
+            } else {
+                form.ShowHub("comments");
+                hub=await WaitForPopup(form,field);
+                await WaitFor(hub,"byId('restore-comment-icon')?.offsetWidth>0","Restore unavailable when hidden");
+                await hub.CoreWebView2.ExecuteScriptAsync("byId('restore-comment-icon').click()");
+                await WaitFor(hub,"!pending && byId('restore-comment-icon').hidden","Restore did not clear hidden state");
+                await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+                await WaitClosed(form,field);
+                Check(new LocalData(StoragePaths.Open()).CommentIconHiddenUntil==DateTime.MinValue,"Restore not persisted");
+            }
+            await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1","Icon not restored");
+        }
+        Program.Log("verify-comment-context-hide-restore");
+    }
+
     static async Task VerifyInsertions(BrowserForm form, AppSession session, BrowserTab tab)
     {
         var field=typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         var core=tab.View.CoreWebView2;
+        session.SetCommentIcon(DateTime.MinValue);
         foreach(var fixture in session.Data.Comments.Where(t=>!t.shared && t.title=="置換試験").ToArray()) session.Data.Delete(fixture.id);
         await core.ExecuteScriptAsync(@"(()=>{
           const pane=document.querySelector('.TaskPane');
@@ -203,6 +254,8 @@ internal static class FeatureTests
           reply.focus();reply.setSelectionRange(1,3);
         })()");
         await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelector('#reply+button+[data-awa-comment] img')","Comment button not beside appreciation");
+        await VerifyCommentMenu(form,session,tab,field);
+        await core.ExecuteScriptAsync("document.querySelector('#reply').focus();document.querySelector('#reply').setSelectionRange(1,3)");
         var menu=await OpenQuick(form,tab.View);
         Check(menu.Items.Count==6 && menu.Items[5].Text.Contains("すべて"),"Quick menu size");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("wrong"))=="false","Dash inserted into comment");
