@@ -373,7 +373,6 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 #erase-check { display:block; font-size:13px; margin:0 0 18px; }
 #erase-check input { margin-top:6px; }
 .setting select { font:inherit; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--edge); background:var(--base); border-radius:8px; }
-.setting input[type=number] { width:calc(10ch + 38px); padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums; }
 .homepage { padding:0 0 14px 44px; }
 .homepage input,.page-row input { font-size:13px; }
 .start-mode { border:0; padding:5px 0; margin:0; min-width:0; }
@@ -628,7 +627,7 @@ for (const [id,title,description] of [
   ['confirmations','操作の確認',
     'タスクの完了や削除、コメントの投稿など、9 項目すべての確認をオフにします。次回から Petal の確認画面は表示されません。'],
   ['appearance','外観と演出',
-    'テーマをシステムに合わせ、アニメーションをオンにします。完了ボタンの表示制限、複数のキャラクター、ロケットの演出はオフになり、キャラクターの数は 5 体に戻ります。'],
+    'テーマをシステムに合わせ、アニメーションをオンにします。完了ボタンの表示制限と送信ロケットをオフにします。'],
   ['tabs','タブの設定',
     'タブを横型で表示し、タスク名を優先します。縦型タブの自動折りたたみもオンになります。開いているタブは残ります。'],
   ['dash','Dash メニュー',
@@ -1183,21 +1182,6 @@ function settingsPage() {
     toggle(shortcuts,'dashIcon','layer-group','indigo','Dash 入力欄にテンプレートアイコンを表示','AI Dash チャット入力欄内からテンプレートを選択');
     toggle(shortcuts,'commentIcon','comment','sky','コメント入力欄に定型文アイコンを表示','コメント入力欄からコメント定型文を選択');
     const extras=group('その他');
-    toggle(extras,'tripleCelebration','starFilled','orange','タスク完了時に複数のキャラクターを表示する','虹の軌跡を描きながら、左下から右上へ順番に飛びます',!data.settings.animations);
-    const count=name(element('input'),'キャラクターの数');
-    count.type='number';
-    count.min='2';
-    count.step='1';
-    count.required=true;
-    count.dataset.setting='celebrationCount';
-    count.onchange=()=>{
-      if (count.validity.valid) change('celebrationCount',count.valueAsNumber);
-      else count.value=String(data.settings.celebrationCount);
-    };
-    count.onkeydown=e=>{
-      if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); count.blur(); }
-    };
-    row(extras,'layer-group','orange','キャラクターの数','2 体以上。6 体目からは同じ順番で繰り返します').append(count);
     toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
     refreshControls();
     return;
@@ -1548,7 +1532,7 @@ function refreshControls() {
       el.disabled=data.inbox.stories;
       el.closest('.setting').querySelector('.muted').textContent=unreadDescription();
     }
-    if (key==='rocket' || key==='tripleCelebration') el.disabled=!options.animations;
+    if (key==='rocket') el.disabled=!options.animations;
   }
   const test=page.querySelector('[data-setting=testNotification]');
   if (test) test.disabled=!options.windowsNotifications;
@@ -1558,12 +1542,6 @@ function refreshControls() {
   }
   const theme=page.querySelector('[data-setting=theme]');
   if (theme) theme.value=options.theme;
-  const count=page.querySelector('[data-setting=celebrationCount]');
-  if (count) {
-    count.closest('.setting').hidden=!options.tripleCelebration;
-    count.disabled=!options.animations;
-    count.value=String(options.celebrationCount);
-  }
   const pages=byId('startup-pages');
   if (pages) {
     const visible=options.startupMode==='pages';

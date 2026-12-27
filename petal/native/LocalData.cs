@@ -35,8 +35,6 @@ internal sealed class Options
     public bool tabs { get; set; }
     public bool dashIcon { get; set; }
     public bool commentIcon { get; set; }
-    public bool tripleCelebration { get; set; }
-    public int celebrationCount { get; set; }
     public bool rocket { get; set; }
     public bool developer { get; set; }
     public string homepage { get; set; }
@@ -49,7 +47,6 @@ internal sealed class Options
         compact = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
         animations = tabs = dashIcon = commentIcon = true;
         markReadOnClick = true;
-        celebrationCount = 5;
         theme = "system"; homepage = DefaultHome; startupMode = "home"; startupPages = new string[0];
     }
 
@@ -79,8 +76,6 @@ internal sealed class Options
             throw new InvalidOperationException("テーマと起動時の設定を確認してください。");
         if (!ValidHome(homepage))
             throw new InvalidOperationException("ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。");
-        if (celebrationCount < 2)
-            throw new InvalidOperationException("キャラクターの数は 2 以上の整数で入力してください。");
         if (startupPages == null || startupPages.Length > 32 ||
             (startupMode == "pages" && startupPages.Length == 0) || !startupPages.All(ValidPage))
             throw new InvalidOperationException("起動時のページには有効な HTTPS アドレスを指定してください。");

@@ -1,4 +1,4 @@
-((showComments,showDash,animations,triple,rocket,celebrationCount) => {
+((showComments,showDash,animations,rocket) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
     /*__GUARDS__*/
@@ -6,7 +6,7 @@
     const key = '__petalPageTools';
     if (window[key]) {
         window[key].setTemplateIcons(showComments,showDash);
-        window[key].configureEffects(animations,triple,rocket,celebrationCount);
+        window[key].configureEffects(animations,rocket);
         return;
     }
 
@@ -335,7 +335,7 @@
         pending = null;
         return true;
     }
-    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons,configureEffects,loadCelebrations};
+    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons,configureEffects};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener('focusin',refresh,true);
@@ -343,4 +343,4 @@
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
     inspect();
-})(__SHOW_COMMENTS__,__SHOW_DASH__,__ANIMATIONS__,__TRIPLE__,__ROCKET__,__CELEBRATION_COUNT__);
+})(__SHOW_COMMENTS__,__SHOW_DASH__,__ANIMATIONS__,__ROCKET__);

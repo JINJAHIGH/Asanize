@@ -17,7 +17,7 @@ internal static class LocalDataTests
         var data = new LocalData(paths);
         var o = data.Settings.Copy();
         Check(o.theme=="system" && o.animations && o.tabs && o.commentIcon && o.dashIcon &&
-            !o.rocket && !o.tripleCelebration && !o.developer && o.startupMode=="home" &&
+            !o.rocket && !o.developer && o.startupMode=="home" &&
             o.homepage=="https://app.asana.com/","appearance and startup defaults");
         o.startupMode="pages";
         Invalid(()=>data.Update(o),"empty startup list");
@@ -30,16 +30,11 @@ internal static class LocalDataTests
         }
         Check(Options.ValidHome("https://ASANA.com") && Options.ValidHome("https://www.asana.com:443/"),"Asana home rejected");
         o.homepage=o.startupPages[1];
-        o.celebrationCount=1;
-        Invalid(()=>data.Update(o),"single character count");
-        o.celebrationCount=2;
-        data.Update(o);
-        o.celebrationCount=6;
         o.theme="dark";
         data.Update(o);
         data=new LocalData(paths);
         Check(data.Settings.startupPages.SequenceEqual(o.startupPages) && data.Settings.homepage==o.homepage &&
-            data.Settings.theme=="dark" && data.Settings.celebrationCount==6,"startup list reload");
+            data.Settings.theme=="dark","startup list reload");
         var settings=Path.Combine(paths.Settings,"settings.json");
         File.WriteAllText(settings,File.ReadAllText(settings).Replace(o.homepage,"https://other.example/"));
         var migrated=new LocalData(paths);
@@ -128,40 +123,40 @@ internal static class LocalDataTests
         string shared = Path.Combine(root, "empty");
         Directory.CreateDirectory(shared);
         var p = new StoragePaths(root,"from",shared,null);
+        const string retired = "\"history\":true,\"tripleCelebration\":true,\"celebrationCount\":1000000,";
+        var retiredKeys = new[] {"\"history\"", "\"tripleCelebration\"", "\"celebrationCount\""};
         File.WriteAllText(Path.Combine(p.Settings,"settings.json"),
-            "{\"history\":true,\"clipboard\":false,\"privacy\":false,\"compact\":false,\"vertical\":true,\"autoName\":true}");
+            "{"+retired+"\"rocket\":true,\"clipboard\":false,\"privacy\":false,\"compact\":false,\"vertical\":true,\"autoName\":true}");
         var a = new LocalData(p);
         Check(a.Settings.windowsNotifications && a.Settings.backgroundNotifications && a.Settings.autoUpdate &&
-            a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
+            a.Settings.rocket && a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
         var id = a.Save(null,"タイトル","カテゴリ","## Body");
         a.Favorite(id);
-        var options = a.Settings.Copy();
-        options.celebrationCount = 1000000;
-        a.Update(options);
         var file = Path.Combine(root,"prefs.json");
         var scope = new TransferScope { settings=true, templates=true, favorites=true };
         a.Export(file,scope);
         Check(File.ReadAllText(file).Contains("Petal/preferences/1"), "Petal export format");
-        Check(!File.ReadAllText(file).Contains("\"history\""), "Retired option exported");
+        Check(!retiredKeys.Any(File.ReadAllText(file).Contains), "Retired option exported");
         var target = new StoragePaths(root,"to",shared,null);
         var b = new LocalData(target);
         b.Update(new Options { privacy=true, windowsNotifications=false, autoUpdate=false });
         b.Import(file,scope);
         b = new LocalData(target);
         Check(b.Settings.privacy && !b.Settings.windowsNotifications && !b.Settings.autoUpdate && b.Settings.vertical &&
-            b.Settings.celebrationCount==1000000 &&
+            b.Settings.rocket &&
             b.Templates.Single().favorite && b.Templates.Single().body=="## Body","Prefer current");
         b.Save(id,"編集済み","カテゴリ","local");
         b.Import(file,scope);
         Check(b.Templates.Single().body=="local","Local edit lost");
         scope.preferFile=true;
         File.WriteAllText(file, File.ReadAllText(file).Replace("Petal/preferences/1","Asana-WA/preferences/1")
-            .Replace("\"settings\":{", "\"settings\":{\"history\":false,"));
-        Check(File.ReadAllText(file).Contains("\"history\":false"), "Missing old option in import fixture");
+            .Replace("\"settings\":{", "\"settings\":{"+retired));
+        Check(File.ReadAllText(file).Contains(retired), "Missing old options in import fixture");
         b.Import(file,scope);
         b = new LocalData(target);
-        Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Settings.autoUpdate && b.Templates.Single().body=="## Body","Prefer import");
-        Check(!File.ReadAllText(Path.Combine(target.Settings,"settings.json")).Contains("\"history\"") &&
+        Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Settings.autoUpdate && b.Settings.rocket &&
+            b.Templates.Single().body=="## Body","Prefer import");
+        Check(!retiredKeys.Any(File.ReadAllText(Path.Combine(target.Settings,"settings.json")).Contains) &&
             !File.Exists(Path.Combine(target.Settings,"task-history.json")), "Retired data restored on import");
         File.WriteAllText(file,File.ReadAllText(file).Replace(id,"../bad"));
         Invalid(()=>b.Import(file,scope),"Unsafe template ID");
@@ -361,7 +356,7 @@ internal static class LocalDataTests
         var custom = new Options {
             homepage="https://app.asana.com/1/2/", startupMode="pages", startupPages=new[]{"https://asana.com/"},
             autoUpdate=false, tabs=false, vertical=true, compact=false, autoName=false,
-            theme="dark", animations=false, detailCompletionOnly=true, rocket=true, tripleCelebration=true, celebrationCount=2,
+            theme="dark", animations=false, detailCompletionOnly=true, rocket=true,
             dashIcon=false, commentIcon=false, privacy=true, windowsNotifications=false, backgroundNotifications=false,
             markReadOnClick=false, clipboard=false, developer=true,
             confirmComplete=true, confirmComment=true, confirmDeleteTask=true, confirmCreateTask=true, confirmRemoveMember=true,
@@ -370,7 +365,7 @@ internal static class LocalDataTests
         var groups = new[] {
             "startup autoUpdate homepage startupMode startupPages",
             "confirmations confirmComplete confirmComment confirmDeleteTask confirmCreateTask confirmRemoveMember confirmRename confirmInvite confirmDash confirmDeleteComment",
-            "appearance theme animations detailCompletionOnly tripleCelebration celebrationCount rocket",
+            "appearance theme animations detailCompletionOnly rocket",
             "tabs tabs vertical compact autoName",
             "dash dashIcon", "comments commentIcon",
             "notifications privacy windowsNotifications backgroundNotifications markReadOnClick",

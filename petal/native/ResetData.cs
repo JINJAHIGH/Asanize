@@ -48,8 +48,6 @@ internal sealed partial class LocalData
                 next.theme = defaults.theme;
                 next.animations = defaults.animations;
                 next.detailCompletionOnly = defaults.detailCompletionOnly;
-                next.tripleCelebration = defaults.tripleCelebration;
-                next.celebrationCount = defaults.celebrationCount;
                 next.rocket = defaults.rocket;
                 break;
             case "tabs":

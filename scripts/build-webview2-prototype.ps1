@@ -48,7 +48,6 @@ if ($EmbedOAuth) {
     $options += ('/resource:"{0}",oauth-client.json' -f (Join-Path $root 'build-config.json'))
 }
 $options += ('/resource:"{0}",fontawesome-icons.json' -f (Join-Path $root 'assets/fontawesome-icons.json'))
-$options += ('/resource:"{0}",celebrations.png' -f (Join-Path $root 'assets/celebrations.png'))
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }

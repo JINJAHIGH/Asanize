@@ -29,11 +29,12 @@ internal sealed partial class LocalData
     const string Format = "Petal/preferences/1";
     Options ParseSettings(Dictionary<string,object> values)
     {
-        // Older files may include retired boolean options. Only active properties are imported.
+        // Discard obsolete fields before type checks, including the old numeric setting.
+        values.Remove("tripleCelebration");
+        values.Remove("celebrationCount");
         var required = new[] {"vertical","compact","privacy","autoName","clipboard"};
         if (required.Any(k => !values.ContainsKey(k)) || values.Any(p =>
             p.Key == "startupPages" ? !(p.Value is System.Collections.IList) :
-            p.Key == "celebrationCount" ? !(p.Value is int) :
             p.Key == "startupMode" || p.Key == "homepage" || p.Key == "theme" ? !(p.Value is string) : !(p.Value is bool)))
             throw new InvalidOperationException("設定ファイルの形式が正しくありません。");
         var options = json.ConvertToType<Options>(values);

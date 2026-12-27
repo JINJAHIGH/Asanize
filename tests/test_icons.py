@@ -12,11 +12,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IconTests(unittest.TestCase):
-    def test_celebration_sheet_matches_canvas_coordinates(self):
-        sheet = (ROOT / 'assets/celebrations.png').read_bytes()
-        self.assertTrue(sheet.startswith(b'\x89PNG\r\n\x1a\n'))
-        self.assertEqual(struct.unpack_from('>II', sheet, 16), (1588, 994))
-
     def test_clean_preview_generates_and_embeds_multiresolution_ico(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(release, 'ROOT', Path(folder)):
             for name in ('assets/petal.png', 'scripts/build-icons.ps1', 'petal/native/Launcher.cs',

@@ -20,8 +20,6 @@ internal sealed partial class BrowserForm
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
     static readonly string Mark = "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("app.notification-color.png"));
-    static readonly Lazy<string> CelebrationSheet = new Lazy<string>(() =>
-        "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("celebrations.png")));
     static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js"))
         .Replace("/*__GUARDS__*/", ResourceText("guards.js"))
         .Replace("__ICON__", Mark)
@@ -149,11 +147,6 @@ internal sealed partial class BrowserForm
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
                 if (signal == "\"petal.task\"") { ReadTask(tab); return; }
-                // Only send the sprite sheet when a task is first completed in this document.
-                if (signal == "\"petal.celebrations\"") {
-                    await core.ExecuteScriptAsync("window.__petalPageTools?.loadCelebrations('" + CelebrationSheet.Value + "')");
-                    return;
-                }
                 var owner = tab.Owner;
                 if (owner.selected != tab || !owner.Visible || owner.hubView != null) return;
                 if (signal == "\"petal.settings\"") {
@@ -211,10 +204,8 @@ internal sealed partial class BrowserForm
             };
             await core.ExecuteScriptAsync(FeatureScript.Replace("__SHOW_COMMENTS__", session.CommentIconVisible ? "true" : "false")
                 .Replace("__GUARD_OPTIONS__", Json.Serialize(guards))
-                .Replace("__CELEBRATION_COUNT__", options.celebrationCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("__SHOW_DASH__", session.DashIconVisible ? "true" : "false")
                 .Replace("__ANIMATIONS__", session.Data.Settings.animations ? "true" : "false")
-                .Replace("__TRIPLE__", session.Data.Settings.tripleCelebration ? "true" : "false")
                 .Replace("__ROCKET__", session.Data.Settings.rocket ? "true" : "false"));
         } catch (Exception e) { Program.Log("page-setup " + e.GetType().Name); }
     }
