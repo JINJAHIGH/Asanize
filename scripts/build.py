@@ -30,7 +30,7 @@ def build():
     stage.mkdir(parents=True)
     run(['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1', '-OutputDirectory', stage / 'native', '-Python', python])
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,3,1,0),prodvers=(0,3,1,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.3.1'),StringStruct('ProductVersion','0.3.1')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
+    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,3,2,0),prodvers=(0,3,2,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.3.2'),StringStruct('ProductVersion','0.3.2')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
     run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Asana-WebApp',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
          '--version-file', version, '--add-data', str(stage / 'native/Asana-WebApp.exe') + ';native',
@@ -53,7 +53,7 @@ def build():
         shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.3.1', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
+    metadata = {'version': '0.3.2', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
                 'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
                 'exe_bytes': (package / 'Asana-WebApp.exe').stat().st_size,

@@ -63,4 +63,13 @@ addEventListener('beforeunload', e => { if (document.querySelector('#guard').che
     </div>
   </div>
 </details>
+<details ontoggle="if(this.open && !this.querySelector('button')) this.append(this.querySelector('template').content.cloneNode(true))">
+  <summary>Dashテンプレートの試験（送信なし）</summary>
+  <template>
+    <div class="CopilotInputObjectiveCard-container">
+      <div class="CopilotInputObjectiveCard-input"><textarea aria-label="Dash" rows="3" cols="64"></textarea></div>
+      <div class="CopilotInputObjectiveCard-inputActions"><button type="button" aria-label="@メンション">@</button></div>
+    </div>
+  </template>
+</details>
 <div style="height:1800px;background:linear-gradient(white,lightblue)">スクロール保持の試験</div>

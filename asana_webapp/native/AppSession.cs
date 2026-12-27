@@ -20,6 +20,7 @@ internal sealed class AppSession : ApplicationContext
     internal readonly LocalData Data;
     internal readonly ReleaseChecks Updates;
     internal readonly StartupLink Startup;
+    internal bool DashIconVisible { get; private set; }
     internal bool CommentIconVisible { get; private set; }
     internal uint ClipboardSequence;
     internal bool Exiting;
@@ -34,7 +35,7 @@ internal sealed class AppSession : ApplicationContext
     {
         var paths = StoragePaths.Open();
         Data = new LocalData(paths);
-        CommentIconVisible = Data.CommentIconHiddenUntil <= DateTime.UtcNow;
+        RefreshTemplateIcons();
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
@@ -65,23 +66,27 @@ internal sealed class AppSession : ApplicationContext
         activation.Tick += delegate {
             if (Program.ShowEvent.WaitOne(0)) Reveal();
             // Check the absolute deadline so sleep and restart count towards the duration.
-            if (!CommentIconVisible && Data.CommentIconHiddenUntil <= DateTime.UtcNow)
-                RefreshCommentIcon();
+            if (!CommentIconVisible || !DashIconVisible) RefreshTemplateIcons();
         };
         activation.Start();
         CreateWindow(false).Show();
     }
 
-    internal void SetCommentIcon(DateTime until)
+    internal void SetTemplateIcon(bool comments, DateTime until)
     {
-        Data.SaveCommentIcon(until);
-        RefreshCommentIcon();
+        Data.SaveTemplateIcon(comments, until);
+        RefreshTemplateIcons();
     }
 
-    void RefreshCommentIcon()
+    void RefreshTemplateIcons()
     {
-        CommentIconVisible = Data.CommentIconHiddenUntil <= DateTime.UtcNow;
-        foreach (var window in Windows.ToArray()) window.SyncCommentIcon();
+        var now = DateTime.UtcNow;
+        bool comments = Data.CommentIconHiddenUntil <= now;
+        bool dash = Data.DashIconHiddenUntil <= now;
+        if (comments == CommentIconVisible && dash == DashIconVisible) return;
+        CommentIconVisible = comments;
+        DashIconVisible = dash;
+        foreach (var window in Windows.ToArray()) window.SyncTemplateIcons();
     }
 
     internal int NextTabId() { return ++nextTab; }

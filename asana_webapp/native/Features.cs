@@ -22,8 +22,6 @@ internal sealed partial class BrowserForm
     static readonly string Mark = "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("app.notification-color.png"));
     static readonly string FeatureScript = ResourceText("features.js").Replace("__ICON__", Mark)
         .Replace("__ORIGIN__", Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com");
-    static readonly string WithComments = FeatureScript.Replace("__SHOW_COMMENTS__", "true");
-    static readonly string WithoutComments = FeatureScript.Replace("__SHOW_COMMENTS__", "false");
     static byte[] ResourceBytes(string name)
     {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -101,21 +99,26 @@ internal sealed partial class BrowserForm
             try {
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
-                if (signal == "\"awa.task\"") ReadTask(tab);
-                else if ((signal == "\"awa.templates\"" || signal == "\"awa.comments\"" || signal == "\"awa.quick\"" ||
-                    signal == "\"awa.commentMenu\"") &&
-                    tab.Owner.selected == tab && tab.Owner.Visible && tab.Owner.hubView == null) {
-                    bool comments = signal != "\"awa.templates\"";
-                    var anchor = Cursor.Position;
-                    string page = core.Source;
-                    string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
-                    if (await core.ExecuteScriptAsync(check) != "true" || !Live(tab) || core.Source != page ||
-                        !tab.Owner.Visible || tab.Owner.selected != tab) return;
-                    if (comments && !tab.Owner.session.CommentIconVisible) return;
-                    if (signal == "\"awa.quick\"" || signal == "\"awa.commentMenu\"")
-                        tab.Owner.ShowCommentMenu(tab, anchor, signal == "\"awa.commentMenu\"");
-                    else tab.Owner.ShowHub(comments ? "comments" : "templates", tab);
+                if (signal == "\"awa.task\"") { ReadTask(tab); return; }
+                bool comments, context = false;
+                switch (signal) {
+                    case "\"awa.templates\"": comments = false; break;
+                    case "\"awa.dashMenu\"": comments = false; context = true; break;
+                    case "\"awa.comments\"":
+                    case "\"awa.quick\"": comments = true; break;
+                    case "\"awa.commentMenu\"": comments = true; context = true; break;
+                    default: return;
                 }
+                if (tab.Owner.selected != tab || !tab.Owner.Visible || tab.Owner.hubView != null) return;
+                var anchor = Cursor.Position;
+                string page = core.Source;
+                string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
+                if (await core.ExecuteScriptAsync(check) != "true" || !Live(tab) || core.Source != page ||
+                    !tab.Owner.Visible || tab.Owner.selected != tab) return;
+                var owner = tab.Owner;
+                if (!(comments ? owner.session.CommentIconVisible : owner.session.DashIconVisible)) return;
+                if (context || signal == "\"awa.quick\"") owner.ShowTemplateMenu(tab, anchor, comments, context);
+                else owner.ShowHub(comments ? "comments" : "templates", tab);
             } catch (Exception e) { Program.Log("page-tools " + e.GetType().Name); }
         };
     }
@@ -125,7 +128,10 @@ internal sealed partial class BrowserForm
         if (!Live(tab)) return;
         try {
             var core = tab.View.CoreWebView2;
-            if (NotificationBridge.Trusted(core.Source)) await core.ExecuteScriptAsync(tab.Owner.session.CommentIconVisible ? WithComments : WithoutComments);
+            if (!NotificationBridge.Trusted(core.Source)) return;
+            var session = tab.Owner.session;
+            await core.ExecuteScriptAsync(FeatureScript.Replace("__SHOW_COMMENTS__", session.CommentIconVisible ? "true" : "false")
+                .Replace("__SHOW_DASH__", session.DashIconVisible ? "true" : "false"));
         } catch (Exception e) { Program.Log("page-setup " + e.GetType().Name); }
     }
 

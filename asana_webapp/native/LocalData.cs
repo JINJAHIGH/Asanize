@@ -50,7 +50,8 @@ internal sealed partial class LocalData
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
     readonly string sharedDir, personalDir, commentDir, preferencesFile, historyFile, favoritesFile, recentFile;
-    readonly string commentIconFile;
+    readonly string commentIconFile, dashIconFile;
+    internal DateTime DashIconHiddenUntil { get; private set; }
     internal DateTime CommentIconHiddenUntil { get; private set; }
     const int RecentLimit = 10;
     List<string> recent = new List<string>();
@@ -78,6 +79,7 @@ internal sealed partial class LocalData
         preferencesFile = Path.Combine(dataDirectory, "settings.json");
         historyFile = Path.Combine(dataDirectory, "task-history.json");
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
+        dashIconFile = Path.Combine(dataDirectory, "dash-icon.json");
         commentIconFile = Path.Combine(dataDirectory, "comment-icon.json");
         recentFile = Path.Combine(dataDirectory, "recent-templates.json");
         personalDir = paths.Personal;
@@ -88,11 +90,8 @@ internal sealed partial class LocalData
             try { ReloadTemplates(); } catch (InvalidOperationException ex) { templateWarning = ex.Message; }
             return;
         }
-        try {
-            var saved = Read<string>(commentIconFile);
-            if (saved != null) CommentIconHiddenUntil = DateTime.ParseExact(saved, "o",
-                CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-        } catch (Exception) { Program.Log("comment-icon-reset"); }
+        CommentIconHiddenUntil = ReadIconDeadline(commentIconFile);
+        DashIconHiddenUntil = ReadIconDeadline(dashIconFile);
         try {
             var saved = Read<Dictionary<string, object>>(preferencesFile);
             if (saved != null) Settings = ParseSettings(saved);
@@ -164,10 +163,20 @@ internal sealed partial class LocalData
         }
     }
 
-    internal void SaveCommentIcon(DateTime until)
+    DateTime ReadIconDeadline(string file)
     {
-        Write(commentIconFile, json.Serialize(until.ToString("o", CultureInfo.InvariantCulture)));
-        CommentIconHiddenUntil = until;
+        try {
+            var saved = Read<string>(file);
+            if (saved != null) return DateTime.ParseExact(saved, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        } catch (Exception) { Program.Log("template-icon-reset"); }
+        return DateTime.MinValue;
+    }
+
+    internal void SaveTemplateIcon(bool comments, DateTime until)
+    {
+        Write(comments ? commentIconFile : dashIconFile, json.Serialize(until.ToString("o", CultureInfo.InvariantCulture)));
+        if (comments) CommentIconHiddenUntil = until;
+        else DashIconHiddenUntil = until;
     }
 
     internal void Update(Options settings)

@@ -123,8 +123,8 @@ internal sealed partial class BrowserForm
                         session.Notifications.SetInboxOption(request.id, request.enabled, this);
                         if (hubView == view) SyncInboxSettings(true);
                         return;
-                    case "showCommentIcon":
-                        session.SetCommentIcon(DateTime.MinValue);
+                    case "showTemplateIcon":
+                        session.SetTemplateIcon(request.comments, DateTime.MinValue);
                         break;
                     case "settings": SaveSettings(request.settings); break;
                     case "testNotification":
@@ -207,7 +207,7 @@ internal sealed partial class BrowserForm
         } catch (Exception error) { Program.Log("hub-inbox " + error.GetType().Name); }
     }
 
-    internal void SyncCommentIcon()
+    internal void SyncTemplateIcons()
     {
         if (closing || IsDisposed) return;
         foreach (var tab in tabs.ToArray()) InstallPageTools(tab);
@@ -216,8 +216,10 @@ internal sealed partial class BrowserForm
         try {
             var core = hubView.CoreWebView2;
             if (core != null && core.Source == "about:blank")
-                core.PostWebMessageAsJson(Json.Serialize(new { type = "commentIcon", visible = session.CommentIconVisible }));
-        } catch (Exception e) { Program.Log("comment-icon-sync " + e.GetType().Name); }
+                core.PostWebMessageAsJson(Json.Serialize(new {
+                    type = "templateIcons", commentIconVisible = session.CommentIconVisible, dashIconVisible = session.DashIconVisible
+                }));
+        } catch (Exception e) { Program.Log("template-icon-sync " + e.GetType().Name); }
     }
 
     void SendState(string error, string saved, string notice = null)
@@ -229,7 +231,7 @@ internal sealed partial class BrowserForm
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
                 inbox = session.Notifications.InboxSettings, settings = data.Settings, history = data.History, templates = data.Templates,
-                commentIconVisible = session.CommentIconVisible,
+                commentIconVisible = session.CommentIconVisible, dashIconVisible = session.DashIconVisible,
                 comments = data.Comments, recentDash = data.Recent(false).ToArray(), recentComments = data.Recent(true).ToArray(),
                 icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));
@@ -280,22 +282,23 @@ internal sealed partial class BrowserForm
 
     // Keep titles in a native menu. The page receives only the selected text.
     ContextMenuStrip quickMenu;
-    void ShowCommentMenu(BrowserTab target, Point anchor, bool context)
+    void ShowTemplateMenu(BrowserTab target, Point anchor, bool comments, bool context)
     {
         if (quickMenu != null || hubView != null || inserting || closing) return;
         var menu = quickMenu = new ContextMenuStrip();
         if (context) {
             var hide = new ToolStripMenuItem("非表示") { Tag = "square-minus" };
-            AddHideDuration(hide, "1分", 1);
-            AddHideDuration(hide, "1時間", 60);
-            AddHideDuration(hide, "無期限", null);
+            AddHideDuration(hide, comments, "1分", 1);
+            AddHideDuration(hide, comments, "1時間", 60);
+            AddHideDuration(hide, comments, "無期限", null);
             menu.Items.Add(hide);
         } else AddQuickComments(menu, target);
-        var more = new ToolStripMenuItem(context ? "コメント定型文を表示" : "すべての定型文  ▼") {
-            Tag = context ? "text" : "more"
+        string label = comments ? "コメント定型文を表示" : "Dashテンプレートを表示";
+        var more = new ToolStripMenuItem(context ? label : "すべての定型文  ▼") {
+            Tag = !context ? "more" : comments ? "text" : "layer-group"
         };
         more.Click += delegate {
-            if (target == selected && target.Owner == this && Live(target)) ShowHub("comments", target);
+            if (target == selected && target.Owner == this && Live(target)) ShowHub(comments ? "comments" : "templates", target);
         };
         menu.Items.Add(more);
         ModernMenu.Apply(menu);
@@ -307,12 +310,12 @@ internal sealed partial class BrowserForm
         menu.Show(anchor);
     }
 
-    void AddHideDuration(ToolStripMenuItem hide, string label, int? minutes)
+    void AddHideDuration(ToolStripMenuItem hide, bool comments, string label, int? minutes)
     {
         var choice = new ToolStripMenuItem(label) { Tag = minutes.HasValue ? "history" : "square-minus" };
         choice.Click += delegate {
-            try { session.SetCommentIcon(minutes.HasValue ? DateTime.UtcNow.AddMinutes(minutes.Value) : DateTime.MaxValue); }
-            catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, "コメント定型文"); }
+            try { session.SetTemplateIcon(comments, minutes.HasValue ? DateTime.UtcNow.AddMinutes(minutes.Value) : DateTime.MaxValue); }
+            catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, comments ? "コメント定型文" : "Dashテンプレート"); }
         };
         hide.DropDownItems.Add(choice);
     }

@@ -1,8 +1,8 @@
-((showComments) => {
+((showComments,showDash) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
     const key = '__asanaWaPageTools';
-    if (window[key]) { window[key].setCommentIcon(showComments); return; }
+    if (window[key]) { window[key].setTemplateIcons(showComments,showDash); return; }
 
     let pending = null, last = '', timer;
     const cards = '.CopilotInputObjectiveCard-container';
@@ -77,7 +77,7 @@
         btn.type = 'button';
         if (comments) btn.dataset.awaComment='templates';
         else btn.dataset.awaDash='templates';
-        btn.title = comments ? 'コメント定型文（Ctrl+クリックで一覧、右クリックでメニュー）' : 'プロンプトテンプレート';
+        btn.title = comments ? 'コメント定型文（Ctrl+クリックで一覧、右クリックでメニュー）' : 'Dashテンプレート（右クリックでメニュー）';
         btn.setAttribute('aria-label', comments ? 'コメント定型文' : btn.title);
         btn.setAttribute('aria-haspopup',comments?'menu':'dialog');
         const size = comments ? Math.max(24,Math.min(32,at.offsetHeight)) : at.offsetWidth || 28;
@@ -97,14 +97,14 @@
             if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,signal);
         }
         btn.addEventListener('click', e=>invoke(e,comments ? (e.ctrlKey?'awa.comments':'awa.quick') : 'awa.templates'));
-        if (comments) btn.addEventListener('contextmenu', e=>invoke(e,'awa.commentMenu'));
+        btn.addEventListener('contextmenu', e=>invoke(e,comments?'awa.commentMenu':'awa.dashMenu'));
         at.insertAdjacentElement('afterend',btn);
     }
-    function setCommentIcon(visible) {
-        showComments=visible;
-        if (!visible) {
-            document.querySelectorAll('[data-awa-comment]').forEach(btn=>btn.remove());
-        }
+    function setTemplateIcons(comments,dash) {
+        showComments=comments;
+        showDash=dash;
+        if (!comments) document.querySelectorAll('[data-awa-comment]').forEach(btn=>btn.remove());
+        if (!dash) document.querySelectorAll('[data-awa-dash]').forEach(btn=>btn.remove());
         refresh();
     }
     function decorateComments() {
@@ -125,7 +125,7 @@
     }
     function inspect() {
         timer = undefined;
-        document.querySelectorAll(cards).forEach(decorate);
+        if (showDash) document.querySelectorAll(cards).forEach(decorate);
         decorateComments();
         const state = location.pathname + '|' + taskName();
         if (state !== last) { last = state; window.chrome.webview.postMessage('awa.task'); }
@@ -168,7 +168,7 @@
         if (changed) pending = null;
         return changed;
     }
-    const api = {refresh,taskName,insert,hasTarget,setCommentIcon};
+    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener('focusin',refresh,true);
@@ -176,4 +176,4 @@
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
     inspect();
-})(__SHOW_COMMENTS__);
+})(__SHOW_COMMENTS__,__SHOW_DASH__);

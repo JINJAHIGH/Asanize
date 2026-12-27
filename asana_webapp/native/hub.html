@@ -701,13 +701,12 @@ function templatePage() {
   templateFilters();
   const add = button('新規作成','primary',()=>editTemplate(),'add');
   toolbar('テンプレートを検索',searchTerm,value=>{searchTerm=value;updateTemplates();},add);
-  if (comments()) {
-    const restore=button('アイコンを再表示','btn',()=>send('showCommentIcon'),'expand');
-    restore.id='restore-comment-icon';
-    restore.title='すべてのコメント欄で「感謝」の横にアイコンを再表示します';
-    restore.hidden=data.commentIconVisible;
-    add.before(restore);
-  }
+  const restore=button('アイコンを再表示','btn',()=>send('showTemplateIcon'),'expand');
+  restore.id='restore-template-icon';
+  restore.title=comments() ? 'すべてのコメント欄で「感謝」の横にアイコンを再表示します' :
+    'すべてのDash入力欄で「@」の横にアイコンを再表示します';
+  restore.hidden=comments()?data.commentIconVisible:data.dashIconVisible;
+  add.before(restore);
   rows=element('div','library');
   page.append(rows);
   updateTemplates();
@@ -860,10 +859,11 @@ function picture(id,uri,prefix) {
 host.addEventListener('message', e=>{
   const next=e.data;
   if (next?.type==='dismiss') { dismiss(); return; }
-  if (next?.type==='commentIcon' && data) {
-    data.commentIconVisible=next.visible;
-    const restore=byId('restore-comment-icon');
-    if (restore) restore.hidden=next.visible;
+  if (next?.type==='templateIcons' && data) {
+    data.commentIconVisible=next.commentIconVisible;
+    data.dashIconVisible=next.dashIconVisible;
+    const restore=byId('restore-template-icon');
+    if (restore) restore.hidden=comments()?data.commentIconVisible:data.dashIconVisible;
     return;
   }
   if (next?.type==='inbox' && data) {
