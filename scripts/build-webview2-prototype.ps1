@@ -1,10 +1,16 @@
 ﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$configPath = Join-Path $root 'build-config.json'
+$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+# The source file may contain credentials. Only the projected folder settings
+# can be compiled into the UI host, including for direct and test builds.
+$configPath = Join-Path $output 'paths.public.json'
+& $Python (Join-Path $root 'asana_webapp/release.py') --public-config $configPath
+if ($LASTEXITCODE -ne 0) { throw '配布用のフォルダー設定を生成できませんでした。' }
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
 if (@($config.PSObject.Properties).Count -ne 3) {
-    throw 'build-config.json は公開用のフォルダー設定専用です。OAuth設定には build-config.local.json を使ってください。'
+    throw '配布用設定にはフォルダー3項目だけを指定してください。'
 }
 foreach ($setting in @('sharedTemplates','userDataRoot','releaseFolder')) {
     $path = $config.$setting
@@ -19,8 +25,6 @@ if ($config.userDataRoot -notmatch '^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)')
 & $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
 if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 $sdk = Join-Path $root 'build/webview2-sdk'
-$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
-New-Item -ItemType Directory -Path $output -Force | Out-Null
 $notificationPng = Join-Path $output 'app.notification-color.png'
 & (Join-Path $PSScriptRoot 'build-icons.ps1') -NotificationPng $notificationPng
 $exe = Join-Path $output 'Asana-WebApp.exe'

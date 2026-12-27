@@ -1,13 +1,14 @@
 ﻿param(
-    [string]$ConfigPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build-config.local.json')
+    [string]$ConfigPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build-config.json')
 )
 # 実際にアプリを起動する Windows ユーザーで実行する。値は引数やログに渡さない。
 $ErrorActionPreference = 'Stop'
 try {
     Add-Type -AssemblyName System.Security
     $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (@($config.PSObject.Properties).Count -ne 2 -or
+    if ($config -isnot [PSCustomObject] -or
         $config.clientId -isnot [string] -or $config.clientId -notmatch '\A[0-9]{1,64}\z' -or
+        $config.clientId -match '^0+$' -or $config.clientSecret -eq 'YOUR_ASANA_CLIENT_SECRET' -or
         $config.clientSecret -isnot [string] -or $config.clientSecret -notmatch '\A[!-~]{1,1024}\z') {
         throw 'Invalid configuration'
     }

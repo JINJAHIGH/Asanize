@@ -1,34 +1,71 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts import build
+from asana_webapp import release
 
 
 class OAuthBuildTests(unittest.TestCase):
-    def test_public_configuration_rejects_oauth_fields_before_packaging(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)):
-            config = {'sharedTemplates': 'templates', 'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}
+    paths = {'sharedTemplates': 'templates', 'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}
+    sample = dict(paths, clientId='0000000000000000', clientSecret='YOUR_ASANA_CLIENT_SECRET')
+    merged = dict(paths, clientId='12345678900001', clientSecret='OnlyATestSecret')
+
+    def test_configuration_separates_private_settings_before_packaging(self):
+        with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'build-config.json'
-            path.write_text(json.dumps(config), encoding='utf-8-sig')
-            self.assertEqual(build.public_config(), config)
+            path.write_text(json.dumps(self.merged), encoding='utf-8-sig')
+            self.assertEqual(build.build_settings(path.parent), (self.paths, True))
             for extra in ['clientId', 'clientSecret', 'oauth']:
-                path.write_text(json.dumps({**config, extra: 'not-for-release'}), encoding='utf-8')
+                path.write_text(json.dumps({**self.paths, extra: 'not-for-release'}), encoding='utf-8')
                 with self.assertRaises(ValueError) as error:
-                    build.public_config()
+                    build.build_settings(path.parent)
                 self.assertNotIn('not-for-release', str(error.exception))
+
+    def test_public_resource_and_launcher_exclude_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'asana_webapp/native').mkdir(parents=True)
+            script = root / 'asana_webapp/release.py'
+            shutil.copyfile(release.__file__, script)
+            (root / 'asana_webapp/native/Launcher.cs').write_text('fixture')
+            path = root / 'build-config.json'
+            output = root / 'paths.public.json'
+            path.write_text(json.dumps(self.merged), encoding='utf-8')
+            cmd = [sys.executable, script, '--public-config', output]
+            subprocess.run(cmd, check=True)
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), self.paths)
+            with patch.object(release, 'ROOT', root):
+                text = release.launcher_text()
+                self.assertNotIn(self.merged['clientSecret'], text)
+                self.assertNotIn(self.merged['clientId'], text)
+            output.unlink()
+            path.write_text('{"clientSecret":"OnlyATestSecret"', encoding='utf-8')
+            result = subprocess.run(cmd, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b'OnlyATestSecret', result.stdout + result.stderr)
+            self.assertFalse(output.exists())
 
     def test_registration_is_optional_and_never_passes_values_as_arguments(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)), \
                 patch.object(build, 'run') as run:
-            build.provision_oauth()
+            (build.ROOT / 'sample.build-config.json').write_text(json.dumps(self.sample))
+            path = build.ROOT / 'build-config.json'
+            for config in [None, self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]:
+                if config:
+                    path.write_text(json.dumps(config))
+                public, enabled = build.build_settings(build.ROOT)
+                self.assertEqual(public, self.paths)
+                build.provision_oauth(enabled)
             run.assert_not_called()
-            (Path(folder) / 'build-config.local.json').write_text('private-fixture', encoding='utf-8')
-            build.provision_oauth()
+            path.write_text(json.dumps(self.merged))
+            build.provision_oauth(build.build_settings(build.ROOT)[1])
             run.assert_called_once_with(['powershell', '-NoProfile', '-NonInteractive', '-File',
                                          Path(folder) / 'scripts/provision-oauth.ps1'])
 
@@ -50,7 +87,7 @@ class OAuthBuildTests(unittest.TestCase):
 
             for value in ['OnlyATestSecret', 'OnlyATestSecret+new']:
                 config = {'clientId': '123456', 'clientSecret': value}
-                register(json.dumps(config), True)
+                register(json.dumps({**self.paths, **config}), True)
                 encrypted = target.read_bytes()
                 self.assertNotIn(value.encode(), encrypted)
                 read = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', """
@@ -62,7 +99,7 @@ class OAuthBuildTests(unittest.TestCase):
                 """], env=env, capture_output=True, check=True)
                 self.assertEqual(json.loads(read.stdout), config)
 
-            for invalid in ['{"clientSecret":"OnlyATestSecret"', '{"clientId":"abc","clientSecret":"OnlyATestSecret"}',
+            for invalid in [json.dumps(self.sample), '{"clientSecret":"OnlyATestSecret"', '{"clientId":"abc","clientSecret":"OnlyATestSecret"}',
                             '{"clientId":"123","clientSecret":""}']:
                 register(invalid, False)
                 self.assertEqual(target.read_bytes(), encrypted)

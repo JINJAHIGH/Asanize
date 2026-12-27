@@ -4,6 +4,36 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PATH_SETTINGS = ('sharedTemplates', 'releaseFolder', 'userDataRoot')
+
+
+def build_settings(root):
+    """Return only embeddable paths and whether local OAuth registration is needed."""
+    path = root / 'build-config.json'
+    sample = not path.exists()
+    if sample:
+        path = root / 'sample.build-config.json'
+    try:
+        config = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (ValueError, OSError):
+        raise ValueError(f'{path.name} をUTF-8形式のJSONファイルとして読み込めません。') from None
+    keys = set(PATH_SETTINGS)
+    if not isinstance(config, dict) or config.keys() not in (keys, keys | {'clientId', 'clientSecret'}):
+        raise ValueError(f'{path.name} の項目を sample.build-config.json に合わせてください。')
+    if not all(isinstance(config[key], str) and config[key].strip() for key in PATH_SETTINGS):
+        raise ValueError('保存先にはフォルダーのパスを指定してください。')
+    paths = {key: config[key] for key in PATH_SETTINGS}
+    if sample or 'clientId' not in config:
+        return paths, False
+    client, secret = config['clientId'], config['clientSecret']
+    if (client, secret) in (('', ''), ('0000000000000000', 'YOUR_ASANA_CLIENT_SECRET')):
+        return paths, False
+    if not (isinstance(client, str) and isinstance(secret, str) and client.isascii() and
+            client.isdigit() and len(client) <= 64 and client.strip('0') and
+            secret != 'YOUR_ASANA_CLIENT_SECRET' and 1 <= len(secret) <= 1024 and
+            all('!' <= c <= '~' for c in secret)):
+        raise ValueError('build-config.json の clientId と clientSecret を両方設定してください。')
+    return paths, True
 
 
 def launcher_text(preview=False, preview_logo=None):
@@ -25,7 +55,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
 '''
-    config = json.loads((ROOT / 'build-config.json').read_text(encoding='utf-8-sig'))
+    config, _ = build_settings(ROOT)
     root = base64.b64encode(config['userDataRoot'].encode('utf-8')).decode('ascii')
     # Preview never opens a settings file. Keep the configured path out of executable code.
     before = """$skipIntro = 0
@@ -58,7 +88,10 @@ def write_launcher(folder):
 
 if __name__ == '__main__':
     import sys
-    if '--preview' in sys.argv:
+    if sys.argv[1:2] == ['--public-config']:
+        public, _ = build_settings(ROOT)
+        Path(sys.argv[2]).write_text(json.dumps(public, ensure_ascii=False), encoding='utf-8')
+    elif '--preview' in sys.argv:
         folder = ROOT / 'build'
         folder.mkdir(exist_ok=True)
         (folder / 'Asana-WebApp_PREVIEW.cmd').write_bytes(launcher_text(True).encode('utf-8'))
