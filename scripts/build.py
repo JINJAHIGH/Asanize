@@ -11,7 +11,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from asana_webapp.release import build_settings, write_launcher
+from petal.release import build_settings, write_launcher
 
 
 def run(args):
@@ -79,11 +79,11 @@ def build():
     stage.mkdir(parents=True)
     build_native(stage, python, embed_oauth)
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,4,0),prodvers=(0,6,4,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.6.4'),StringStruct('ProductVersion','0.6.4')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
-    run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Asana-WebApp',
+    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,5,0),prodvers=(0,6,5,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Petal'),StringStruct('ProductName','Petal'),StringStruct('FileVersion','0.6.5'),StringStruct('ProductVersion','0.6.5')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
+    run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Petal',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
-         '--version-file', version, '--add-data', str(stage / 'native/Asana-WebApp.exe') + ';native',
-         '--icon', ROOT / 'assets/asana.ico', ROOT / 'asana_webapp.py'])
+         '--version-file', version, '--add-data', str(stage / 'native/Petal.exe') + ';native',
+         '--icon', ROOT / 'assets/petal.ico', ROOT / 'petal.py'])
     package = stage / 'package'
     write_launcher(package)
     for name in ['LICENSE', 'README.md']:
@@ -101,11 +101,11 @@ def build():
         shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.6.4', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
+    metadata = {'version': '0.6.5', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
                 'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
-                'exe_bytes': (package / 'Asana-WebApp.exe').stat().st_size,
-                'exe_sha256': hashlib.sha256((package / 'Asana-WebApp.exe').read_bytes()).hexdigest()}
+                'exe_bytes': (package / 'Petal.exe').stat().st_size,
+                'exe_sha256': hashlib.sha256((package / 'Petal.exe').read_bytes()).hexdigest()}
     (package / 'build-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if config['releaseFolder'] == 'releases':
         (package / 'releases').mkdir(exist_ok=True)
@@ -115,7 +115,7 @@ def build():
     install_package(package, dist, stage / 'previous-dist')
     if embed_oauth:
         print('OAuthクライアント情報をEXEに含めました。配布先を限定してください。')
-    print(f'ビルド成功: {dist / "Asana-WebApp.exe"} ({(dist / "Asana-WebApp.exe").stat().st_size:,} bytes)')
+    print(f'ビルド成功: {dist / "Petal.exe"} ({(dist / "Petal.exe").stat().st_size:,} bytes)')
 
 
 if __name__ == '__main__':

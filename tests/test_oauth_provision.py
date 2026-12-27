@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import build
-from asana_webapp import release
+from petal import release
 
 
 class OAuthBuildTests(unittest.TestCase):
@@ -31,10 +31,10 @@ class OAuthBuildTests(unittest.TestCase):
     def test_public_resource_and_launcher_exclude_credentials(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / 'asana_webapp/native').mkdir(parents=True)
-            script = root / 'asana_webapp/release.py'
+            (root / 'petal/native').mkdir(parents=True)
+            script = root / 'petal/release.py'
             shutil.copyfile(release.__file__, script)
-            (root / 'asana_webapp/native/Launcher.cs').write_text('fixture')
+            (root / 'petal/native/Launcher.cs').write_text('fixture')
             path = root / 'build-config.json'
             output = root / 'paths.public.json'
             path.write_text(json.dumps(self.merged), encoding='utf-8')
@@ -55,8 +55,8 @@ class OAuthBuildTests(unittest.TestCase):
     def test_explicit_oauth_build_requires_real_values_even_with_a_sample_present(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / 'asana_webapp').mkdir()
-            script = root / 'asana_webapp/release.py'
+            (root / 'petal').mkdir()
+            script = root / 'petal/release.py'
             shutil.copyfile(release.__file__, script)
             output = root / 'paths.public.json'
             (root / 'sample.build-config.json').write_text(json.dumps(self.sample))
@@ -92,10 +92,10 @@ class OAuthBuildTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
     def test_current_user_dpapi_rotation_and_failure_does_not_leak_or_overwrite(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/provision-oauth.ps1'
-        with tempfile.TemporaryDirectory(prefix='Asana 試験 ') as folder:
+        with tempfile.TemporaryDirectory(prefix='Petal 試験 ') as folder:
             local = Path(folder)
             path = local / 'fixture.json'
-            target = local / 'Asana-WA/OAuth/client.bin'
+            target = local / 'Petal/OAuth/client.bin'
             env = dict(os.environ, LOCALAPPDATA=folder)
 
             def register(data, success):
@@ -113,7 +113,7 @@ class OAuthBuildTests(unittest.TestCase):
                 read = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', """
                     $ErrorActionPreference = 'Stop'
                     Add-Type -AssemblyName System.Security
-                    $bytes = [IO.File]::ReadAllBytes((Join-Path $env:LOCALAPPDATA 'Asana-WA/OAuth/client.bin'))
+                    $bytes = [IO.File]::ReadAllBytes((Join-Path $env:LOCALAPPDATA 'Petal/OAuth/client.bin'))
                     $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, 'CurrentUser')
                     [Text.Encoding]::UTF8.GetString($plain)
                 """], env=env, capture_output=True, check=True)

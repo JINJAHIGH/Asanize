@@ -53,7 +53,7 @@ internal sealed class InboxReader : IDisposable
     {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("inbox.js"))
         using (var text = new StreamReader(stream))
-            return text.ReadToEnd().Replace("__ORIGIN__", Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com");
+            return text.ReadToEnd().Replace("__ORIGIN__", Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com");
     }
 
     internal InboxReader(Func<BrowserTab> find, Action<BrowserTab, string, InboxMessage> send)

@@ -132,7 +132,7 @@ internal sealed class NotificationBridge : IDisposable
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)
     {
-        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。設定の「Asana WebAppについて」をご確認ください。", true, false, false);
+        Submit(new Item(), "Petal " + version, "新しいバージョンがあります。設定の「Petalについて」をご確認ください。", true, false, false);
     }
     // Keep the saved preference intact while API notifications take priority.
     internal bool UnreadActive { get { return unreadEnabled && !storiesEnabled; } }
@@ -179,7 +179,7 @@ internal sealed class NotificationBridge : IDisposable
         Uri uri;
         return Uri.TryCreate(url, UriKind.Absolute, out uri) && uri.Scheme == Uri.UriSchemeHttps &&
             uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
-            uri.Host == (Program.TestMode ? "tests.asana-wa.invalid" : "app.asana.com");
+            uri.Host == (Program.TestMode ? "tests.petal.invalid" : "app.asana.com");
     }
 
     static bool IsLive(BrowserTab tab)
@@ -192,7 +192,7 @@ internal sealed class NotificationBridge : IDisposable
     internal object InboxSettings { get { return new { stories = storiesEnabled, unread = UnreadEnabled }; } }
 
     internal Func<IWin32Window, string, bool> ConfirmEnable = (owner, message) =>
-        MessageBox.Show(owner, message, "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+        MessageBox.Show(owner, message, "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
     // All settings windows commit through the same confirmation, storage and reader lifecycle.
@@ -336,7 +336,7 @@ internal sealed class NotificationBridge : IDisposable
 
     internal bool TestWindowsNotification()
     {
-        return Submit(new Item(), "Asana WebApp 通知試験", "Windows への直接送信テストです。", false, false, false);
+        return Submit(new Item(), "Petal 通知試験", "Windows への直接送信テストです。", false, false, false);
     }
 
     // Use the workspace route shared by Home, Inbox and task pages. Unknown
@@ -454,12 +454,12 @@ internal sealed class NotificationBridge : IDisposable
             return false;
         }
         if (Privacy) {
-            title = "Asana WebApp";
+            title = "Petal";
             body = "新しい通知があります。";
         }
         if (active.Count >= 64) Finish(active.Values.OrderBy(i => i.Created).First().Id, true);
         active.Add(item.Id, item);
-        if (!windows.Show(item.Id, Clean(title, 256, "Asana WebApp"), Clean(body, 2048, "新しい通知があります。"),
+        if (!windows.Show(item.Id, Clean(title, 256, "Petal"), Clean(body, 2048, "新しい通知があります。"),
                           silent, requireInteraction, null, quietUpdate)) {
             Failed(item.Id);
             return false;

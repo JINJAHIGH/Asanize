@@ -26,7 +26,7 @@ internal sealed partial class LocalData
         public List<PromptTemplate> templates { get; set; }
         public List<string> favorites { get; set; }
     }
-    const string Format = "Asana-WA/preferences/1";
+    const string Format = "Petal/preferences/1";
     Options ParseSettings(Dictionary<string,object> values)
     {
         // Require all fields of the original format. Added fields use their constructor defaults.
@@ -68,8 +68,9 @@ internal sealed partial class LocalData
         try {
             if (new FileInfo(file).Length > 4L * JsonLimit) throw new InvalidDataException();
             bundle = json.Deserialize<Package>(File.ReadAllText(file, Utf8));
-            if (bundle == null || bundle.format != Format) throw new InvalidDataException();
-        } catch (Exception) { throw new InvalidOperationException("Asana WebApp のエクスポートファイルを選択してください。"); }
+            if (bundle == null || (bundle.format != Format && bundle.format != "Asana-WA/preferences/1"))
+                throw new InvalidDataException();
+        } catch (Exception) { throw new InvalidOperationException("Petal のエクスポートファイルを選択してください。"); }
         if ((scope.settings && bundle.settings == null) || (scope.templates && bundle.templates == null) ||
             (scope.favorites && bundle.favorites == null))
             throw new InvalidOperationException("選んだ項目の一部がファイルにありません。対象を選び直してください。");

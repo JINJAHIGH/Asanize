@@ -33,9 +33,9 @@ public sealed class TabPrototype : Form {
         string path=Process.GetProcessById((int)pid).MainModule.FileName;
         if(!String.Equals(path,Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)+@"\Microsoft\Edge\Application\msedge.exe",StringComparison.OrdinalIgnoreCase)) throw new Exception("試験Edgeのパスが一致しません");
         var title=new StringBuilder(256); GetWindowText(child,title,256);
-        if(!title.ToString().StartsWith("Asana-WA タブ試験")) throw new Exception("業務ページは試作対象にできません");
-        Text="Asana-WA 専用タブUI試作"; Size=new Size(1050,750); ShowInTaskbar=true;
-        var header=new Label(); header.Dock=DockStyle.Top; header.Height=36; header.Text="Asana WebApp / 埋め込み方式の開発用試作";
+        if(!title.ToString().StartsWith("Petal タブ試験")) throw new Exception("業務ページは試作対象にできません");
+        Text="Petal 専用タブUI試作"; Size=new Size(1050,750); ShowInTaskbar=true;
+        var header=new Label(); header.Dock=DockStyle.Top; header.Height=36; header.Text="Petal / 埋め込み方式の開発用試作";
         content.Dock=DockStyle.Fill; Controls.Add(content); Controls.Add(header);
         Trace("controls-created");
         if(!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),GetWindowDpiAwarenessContext(content.Handle))) throw new Exception("DPIが異なるため埋め込みを中止します");
@@ -61,7 +61,7 @@ public sealed class TabPrototype : Form {
     }
     [STAThread] public static void Main(string[] args) {
         try { Run(long.Parse(args[0])); }
-        catch(Exception e) { MessageBox.Show(e.Message,"Asana-WA 試作エラー"); }
+        catch(Exception e) { MessageBox.Show(e.Message,"Petal 試作エラー"); }
     }
 }
 '@

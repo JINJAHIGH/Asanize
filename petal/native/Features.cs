@@ -24,7 +24,7 @@ internal sealed partial class BrowserForm
         "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("celebrations.png")));
     static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js"))
         .Replace("__ICON__", Mark)
-        .Replace("__ORIGIN__", Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com");
+        .Replace("__ORIGIN__", Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com");
     static byte[] ResourceBytes(string name)
     {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -94,7 +94,7 @@ internal sealed partial class BrowserForm
         next.vertical = vertical;
         next.compact = !vertical || compact;
         try { SaveSettings(next); }
-        catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, "Asana WebApp"); }
+        catch (InvalidOperationException error) { MessageBox.Show(this, error.Message, "Petal"); }
     }
 
     void SaveSettings(Options options)
@@ -147,23 +147,23 @@ internal sealed partial class BrowserForm
             try {
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
-                if (signal == "\"awa.task\"") { ReadTask(tab); return; }
+                if (signal == "\"petal.task\"") { ReadTask(tab); return; }
                 // Only send the sprite sheet when a task is first completed in this document.
-                if (signal == "\"awa.celebrations\"") {
-                    await core.ExecuteScriptAsync("window.__asanaWaPageTools?.loadCelebrations('" + CelebrationSheet.Value + "')");
+                if (signal == "\"petal.celebrations\"") {
+                    await core.ExecuteScriptAsync("window.__petalPageTools?.loadCelebrations('" + CelebrationSheet.Value + "')");
                     return;
                 }
                 var owner = tab.Owner;
                 if (owner.selected != tab || !owner.Visible || owner.hubView != null) return;
-                if (signal == "\"awa.dismissTemplateMenu\"") { owner.DismissTemplateMenu(); return; }
+                if (signal == "\"petal.dismissTemplateMenu\"") { owner.DismissTemplateMenu(); return; }
                 bool comments, context = false, quick = false;
                 switch (signal) {
-                    case "\"awa.templates\"": comments = false; break;
-                    case "\"awa.dashMenu\"": comments = false; context = true; break;
-                    case "\"awa.dashQuick\"": comments = false; quick = true; break;
-                    case "\"awa.comments\"": comments = true; break;
-                    case "\"awa.quick\"": comments = true; quick = true; break;
-                    case "\"awa.commentMenu\"": comments = true; context = true; break;
+                    case "\"petal.templates\"": comments = false; break;
+                    case "\"petal.dashMenu\"": comments = false; context = true; break;
+                    case "\"petal.dashQuick\"": comments = false; quick = true; break;
+                    case "\"petal.comments\"": comments = true; break;
+                    case "\"petal.quick\"": comments = true; quick = true; break;
+                    case "\"petal.commentMenu\"": comments = true; context = true; break;
                     default: return;
                 }
                 // Switching buttons sends a dismissal first. A repeated click
@@ -175,7 +175,7 @@ internal sealed partial class BrowserForm
                 var request = owner.templateRequest = new object();
                 var anchor = Cursor.Position;
                 string page = core.Source;
-                string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
+                string check = comments ? "window.__petalPageTools?.hasTarget(true)" : "window.__petalPageTools?.hasTarget(false)";
                 try {
                     if (await core.ExecuteScriptAsync(check) != "true" || request != owner.templateRequest ||
                         !Live(tab) || core.Source != page || owner != tab.Owner || !owner.Visible || owner.selected != tab) return;
@@ -219,7 +219,7 @@ internal sealed partial class BrowserForm
             var core = tab.View.CoreWebView2;
             string page = core.Source;
             if (!NotificationBridge.Trusted(page)) return;
-            string raw = await core.ExecuteScriptAsync("window.__asanaWaPageTools?.taskName() || ''");
+            string raw = await core.ExecuteScriptAsync("window.__petalPageTools?.taskName() || ''");
             if (!Live(tab) || read != tab.ReadVersion || core.Source != page || raw.Length > 4096) return;
             var text = Json.Deserialize<string>(raw);
             tab.TaskCaption = String.IsNullOrWhiteSpace(text) ? null : text.Trim();
@@ -346,7 +346,7 @@ internal sealed partial class BrowserForm
     internal Task OpenConnectivityTest()
     {
         // Only this fixed destination bypasses the app.asana.com link validator.
-        return OpenNewTab(Program.TestMode ? "https://tests.asana-wa.invalid/tabs.html?connectivity-test" : ConnectivityUrl);
+        return OpenNewTab(Program.TestMode ? "https://tests.petal.invalid/tabs.html?connectivity-test" : ConnectivityUrl);
     }
 
     Task OpenLink(string url) { return OpenNewTab(AsanaLink(url)); }
@@ -358,7 +358,7 @@ internal sealed partial class BrowserForm
             var tab = await NavigationTarget();
             if (tab != null && Live(tab)) tab.View.CoreWebView2.Navigate(url);
         } catch (Exception) {
-            if (!IsDisposed && !closing) MessageBox.Show(this, "リンクを開けませんでした。", "Asana WebApp");
+            if (!IsDisposed && !closing) MessageBox.Show(this, "リンクを開けませんでした。", "Petal");
         }
     }
 }

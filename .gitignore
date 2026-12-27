@@ -1,7 +1,7 @@
 /.venv-build/
 /build/
 /dist/
-/assets/asana.ico
+/assets/petal.ico
 *.exe
 *.spec
 __pycache__/

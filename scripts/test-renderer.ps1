@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition ([IO.File]::ReadAllText((Join-Path $root 'asana_webapp/native/Launcher.cs')))
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition ([IO.File]::ReadAllText((Join-Path $root 'petal/native/Launcher.cs')))
 $folder=Join-Path $root 'build/renderer'
 [IO.Directory]::CreateDirectory($folder) | Out-Null
 $first=[Launcher]::Ocean(0)
@@ -13,7 +13,7 @@ $repeat=[Launcher]::Ocean(3)
 if([Convert]::ToBase64String($repeat) -ne [Convert]::ToBase64String($second)) {throw '同じ時刻の描画が一致しません'}
 $renderer=[Launcher+Renderer]::new()
 $logo=$null
-$logoPath=Join-Path $root 'assets/asana.png'
+$logoPath=Join-Path $root 'assets/petal.png'
 if(Test-Path -LiteralPath $logoPath) {$logo=[Drawing.Image]::FromFile($logoPath)}
 try {
     foreach($scale in @(1.0,1.25,1.5)) {

@@ -41,14 +41,14 @@
         for (const area of document.querySelectorAll(composer)) {
             for (const button of area.querySelectorAll(sendControls)) {
                 if (decorated.has(button) || button.closest('[contenteditable="true"]') ||
-                    button.hasAttribute('data-awa-comment')) continue;
+                    button.hasAttribute('data-petal-comment')) continue;
                 const label = [button.ariaLabel,button.title,button.textContent].map(t=>(t||'').trim());
                 if (!label.some(t=>/^(?:送信|コメント(?:する|を送信)?|send(?: comment)?|comment|post comment)(?:$|\s*[(（])/i.test(t)) &&
                     !button.matches('[class*="submitButton" i],[class*="sendButton" i]')) continue;
                 if (!commentTarget(button)) continue;
                 const original=button.querySelector('svg,img');
                 const mark=document.createElement('img');
-                mark.alt=''; mark.src=vehicle; mark.dataset.awaRocket='';
+                mark.alt=''; mark.src=vehicle; mark.dataset.petalRocket='';
                 mark.style.cssText='pointer-events:none;width:20px;height:20px;vertical-align:middle;flex:none';
                 if (original) {
                     const slot=original.getBoundingClientRect();
@@ -64,7 +64,7 @@
     }
     function sprite(x,y,size,image) {
         const el=document.createElement('span');
-        el.dataset.awaEffect='';
+        el.dataset.petalEffect='';
         el.setAttribute('aria-hidden','true');
         Object.assign(el.style,{position:'fixed',left:(x-size/2)+'px',top:(y-size/2)+'px',
             width:size+'px',height:size+'px',pointerEvents:'none',zIndex:'2147483646',
@@ -223,12 +223,12 @@
         const duration=Math.min(2900,Math.max(1950,Math.hypot(w,h)/(w>1200 ? .84 : .62)));
         const size=Math.min(305,w*.16,h*.32);
         // Never stack two sets if tasks are completed in quick succession.
-        for (const item of effects) if (item.dataset.awaCelebration) item.getAnimations()[0]?.cancel();
+        for (const item of effects) if (item.dataset.petalCelebration) item.getAnimations()[0]?.cancel();
         creatures.forEach((c,index)=>{
             const width=size*c.scale,delay=c.delay*duration+(index===4 && w<800?480:0);
             const flight=index===4?duration*1.15:duration;
             const el=sprite(0,0,width);
-            el.dataset.awaCelebration=c.name;
+            el.dataset.petalCelebration=c.name;
             el.style.background='none';
             const shadow=el.attachShadow({mode:'open'});
             rainbow(shadow,delay,flight,angle,c.name);
@@ -259,7 +259,7 @@
     function celebrateTask() {
         if (drawings) { playCelebration(); return; }
         awaitingSheet={token:generation,url:location.href};
-        window.chrome.webview.postMessage('awa.celebrations');
+        window.chrome.webview.postMessage('petal.celebrations');
     }
 
     // Delay the effect until the editor clears or the completion control changes state.

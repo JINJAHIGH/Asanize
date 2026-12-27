@@ -40,11 +40,11 @@ SessionPages.cs は前回のページを開く設定のときだけ、ウィン�
 
 effects.js は features.js と同じオリジン検査の後に実行する。コメントの下書きが空になるか、タスクの完了状態が変わったときだけ演出する。送信や完了の操作は行わない。演出をオフにしたときは進行中の表示を除去し、古いタイマーで再表示されないようにする。完了操作後に同じページで完了状態への変化を確認したときだけ、5体が虹とともに画面の対角線に沿って移動する。初回の完了時に埋め込みPNGを読み込み、Canvasで胴体と可動部を別々に描画する。描画した各部位は同じページ内で再利用する。旧設定キー `tripleCelebration` は維持する。ページ遷移やボタンの消失だけでは再生しない。
 
-### 基本・外観・プライバシー・通知・Asana WebAppについて
+### 基本・外観・プライバシー・通知・Petalについて
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
-更新確認は既定でオン。`releaseFolder` を対象に、アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。スタートアップはWindowsユーザーのStartup内の `Asana WebApp.lnk` の存在で判定する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。既存リンクは初回登録で上書きしない。
+更新確認は既定でオン。`releaseFolder` を対象に、アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。既存リンクは初回登録で上書きしない。
 
 個人設定の引き継ぎでは `Preferences.cs` が選択範囲と形式を検証し、保存先を既定の設定ファイル名と検証済み個人IDから組み立てる。書き込み失敗時は先に書いたファイルの復旧を試みる。設定の競合はプロパティ単位、テンプレートの競合はID単位で判定する。
 
@@ -52,7 +52,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`asana_webapp/release.py` が非追跡の `build-config.json` （ない場合は `sample.build-config.json`）から保存先3項目だけを `paths.public.json` に書き出す。`scripts/build-webview2-prototype.ps1` がその内容を検査し、C#ホストに埋め込む。共用フォルダー `sharedTemplates` の既定値は `templates`、個人データの親フォルダー `userDataRoot` の既定値は `D:\Asana-WA\Users`。後者にはドライブ名付き絶対パスまたはUNCパスを使う。パスの変更は再ビルドで反映される。
+`petal/release.py` が非追跡の `build-config.json` （ない場合は `sample.build-config.json`）から保存先3項目だけを `paths.public.json` に書き出す。`scripts/build-webview2-prototype.ps1` がその内容を検査し、C#ホストに埋め込む。共用フォルダー `sharedTemplates` の既定値は `templates`、個人データの親フォルダー `userDataRoot` の既定値は `D:\Petal\Users`。後者にはドライブ名付き絶対パスまたはUNCパスを使う。パスの変更は再ビルドで反映される。
 
 通常版の `StoragePaths.Open()` は、起動時に `userDataRoot` と `Environment.UserName` を組み合わせる。以下の表は `<userDataRoot>\<Windowsユーザー名>` を基準とする。Asanaアカウントを切り替えたりログアウトしたりしても自動では消去しない。Windowsユーザー名が同じ場合は同じ保存先になるので、ネットワーク共有では利用者ごとのアクセス権を設定する。試験版は専用ディレクトリの `TestSettings\Fixture` を使い、旧データの移行も行わない。
 
@@ -69,7 +69,9 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 個人データはアプリ独自の暗号化を行わない。JSONとMarkdownの書き込みでは同じフォルダーの一時ファイルを使う。起動時に個人用フォルダーへアクセスできない場合や設定ファイルが破損して読めない場合は通知の内容を隠し、履歴の記録とクリップボードの提案を止める。別のローカル保存先には切り替えない。履歴ファイルの読み込みに失敗した場合は、利用者が履歴を消去するまで書き込みを控える。
 
-初回移行の対象は、旧 `%LOCALAPPDATA%\Asana-WA` 直下にある上記のJSONと通知設定、および `personal-templates` のアプリ発行ID付きMarkdown。移行先の一時ファイルへコピーして内容を照合し、新しいファイルを確定してから旧ファイルを削除する。移行先と名前が重複したファイルやリンクは上書きせず、旧保存先に残す。WebView2のプロファイル、認証情報、通知用の画像や登録情報は移行しない。後から `userDataRoot` を変更する場合、以前に指定したフォルダーからの自動移行はない。
+通常起動時に `StoragePaths` が旧 `%LOCALAPPDATA%\Asana-WA` からWebView2とOAuthの各フォルダーをPetal配下へ移す。既定の `D:\Petal\Users` を使う場合は、旧 `D:\Asana-WA\Users` から現在のユーザーのフォルダーも移す。移行先が既存の場合は上書きしない。通知用の画像と登録情報はPetal名で生成する。任意の `userDataRoot` 間の自動移行は行わない。
+
+旧ローカル保存先直下のJSONと通知設定、および `personal-templates` のアプリ発行ID付きMarkdownには従来の初回移行を適用する。移行先の一時ファイルへコピーして内容を照合し、新しいファイルを確定してから旧ファイルを削除する。移行先と名前が重複したファイルやリンクは上書きせず、旧保存先に残す。
 
 ### タスク名と閲覧履歴
 
@@ -93,7 +95,7 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 コメント定型文とDashの各ボタンの contextmenu だけを抑止し、入力先を保持したままWinFormsの右クリックメニューを開く。非表示期間はネイティブメニューからのみ指定できる。起動時と既存の常駐タイマーで期限を確認する。片方の期限が変わっても、もう一方の保存ファイルは更新しない。表示状態が変わると各タブでボタンの追加・除去を行い、開いている管理画面には両方の表示状態だけを送る。各画面の「アイコンを再表示」は該当の種類だけを復帰させる。
 
-Python起動部は配布EXEのあるフォルダーを `ASANA_WA_APP_DIR` でホストに伝える。`sharedTemplates` に相対パスを指定した場合はこのフォルダーを基準に解決し、ビルド時に `scripts/build.py` がリポジトリの `templates` の内容を配布物の該当位置にコピーする。既定では共用例6件を `dist/templates` に同梱する。絶対パスやUNCパスを指定した場合は、外部フォルダーから直接読み込み、その内容を配布物にコピーしない。
+Python起動部は配布EXEのあるフォルダーを `PETAL_APP_DIR` でホストに伝える。`sharedTemplates` に相対パスを指定した場合はこのフォルダーを基準に解決し、ビルド時に `scripts/build.py` がリポジトリの `templates` の内容を配布物の該当位置にコピーする。既定では共用例6件を `dist/templates` に同梱する。絶対パスやUNCパスを指定した場合は、外部フォルダーから直接読み込み、その内容を配布物にコピーしない。
 
 設定画面を開くたびに共用フォルダーと個人用の `DashTemplate` 直下の `*.md` を読み直す。共用フォルダーが存在しない場合は、ビルド時に埋め込んだ共用例を読む。存在する空フォルダーを指定した場合は共用例を表示しない。アプリは共用ファイルを書き換えない。
 
@@ -105,13 +107,13 @@ Python起動部は配布EXEのあるフォルダーを `ASANA_WA_APP_DIR` でホ
 
 `AppSession` は全ウィンドウで1つの `NotificationBridge` を共有する。設定の「通知」は個別通知・新着マーク通知の切り替えに同じ `SetInboxOption` を使う。有効化の確認と保存が成功してから受信処理を切り替え、開いている全設定画面の2つの値を更新する。設定画面には専用の `inbox` メッセージを送り、テンプレートの下書きや他の要求の応答を維持する。「Windows通知を試験」と「通知について」は、設定画面の「通知」から使える。`NotifyIcon` は常駐とメニューを担当し、Windowsへの表示要求は `WindowsToasts.cs` からWinRTの [ToastNotification](https://learn.microsoft.com/ja-jp/uwp/api/windows.ui.notifications.toastnotification) を使って送る。
 
-通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Asana WebApp」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名や閲覧履歴の表示・保存は別の設定で管理する。
+通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Petal」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名や閲覧履歴の表示・保存は別の設定で管理する。
 
 ### Web通知
 
-[WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Asana-WAのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
+[WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Petalのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
 
-1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.asana-wa.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。
+1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。
 2. `NotificationReceived` で `Handled` を設定し、送信元と現在のページが許可対象の場合だけ処理する。通知オブジェクトとタブを保持し、表示完了を待つための保留は行わない。同じ空でない `Tag` の通知は置き換える。`ShouldRenotify` が偽の置き換えでは音とバナーを抑える。`IsSilent` で消音し、`RequiresInteraction` では閉じるボタン付きのリマインダーを指定する。
 3. Windowsへの送信成功時に `ReportShown` を呼ぶ。これはバナーを目視できたことを保証しない。クリック時は `BrowserTab.Owner` から移動後のウィンドウとタブを表示し、`ReportClicked` を呼んでページの処理に渡す。表示報告済みの通知を閉じたときは `ReportClosed` を呼ぶ。ページ側の `CloseRequested` には終了を重ねて報告しない。
 
@@ -120,7 +122,7 @@ Python起動部は配布EXEのあるフォルダーを `ASANA_WA_APP_DIR` でホ
 `Settings\notify-stories.enabled` があれば「API経由で通知取得」を有効にする。初期値はオフで旧設定は引き継ぐ。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時には通知がオフでも接続を試みる。テストモードと接続解除後は自動接続しない。
 
 - 通常ビルドでは有効なクライアント情報を指定した場合に限り、UIホストに `oauth-client.json` という名前で実設定を埋め込む。設定の入力ファイルを直接参照し、コマンド引数に値を渡さない。配布先のEXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。試験ホスト、プレビュー、ランチャーには含めない。
-- `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Asana-WA\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
+- `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Petal\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
 - `OAuthWindow.cs` は通常タブと同じ環境で独立した認証用WebView2を作り、Full permissions、OOB、ランダムなstateとPKCE S256を使う。認可は利用者の操作で行い、操作時・遷移中はポップアップを隠す。`OAuthHost.cs` は既存ウィンドウ内で通常タブや設定画面の上に認証コントロールを重ね、背面の操作を抑止する。アイコンと接続先ホストをヘッダーに表示し、閉じると背面の状態を復元する。認証ページに設定画面の通信処理や通常タブ用のスクリプトを組み込まない。URLにコードがある場合はstateの照合を必須とする。Asanaの認可ページにのみコードが表示される場合、`oauth.js` が認可結果の表示を読み取る。画面にstateが返らない場合の照合はPKCEによる。認可コードを独自に保存しない。画面構成が変わると手入力や実装の見直しが必要になる。
 - `AsanaApi.cs` は送信先をAsanaに固定し、リダイレクトとCookieを使わず `/-/oauth_token` へPOSTする。アクセストークンとリフレッシュトークンは `grant.bin` にDPAPIで保護して保存する。有効期限の60秒前から更新し、401では一度だけ再取得を試みる。「接続を解除」は端末のトークンを削除し自動接続を抑止する。WebセッションとAsana側の認可は独立している。
 - 401に対して更新を試み、更新が400・401で拒否されるか再試行も401なら、使えないトークンを破棄する。通知用タイマーを止め、全ウィンドウの上部にバナーを表示し、アプリ全体で認証画面を1つだけ開く。取り消しや認証直後の再失効時は手動の「再接続」を待つ。成功時はバナーを消し、通知設定に従って取得を再開する。通信障害・403・429だけでは再認証を開始しない。
@@ -151,7 +153,7 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 ### Windowsへの登録と保持期間
 
-通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\AsanaWA.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。`Icon.ToBitmap()` での再変換を避け、埋め込んだ通知用PNGをそのまま `%LOCALAPPDATA%\Asana-WA\Notifications\app.notification-color.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
+通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\Petal.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。`Icon.ToBitmap()` での再変換を避け、埋め込んだ通知用PNGをそのまま `%LOCALAPPDATA%\Petal\Notifications\app.notification-color.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
 
 通知センターで単色の赤いマークが青緑に反転する現象への対策として、通知用PNGの外周8pxの完全に透明な箇所に、ごく薄い白と黒を配置する。配布EXEの128pxアイコンにあるマークの色・形・透過度を保ち、縮小後にも明暗の両方が残るようにする。[同様の現象の報告](https://github.com/CommunityToolkit/WindowsCommunityToolkit/discussions/4723)と[低い不透明度の縁を使う回避例](https://stackoverflow.com/questions/74197971/windows-toast-notification-application-icon-colors-inverted)を参考にした。Windowsやテーマによって実際の描画は変わり得る。
 

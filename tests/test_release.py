@@ -1,19 +1,19 @@
 import tempfile
 import unittest
 from pathlib import Path
-from asana_webapp.release import launcher_text, write_launcher
+from petal.release import launcher_text, write_launcher
 
 
 class LauncherTests(unittest.TestCase):
     def test_portable_package_and_notice(self):
-        with tempfile.TemporaryDirectory(prefix='Asana 試験 ') as root:
+        with tempfile.TemporaryDirectory(prefix='Petal 試験 ') as root:
             folder = Path(root) / '日本語 空白 & % !'
             write_launcher(folder)
-            cmd = (folder / 'Asana-WebApp_START.cmd').read_bytes()
-            self.assertIn(b'%~dp0Asana-WebApp.exe', cmd)
+            cmd = (folder / 'Petal_START.cmd').read_bytes()
+            self.assertIn(b'%~dp0Petal.exe', cmd)
             self.assertNotIn(str(folder).encode('utf-8'), cmd)
             self.assertNotIn(b'\r\r\n', cmd)
-            notice = (folder / 'Asana-WebApp_START.NOTICE.txt').read_text(encoding='utf-8')
+            notice = (folder / 'Petal_START.NOTICE.txt').read_text(encoding='utf-8')
             self.assertIn('Apache License', notice)
             self.assertIn('MIT License', notice)
             self.assertIn('OpenAI', notice)
@@ -22,8 +22,8 @@ class LauncherTests(unittest.TestCase):
         production, preview = launcher_text(), launcher_text(True)
         self.assertEqual(production.replace('$false)', '$true)'), preview)
         self.assertIn('if (!preview)', preview)
-        self.assertIn('Asanaを起動しています...', preview)
-        self.assertIn(r'Local\\AsanaWA-Launching', preview)
+        self.assertIn('Petalを起動しています...', preview)
+        self.assertIn(r'Local\\Petal-Launching', preview)
 
     def test_no_policy_or_profile_override(self):
         cmd = launcher_text().lower()

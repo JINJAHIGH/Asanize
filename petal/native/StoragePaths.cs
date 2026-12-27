@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 internal sealed class StoragePaths
 {
     internal readonly string Settings, Personal, Shared, Releases;
-    internal static string Tool { get { return Environment.GetEnvironmentVariable("ASANA_WA_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory; } }
+    internal static string Tool { get { return Environment.GetEnvironmentVariable("PETAL_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory; } }
     internal bool Unavailable { get; private set; }
     internal string Warning { get; private set; }
 
@@ -30,9 +30,23 @@ internal sealed class StoragePaths
         using (var reader = new StreamReader(stream)) {
             var config = new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
             var shared = Path.GetFullPath(Path.Combine(tool, config.sharedTemplates));
-            var legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA");
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var legacy = Path.Combine(local, "Asana-WA");
+            // A test run or a standalone loader can already have created the parent.
+            // Move each browser/account store intact, without inspecting its contents.
+            foreach (string store in new[] { "WebView2", "OAuth" })
+                AdoptDirectory(Path.Combine(legacy, store), Path.Combine(local, "Petal", store));
             return new StoragePaths(config.userDataRoot, Environment.UserName, shared, legacy, Path.GetFullPath(Path.Combine(tool, config.releaseFolder)));
         }
+    }
+
+    internal static void AdoptDirectory(string source, string target)
+    {
+        if (Directory.Exists(target) || !Directory.Exists(source)) return;
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("旧保存先がリンクのため移行できません。");
+        Directory.CreateDirectory(Path.GetDirectoryName(target));
+        Directory.Move(source, target);
     }
 
     internal StoragePaths(string root, string account, string shared, string legacy, string releases = null)
@@ -46,6 +60,8 @@ internal sealed class StoragePaths
         Shared = shared;
         Releases = releases ?? Path.Combine(root, "releases");
         try {
+            if (String.Equals(Path.GetFullPath(root).TrimEnd('\\'), @"D:\Petal\Users", StringComparison.OrdinalIgnoreCase))
+                AdoptDirectory(Path.Combine(@"D:\Asana-WA\Users", account), user);
             Directory.CreateDirectory(Settings);
             Directory.CreateDirectory(Personal);
             if (legacy != null) Migrate(legacy);

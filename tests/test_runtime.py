@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
-from asana_webapp import runtime
+from petal import runtime
 
 
 class RuntimeTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class RuntimeTests(unittest.TestCase):
         payloads = []
 
         def spawn(command, **kwargs):
-            payloads.append(Path(kwargs['env']['ASANA_WA_PAYLOAD_DIR']))
+            payloads.append(Path(kwargs['env']['PETAL_PAYLOAD_DIR']))
             self.assertTrue(payloads[0].is_dir())
             self.assertEqual(command[0], 'own-host.exe')
             self.assertNotIn('shell', kwargs)
@@ -32,17 +32,17 @@ class RuntimeTests(unittest.TestCase):
         child.__enter__.return_value = child
         child.wait.return_value = runtime.RESTART_EXIT_CODE
         with patch.object(runtime.sys, 'frozen', True, create=True), \
-             patch.object(runtime.sys, 'argv', ['Asana-WebApp.exe', '--test-mode']), \
+             patch.object(runtime.sys, 'argv', ['Petal.exe', '--test-mode']), \
              patch.object(runtime, 'host_path', return_value=Path('own-host.exe')), \
-             patch.dict(os.environ, ASANA_WA_READY_EVENT='old-ready'), \
+             patch.dict(os.environ, PETAL_READY_EVENT='old-ready'), \
              patch.object(runtime.subprocess, 'Popen', side_effect=[child, MagicMock()]) as spawn:
             self.assertEqual(runtime.main(), 0)
         child.wait.assert_called_once()
         host, restart = spawn.call_args_list
-        self.assertFalse(Path(host.kwargs['env']['ASANA_WA_PAYLOAD_DIR']).exists())
+        self.assertFalse(Path(host.kwargs['env']['PETAL_PAYLOAD_DIR']).exists())
         self.assertEqual(restart.args[0], [runtime.sys.executable, '--test-mode'])
         self.assertEqual(restart.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'], '1')
-        self.assertNotIn('ASANA_WA_READY_EVENT', restart.kwargs['env'])
+        self.assertNotIn('PETAL_READY_EVENT', restart.kwargs['env'])
         self.assertNotIn('shell', restart.kwargs)
 
     def test_start_failure_reports_error_and_returns_failure(self):
@@ -52,4 +52,4 @@ class RuntimeTests(unittest.TestCase):
 
     def test_frozen_host_path_does_not_depend_on_current_directory(self):
         with patch.object(runtime.sys, 'frozen', True, create=True), patch.object(runtime.sys, '_MEIPASS', 'C:/bundle', create=True):
-            self.assertEqual(runtime.host_path(), Path('C:/bundle/native/Asana-WebApp.exe'))
+            self.assertEqual(runtime.host_path(), Path('C:/bundle/native/Petal.exe'))

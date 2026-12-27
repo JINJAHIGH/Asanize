@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><title>Asana-WA タブ試験</title>
+<!doctype html><meta charset="utf-8"><title>Petal タブ試験</title>
 <style>
   :root { color-scheme: light dark; background: Canvas; color: CanvasText; }
   .scroll-test { height:1800px; background:linear-gradient(white,lightblue); }
@@ -6,7 +6,7 @@
     .scroll-test { background:linear-gradient(Canvas,#20304a); }
   }
 </style>
-<h1>Asana-WA タブ試験（業務データなし）</h1>
+<h1>Petal タブ試験（業務データなし）</h1>
 <p><a href="tabs.html?second">通常リンク・2番目</a></p>
 <p><a href="tabs.html?third">通常リンク・3番目</a></p>
 <p><button onclick="document.querySelector('output').textContent='ボタン操作済み'">JavaScriptボタン（リンクではない）</button></p>
@@ -36,7 +36,7 @@ async function notify(delay) {
             await new Promise(resolve => setTimeout(resolve, delay));
         }
         result.textContent = 'Windowsへの通知送信を待っています';
-        const notice = new Notification('Asana-WA 通知試験', {
+        const notice = new Notification('Petal 通知試験', {
             body: delay ? '20秒後の試験通知です。' : '即時の試験通知です。'
         });
         notice.onshow = () => {
@@ -57,13 +57,13 @@ document.querySelector('#delayed').onclick = () => notify(20000);
 if (location.hash === '#notifications') {
     setTimeout(() => instant.click(), 3000);
     setTimeout(() => {
-        document.title = 'Asana-WA タブ試験';
+        document.title = 'Petal タブ試験';
         document.querySelector('#delayed').click();
     }, 15000);
 }
 addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
 </script>
-<details ontoggle="window.__asanaWaPageTools?.refresh()">
+<details ontoggle="window.__petalPageTools?.refresh()">
   <summary>コメント定型文の試験（送信なし）</summary>
   <div class="TaskPane">
     <div class="TaskPaneTitle"><textarea aria-label="タスク名" readonly>レビュー用の試験タスク</textarea></div>

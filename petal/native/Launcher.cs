@@ -158,9 +158,9 @@ public static class Launcher
                     }
                 }
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                graphics.DrawString("Asana WebApp", titleFont, titleBrush, 50, 190, textFormat);
-                graphics.DrawString("Asanaを起動しています...", messageFont, textBrush, 52, 247, textFormat);
-                graphics.DrawString("0.6.4   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
+                graphics.DrawString("Petal", titleFont, titleBrush, 50, 190, textFormat);
+                graphics.DrawString("Petalを起動しています...", messageFont, textBrush, 52, 247, textFormat);
+                graphics.DrawString("0.6.5   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
             finally { graphics.Restore(state); }
         }
@@ -184,7 +184,7 @@ public static class Launcher
             if (IconBytes != null && IconBytes.Length > 0)
                 using (var stream = new MemoryStream(IconBytes)) using (var icon = new Icon(stream)) Icon = (Icon)icon.Clone();
             if(png != null && png.Length > 0) using (var stream = new MemoryStream(png)) using (var image = Image.FromStream(stream)) bottle = new Bitmap(image);
-            Text = "Asana WebApp | 起動中"; AutoScaleMode = AutoScaleMode.None;
+            Text = "Petal | 起動中"; AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -198,7 +198,7 @@ public static class Launcher
                 int next=(int)(clock.Elapsed.TotalSeconds*30);
                 if(moving && next!=frame) { frame=next; Invalidate(); }
             }; timer.Start();
-            AccessibleName="Asanaを起動しています...。Escで演出を閉じる";
+            AccessibleName="Petalを起動しています...。Escで演出を閉じる";
         }
         protected override void OnPaintBackground(PaintEventArgs e) { }
         protected override void OnShown(EventArgs e) { base.OnShown(e); ShowWindow(Handle, 5); }
@@ -209,14 +209,14 @@ public static class Launcher
     public static void Launch(string target, byte[] png, bool preview)
     {
         bool created;
-        using (var mutex = new Mutex(true, "Local\\AsanaWA-Launching", out created))
+        using (var mutex = new Mutex(true, "Local\\Petal-Launching", out created))
         {
             if (!created) return;
             try
             {
                 try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
                 Application.EnableVisualStyles();
-                string name = "Local\\AsanaWA-Ready-" + Guid.NewGuid().ToString("N");
+                string name = "Local\\Petal-Ready-" + Guid.NewGuid().ToString("N");
                 using (var signal = new EventWaitHandle(false, EventResetMode.ManualReset, name))
                 using (var failureSignal = new EventWaitHandle(false, EventResetMode.ManualReset, name + "-Failed"))
                 using (var intro = new Intro(png))
@@ -232,7 +232,7 @@ public static class Launcher
                             try {
                                 var start = new ProcessStartInfo(target);
                                 start.UseShellExecute = false; start.CreateNoWindow = true;
-                                start.EnvironmentVariables["ASANA_WA_READY_EVENT"] = name;
+                                start.EnvironmentVariables["PETAL_READY_EVENT"] = name;
                                 process = Process.Start(start);
                             } catch(Exception e) { failure = e; }
                             finally { Volatile.Write(ref finished, true); }
@@ -251,9 +251,9 @@ public static class Launcher
                     timer.Start(); Application.Run(intro);
                     // Esc/×で演出だけを閉じる。起動中のEXEやEdgeは終了させない。
                     if (Volatile.Read(ref finished) && process != null) process.Dispose();
-                    if (timedOut) MessageBox.Show("起動の表示確認がタイムアウトしました。配布フォルダへの接続と実行許可を確認してください。", "Asana WebApp", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (timedOut) MessageBox.Show("起動の表示確認がタイムアウトしました。配布フォルダへの接続と実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     else if (failure != null || (exitedEarly && !failureSignal.WaitOne(0) && !signal.WaitOne(0)))
-                        MessageBox.Show("Asana-WebApp.exeを起動できません。同じフォルダにEXEがあることと実行許可を確認してください。", "Asana WebApp", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show("Petal.exeを起動できません。同じフォルダにEXEがあることと実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             finally { mutex.ReleaseMutex(); }

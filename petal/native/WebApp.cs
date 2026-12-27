@@ -12,12 +12,13 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Asana WebApp")]
+[assembly: AssemblyTitle("Petal")]
+[assembly: AssemblyProduct("Petal")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.4.0")]
-[assembly: AssemblyFileVersion("0.6.4.0")]
+[assembly: AssemblyVersion("0.6.5.0")]
+[assembly: AssemblyFileVersion("0.6.5.0")]
 
 internal static class Program
 {
@@ -34,19 +35,19 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         TestMode = Array.IndexOf(args, "--test-mode") >= 0;
-        if (TestMode) TestLog = Environment.GetEnvironmentVariable("ASANA_WA_TEST_LOG");
+        if (TestMode) TestLog = Environment.GetEnvironmentVariable("PETAL_TEST_LOG");
         bool first, restart = false;
         string scope = TestMode ? "Test" : "Main";
-        using (var instance = new Mutex(true, "Local\\AsanaWA-" + scope, out first))
-        using (ShowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\AsanaWA-Show-" + scope))
+        using (var instance = new Mutex(true, "Local\\Petal-" + scope, out first))
+        using (ShowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Petal-Show-" + scope))
         {
         if (!first) { ShowEvent.Set(); Signal(false); return; }
         try
         {
             // The onefile supervisor owns its extraction folder and removes it after exit.
             // Standalone development builds keep one versioned loader, not a folder per run.
-            PayloadDirectory = Environment.GetEnvironmentVariable("ASANA_WA_PAYLOAD_DIR") ??
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA", "Loader", "1.0.4402.50");
+            PayloadDirectory = Environment.GetEnvironmentVariable("PETAL_PAYLOAD_DIR") ??
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Petal", "Loader", "1.0.4402.50");
             Directory.CreateDirectory(PayloadDirectory);
             Extract("WebView2Loader.dll");
             if (TestMode) Extract("tabs.html");
@@ -63,7 +64,7 @@ internal static class Program
         {
             Signal(true);
             MessageBox.Show("起動できませんでした。WebView2 Runtimeの有無と実行許可を確認してください。\nエラー: " + e.GetType().Name,
-                "Asana WebApp", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Environment.ExitCode = 1;
         }
         finally
@@ -74,7 +75,7 @@ internal static class Program
         }
         }
         if (restart) {
-            if (Environment.GetEnvironmentVariable("ASANA_WA_PAYLOAD_DIR") == null)
+            if (Environment.GetEnvironmentVariable("PETAL_PAYLOAD_DIR") == null)
                 Application.Restart(); // Standalone development host.
             else
                 Environment.ExitCode = 0x415741; // RESTART_EXIT_CODE in runtime.py
@@ -114,7 +115,7 @@ internal static class Program
 
     internal static void Signal(bool failed)
     {
-        string name = Environment.GetEnvironmentVariable("ASANA_WA_READY_EVENT");
+        string name = Environment.GetEnvironmentVariable("PETAL_READY_EVENT");
         if (String.IsNullOrEmpty(name)) return;
         try { using (var signal = EventWaitHandle.OpenExisting(name + (failed ? "-Failed" : ""))) signal.Set(); }
         catch (WaitHandleCannotBeOpenedException) { }
@@ -170,7 +171,7 @@ internal sealed partial class BrowserForm : Form
     internal BrowserForm(AppSession session, bool detached)
     {
         this.session = session; this.detached = detached; Icon = session.Icon;
-        Text = "Asana WebApp";
+        Text = "Petal";
         Size = new Size(1150, 820); MinimumSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -185,8 +186,8 @@ internal sealed partial class BrowserForm : Form
             {
                 environment = await session.EnvironmentAsync();
                 if (closing) return;
-                testHome = "https://tests.asana-wa.invalid/tabs.html";
-                if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("ASANA_WA_TEST_NOTIFICATIONS") == "1")
+                testHome = "https://tests.petal.invalid/tabs.html";
+                if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("PETAL_TEST_NOTIFICATIONS") == "1")
                 {
                     session.Notifications.TestWindowsNotification();
                     testHome += "#notifications";
@@ -252,7 +253,7 @@ internal sealed partial class BrowserForm : Form
         Program.Signal(true);
         Program.Log("error " + e.GetType().Name);
         MessageBox.Show(this, "WebView2を開始できません。Runtimeと保存先への書き込み権限を確認してください。\nエラー: " + e.GetType().Name,
-            "Asana WebApp", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
         closing = true; Environment.ExitCode = 1; Close();
     }
 
@@ -335,7 +336,7 @@ internal sealed partial class BrowserForm : Form
                 setting.PermissionOrigin.TrimEnd('/') == origin)) return;
             Program.Signal(false);
             var answer = MessageBox.Show(this, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？",
-                "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (answer == DialogResult.Yes)
                 await profile.SetPermissionStateAsync(kind, origin, CoreWebView2PermissionState.Allow);
         }
@@ -397,7 +398,7 @@ internal sealed partial class BrowserForm : Form
         catch { bool cancelled = closing || tab.Closed; if (!tab.Closed) DisposeTab(tab); if (cancelled) return null; throw; }
         if (closing || tab.Closed) return null;
         var core = tab.View.CoreWebView2;
-        if (Program.TestMode) core.SetVirtualHostNameToFolderMapping("tests.asana-wa.invalid", Program.PayloadDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
+        if (Program.TestMode) core.SetVirtualHostNameToFolderMapping("tests.petal.invalid", Program.PayloadDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
         core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
             if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return;
@@ -412,7 +413,7 @@ internal sealed partial class BrowserForm : Form
                     if (tab.Closed || tab.ClosePending || tab.Owner.closing || session.Exiting ||
                         !NotificationBridge.Trusted(core.Source)) { e.State = CoreWebView2PermissionState.Deny; return; }
                     tab.Owner.Reveal();
-                    e.State = MessageBox.Show(tab.Owner, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
+                    e.State = MessageBox.Show(tab.Owner, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
                         ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                     e.SavesInProfile = e.State == CoreWebView2PermissionState.Allow;
                 } catch (COMException) { }
@@ -517,7 +518,7 @@ internal sealed partial class BrowserForm : Form
         try { if (!await LeavePage(tab)) return false; }
         catch (Exception e) {
             Program.Log("close-error " + e.GetType().Name);
-            if (!closing) MessageBox.Show(this, "タブを安全に閉じられませんでした。ページの応答を待って再試行してください。", "Asana WebApp");
+            if (!closing) MessageBox.Show(this, "タブを安全に閉じられませんでした。ページの応答を待って再試行してください。", "Petal");
             return false;
         }
         finally { tab.ClosePending = false; }
@@ -561,7 +562,7 @@ internal sealed partial class BrowserForm : Form
             BeginInvoke(new Action(delegate {
                 try {
                     bool leave = e.Kind == CoreWebView2ScriptDialogKind.Beforeunload &&
-                        MessageBox.Show(this, "このページは終了前の確認を求めています。未保存の内容が失われる可能性があります。\nこのタブを閉じますか？", "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                        MessageBox.Show(this, "このページは終了前の確認を求めています。未保存の内容が失われる可能性があります。\nこのタブを閉じますか？", "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
                     if (leave) e.Accept(); else completion.TrySetResult(false);
                 } finally { defer.Complete(); dialogOpen = false; }
             }));

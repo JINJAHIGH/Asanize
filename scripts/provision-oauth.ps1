@@ -21,7 +21,7 @@ try {
         [Array]::Clear($plain, 0, $plain.Length)
     }
 
-    $directory = Join-Path $env:LOCALAPPDATA 'Asana-WA\OAuth'
+    $directory = Join-Path $env:LOCALAPPDATA 'Petal\OAuth'
     [void][IO.Directory]::CreateDirectory($directory)
     $target = Join-Path $directory 'client.bin'
     $temp = Join-Path $directory ([IO.Path]::GetRandomFileName())

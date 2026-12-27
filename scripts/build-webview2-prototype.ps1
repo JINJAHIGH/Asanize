@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 $configPath = Join-Path $output 'paths.public.json'
 $configArgs = @('--public-config', $configPath)
 if ($EmbedOAuth) { $configArgs += '--require-oauth' }
-& $Python (Join-Path $root 'asana_webapp/release.py') @configArgs
+& $Python (Join-Path $root 'petal/release.py') @configArgs
 if ($LASTEXITCODE -ne 0) { throw '配布用のフォルダー設定を生成できませんでした。' }
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
 if (@($config.PSObject.Properties).Count -ne 3) {
@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 $sdk = Join-Path $root 'build/webview2-sdk'
 $notificationPng = Join-Path $output 'app.notification-color.png'
 & (Join-Path $PSScriptRoot 'build-icons.ps1') -NotificationPng $notificationPng
-$exe = Join-Path $output 'Asana-WebApp.exe'
+$exe = Join-Path $output 'Petal.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
 $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll',
     'System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll',
@@ -39,8 +39,8 @@ $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System
     (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
 $refs += @('System.Web.dll','System.Net.Http.dll','System.Security.dll')
 $options = @('/platform:x64', '/optimize+')
-$options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
-$options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asana.ico'))
+$options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/petal.ico'))
+$options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/petal.ico'))
 $options += ('/resource:"{0}",app.notification-color.png' -f $notificationPng)
 $options += ('/resource:"{0}",build-config.json' -f $configPath)
 if ($EmbedOAuth) {
@@ -53,9 +53,9 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
-$options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asana_webapp/native/inbox.js'))
+$options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'petal/native/inbox.js'))
 foreach ($name in @('hub.html', 'features.js', 'effects.js', 'oauth.js')) {
-    $options += ('/resource:"{0}",{1}' -f (Join-Path $root "asana_webapp/native/$name"), $name)
+    $options += ('/resource:"{0}",{1}' -f (Join-Path $root "petal/native/$name"), $name)
 }
 foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
     $options += ('/resource:"{0}",templates.{1}' -f $file.FullName, $file.Name)
@@ -69,16 +69,16 @@ $parameters.GenerateExecutable = $true
 $parameters.GenerateInMemory = $false
 $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
-$sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs'))
-$sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
-$sources += (Join-Path $root 'asana_webapp/native/WindowBar.cs')
-$sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
-$sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
+$sources = @((Join-Path $root 'petal/native/WebApp.cs'), (Join-Path $root 'petal/native/NotificationBridge.cs'), (Join-Path $root 'petal/native/AppSession.cs'), (Join-Path $root 'petal/native/TabHeader.cs'))
+$sources += (Join-Path $root 'petal/native/WindowsToasts.cs')
+$sources += (Join-Path $root 'petal/native/WindowBar.cs')
+$sources += (Join-Path $root 'petal/native/InboxReader.cs')
+$sources += (Join-Path $root 'petal/native/InboxDelta.cs')
 foreach ($name in @('AsanaApi.cs','ApiNotifications.cs','ApiFeed.cs','OAuthWindow.cs','OAuthHost.cs')) {
-    $sources += (Join-Path $root "asana_webapp/native/$name")
+    $sources += (Join-Path $root "petal/native/$name")
 }
 foreach ($name in @('UiTheme.cs','SessionPages.cs','TabLayout.cs','TabMotion.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
-    $sources += (Join-Path $root "asana_webapp/native/$name")
+    $sources += (Join-Path $root "petal/native/$name")
 }
 if ($TransferTests) {
     foreach ($name in @('TabLayoutTests.cs','LocalDataTests.cs','FeatureTests.cs','ApiFeedTests.cs','AsanaApiTests.cs')) {

@@ -200,7 +200,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             case "コメント定型文": return "comment";
             case "設定…": return "settings";
             case "ホームページ":
-            case "Asanaを表示": return "house";
+            case "Petalを表示": return "house";
             case "接続テスト": return "connectivity";
             case "再起動": return "restart";
             case "終了": return "power-off";

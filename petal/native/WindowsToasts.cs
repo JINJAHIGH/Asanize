@@ -32,10 +32,10 @@ public sealed class TestToastActivator : INotificationActivationCallback
 
 internal sealed class WindowsToasts : IDisposable
 {
-    const string Group = "AsanaWA";
+    const string Group = "Petal";
     const string AppIds = @"Software\Classes\AppUserModelId\";
     static volatile WindowsToasts current;
-    readonly string appId = Program.TestMode ? "AsanaWA.Desktop.Test" : "AsanaWA.Desktop";
+    readonly string appId = Program.TestMode ? "Petal.Desktop.Test" : "Petal.Desktop";
     readonly Dictionary<string, ToastNotification> active = new Dictionary<string, ToastNotification>();
     readonly Action<string> clicked, dismissed, failed;
     readonly Control dispatcher = new Control();
@@ -110,7 +110,7 @@ internal sealed class WindowsToasts : IDisposable
                 RegistrationClassContext.LocalServer, RegistrationConnectionType.MultipleUse);
             stage = "icon";
             string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Asana-WA", Program.TestMode ? "TestNotifications" : "Notifications");
+                "Petal", Program.TestMode ? "TestNotifications" : "Notifications");
             Directory.CreateDirectory(directory);
             // Use the build-time PNG directly. Changing IconUri also avoids
             // reusing the previous single-colour image from the shell cache.
@@ -120,7 +120,7 @@ internal sealed class WindowsToasts : IDisposable
             stage = "app-id";
             using (var key = Registry.CurrentUser.CreateSubKey(AppIds + appId))
             {
-                key.SetValue("DisplayName", Program.TestMode ? "Asana WebApp (Test)" : "Asana WebApp");
+                key.SetValue("DisplayName", Program.TestMode ? "Petal (Test)" : "Petal");
                 key.SetValue("IconUri", iconPath);
                 key.SetValue("CustomActivator", activator.GUID.ToString("B").ToUpperInvariant());
             }

@@ -46,12 +46,12 @@ internal sealed partial class AppSession : ApplicationContext
         restoreEnabled = Data.Settings.startupMode == "restore";
         RefreshTemplateIcons();
         Icon = LoadAppIcon();
-        tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
+        tray = new NotifyIcon { Icon = Icon, Text = "Petal " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
         Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();
             else if (!tab.Closed) { tab.Owner.Reveal(); if (UiTheme.Tabs) tab.Owner.SelectTab(tab); }
         });
-        menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
+        menu.Items.Add("Petalを表示", null, delegate { Reveal(); });
         menu.Items.Add("設定…", null, delegate { var w = Reveal(); if (w != null) w.ShowHub("settings"); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         var newPage = menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
@@ -131,7 +131,7 @@ internal sealed partial class AppSession : ApplicationContext
     internal async Task<CoreWebView2Environment> EnvironmentAsync()
     {
         if (initialization == null) {
-            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA",
+            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Petal",
                 Program.TestMode ? "TestProfile" : "WebView2");
 #if TRANSFER_TESTS
             profile = Path.Combine(Program.PayloadDirectory, "profile");

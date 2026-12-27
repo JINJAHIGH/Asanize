@@ -1,9 +1,9 @@
 @echo off
 setlocal DisableDelayedExpansion
 pushd "%~dp0.."
-python -m asana_webapp.release --preview
+python -m petal.release --preview
 if errorlevel 1 goto failed
-call build\Asana-WebApp_PREVIEW.cmd
+call build\Petal_PREVIEW.cmd
 popd
 exit /b 0
 :failed

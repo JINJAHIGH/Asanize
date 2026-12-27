@@ -17,7 +17,7 @@ internal sealed class StartupLink
         tool = directory;
         // Settings may be shared across machines, but Startup is local to this PC.
         marker = Path.Combine(settings, ".startup-" + Environment.MachineName);
-        if (!String.IsNullOrWhiteSpace(folder)) link = Path.Combine(folder, "Asana WebApp.lnk");
+        if (!String.IsNullOrWhiteSpace(folder)) link = Path.Combine(folder, "Petal.lnk");
     }
     internal bool Enabled { get { return File.Exists(link); } }
 
@@ -30,6 +30,14 @@ internal sealed class StartupLink
     internal void Initialize()
     {
         try {
+            if (link != null && !Enabled) {
+                string old = Path.Combine(Path.GetDirectoryName(link), "Asana WebApp.lnk");
+                if (File.Exists(old) && IsOldLauncher(old)) {
+                    Set(true);
+                    File.Delete(old);
+                    return;
+                }
+            }
             // Once initialized, respect a missing shortcut, including one removed in Explorer.
             if (File.Exists(marker)) return;
             if (Enabled) Remember();
@@ -39,11 +47,23 @@ internal sealed class StartupLink
         }
     }
 
+    static bool IsOldLauncher(string path)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        try {
+            dynamic shortcut = shell.CreateShortcut(path);
+            try {
+                return String.Equals(Path.GetFileName((string)shortcut.TargetPath),
+                    "Asana-WebApp_START.cmd", StringComparison.OrdinalIgnoreCase);
+            } finally { Marshal.ReleaseComObject(shortcut); }
+        } finally { Marshal.ReleaseComObject(shell); }
+    }
+
     internal void Set(bool enable)
     {
         if (link == null) throw new InvalidOperationException("スタートアップフォルダーが見つかりません。");
-        string launcher = Path.Combine(tool, "Asana-WebApp_START.cmd");
-        if (enable && !File.Exists(launcher)) throw new InvalidOperationException("EXE と同じ場所に Asana-WebApp_START.cmd が必要です。");
+        string launcher = Path.Combine(tool, "Petal_START.cmd");
+        if (enable && !File.Exists(launcher)) throw new InvalidOperationException("EXE と同じ場所に Petal_START.cmd が必要です。");
         string stage = link + "." + Guid.NewGuid().ToString("N") + ".lnk";
         try {
             if (!enable) {
@@ -59,8 +79,8 @@ internal sealed class StartupLink
                 try {
                     shortcut.TargetPath = launcher;
                     shortcut.WorkingDirectory = tool;
-                    shortcut.IconLocation = Path.Combine(tool, "Asana-WebApp.exe") + ",0";
-                    shortcut.Description = "Asana WebApp";
+                    shortcut.IconLocation = Path.Combine(tool, "Petal.exe") + ",0";
+                    shortcut.Description = "Petal";
                     shortcut.Save();
                 } finally { Marshal.ReleaseComObject(shortcut); }
             } finally { Marshal.ReleaseComObject(shell); }
@@ -115,7 +135,7 @@ internal sealed class ReleaseChecks : IDisposable
                 var metadata = new JavaScriptSerializer().Deserialize<Build>(File.ReadAllText(file));
                 candidate = metadata == null ? null : metadata.version;
             } else {
-                var m = Regex.Match(name, @"\AAsana-WebApp[-_ ]v?([0-9]+\.[0-9]+\.[0-9]+)\.(exe|zip)\z", RegexOptions.IgnoreCase);
+                var m = Regex.Match(name, @"\APetal[-_ ]v?([0-9]+\.[0-9]+\.[0-9]+)\.(exe|zip)\z", RegexOptions.IgnoreCase);
                 if (!m.Success) continue;
                 candidate = m.Groups[1].Value;
             }

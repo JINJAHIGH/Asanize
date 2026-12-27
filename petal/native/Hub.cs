@@ -86,7 +86,7 @@ internal sealed partial class BrowserForm
             if (view != hubView || IsDisposed || closing) return;
             Program.Log("hub-open " + e.GetType().Name);
             CloseHub();
-            MessageBox.Show(this, "設定画面を開けませんでした。もう一度お試しください。", "Asana WebApp");
+            MessageBox.Show(this, "設定画面を開けませんでした。もう一度お試しください。", "Petal");
         }
     }
 
@@ -209,10 +209,10 @@ internal sealed partial class BrowserForm
     {
         if (scope == null) return null;
         using (FileDialog dialog = import ? (FileDialog)new OpenFileDialog() : new SaveFileDialog {
-            FileName = "Asana-WebApp-" + DateTime.Now.ToString("yyyyMMdd") + ".json", OverwritePrompt = true }) {
+            FileName = "Petal-" + DateTime.Now.ToString("yyyyMMdd") + ".json", OverwritePrompt = true }) {
             dialog.Title = import ? "個人設定をインポート" : "個人設定をエクスポート";
             dialog.RestoreDirectory = true;
-            dialog.Filter = "Asana WebApp (*.json)|*.json";
+            dialog.Filter = "Petal (*.json)|*.json";
             dialog.DefaultExt = "json";
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
             if (import) {
@@ -277,8 +277,8 @@ internal sealed partial class BrowserForm
 
     internal static string InsertScript(string body, bool comments = false)
     {
-        string origin = Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com";
-        return "location.origin===" + Json.Serialize(origin) + " && window.__asanaWaPageTools?.insert(" +
+        string origin = Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com";
+        return "location.origin===" + Json.Serialize(origin) + " && window.__petalPageTools?.insert(" +
             Json.Serialize(body).Replace("\u2028","\\u2028").Replace("\u2029","\\u2029") + (comments ? ",true)" : ",false)");
     }
 

@@ -41,7 +41,7 @@ internal sealed class ApiNotifications : IDisposable
         // The Add-Type executable has no targetFramework app.config.
         System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
         var store = new OAuthStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Asana-WA", "OAuth"));
+            "Petal", "OAuth"));
         var api = new AsanaApi(store, (flow, token) => OAuthWindow.Prompt(owner(), env, flow, token),
             new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         return new ApiNotifications(store, api, send);

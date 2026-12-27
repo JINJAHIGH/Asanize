@@ -2,9 +2,9 @@
 (() => {
     if (window !== window.top || location.origin !== 'https://app.asana.com' ||
         !/^\/-\/(login[^/]*|oauth_(authorize|code|success|redirect|oob|result|authorize_success))\/?$/.test(location.pathname)) return '';
-    if (!window.__awaOAuthAction) {
-        window.__awaOAuthAction = true;
-        const hide = () => window.chrome.webview.postMessage('awa.oauth.action');
+    if (!window.__petalOAuthAction) {
+        window.__petalOAuthAction = true;
+        const hide = () => window.chrome.webview.postMessage('petal.oauth.action');
         document.addEventListener('submit', hide, true);
         document.addEventListener('click', event => {
             if (event.isTrusted && event.target.closest('button,[role="button"],input[type="submit"]')) hide();

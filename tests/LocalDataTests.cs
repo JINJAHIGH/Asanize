@@ -58,6 +58,18 @@ internal static class LocalDataTests
 
     static void VerifyMigration(string root)
     {
+        string oldStore = Path.Combine(root, "old", "WebView2");
+        string newStore = Path.Combine(root, "new", "WebView2");
+        Directory.CreateDirectory(oldStore);
+        File.WriteAllText(Path.Combine(oldStore, "fixture"), "first");
+        StoragePaths.AdoptDirectory(oldStore, newStore);
+        Check(!Directory.Exists(oldStore) && File.ReadAllText(Path.Combine(newStore, "fixture")) == "first",
+            "Renamed profile did not keep its data");
+        Directory.CreateDirectory(oldStore);
+        File.WriteAllText(Path.Combine(oldStore, "fixture"), "second");
+        StoragePaths.AdoptDirectory(oldStore, newStore);
+        Check(File.ReadAllText(Path.Combine(newStore, "fixture")) == "first" &&
+              File.ReadAllText(Path.Combine(oldStore, "fixture")) == "second", "Profile collision");
         string legacy = Path.Combine(root, "legacy");
         string personal = Path.Combine(legacy, "personal-templates");
         string file = Guid.NewGuid().ToString("N") + ".md";
@@ -112,6 +124,7 @@ internal static class LocalDataTests
         var file = Path.Combine(root,"prefs.json");
         var scope = new TransferScope { settings=true, templates=true, favorites=true };
         a.Export(file,scope);
+        Check(File.ReadAllText(file).Contains("Petal/preferences/1"), "Petal export format");
         Check(!File.ReadAllText(file).Contains("PRIVATE"),"History leaked");
         var target = new StoragePaths(root,"to",shared,null);
         var b = new LocalData(target);
@@ -124,6 +137,7 @@ internal static class LocalDataTests
         b.Import(file,scope);
         Check(b.Templates.Single().body=="local","Local edit lost");
         scope.preferFile=true;
+        File.WriteAllText(file, File.ReadAllText(file).Replace("Petal/preferences/1","Asana-WA/preferences/1"));
         b.Import(file,scope);
         Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Settings.autoUpdate && b.Templates.Single().body=="## Body","Prefer import");
         File.WriteAllText(file,File.ReadAllText(file).Replace(id,"../bad"));
@@ -136,17 +150,25 @@ internal static class LocalDataTests
         startup.Initialize();
         Check(!startup.Enabled && startup.Warning != null, "Missing launcher must not register");
         Invalid(()=>startup.Set(true),"Missing launcher");
-        File.WriteAllText(Path.Combine(root,"Asana-WebApp_START.cmd"),"");
+        File.WriteAllText(Path.Combine(root,"Petal_START.cmd"),"");
         startup.Initialize();
         Check(startup.Enabled && startup.Warning == null, "Default startup and retry");
-        string link = Path.Combine(folder,"Asana WebApp.lnk");
+        string link = Path.Combine(folder,"Petal.lnk");
         File.WriteAllText(link,"old");
         new StartupLink(folder,root,target.Settings).Initialize();
         Check(File.ReadAllText(link)=="old","Initialization overwrote existing link");
         startup.Set(true);
         Check(startup.Enabled && new FileInfo(link).Length>100, "Shortcut overwrite");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        Check(shell.CreateShortcut(link).TargetPath == Path.Combine(root,"Asana-WebApp_START.cmd"), "Wrong startup target");
+        Check(shell.CreateShortcut(link).TargetPath == Path.Combine(root,"Petal_START.cmd"), "Wrong startup target");
+        startup.Set(false);
+        string oldLink = Path.Combine(folder, "Asana WebApp.lnk");
+        dynamic previous = shell.CreateShortcut(oldLink);
+        previous.TargetPath = Path.Combine(root, "Asana-WebApp_START.cmd");
+        previous.Save();
+        startup.Initialize();
+        Check(!File.Exists(oldLink) && startup.Enabled && shell.CreateShortcut(link).TargetPath ==
+              Path.Combine(root, "Petal_START.cmd"), "Legacy startup migration");
         startup.Set(false); startup.Set(false);
         Check(!startup.Enabled,"Shortcut removal");
         new StartupLink(folder,root,p.Settings).Initialize();
@@ -154,7 +176,7 @@ internal static class LocalDataTests
         Check(ReleaseChecks.Latest(folder)==null && ReleaseChecks.Hour==3600000, "Update interval / empty folder");
         File.WriteAllText(Path.Combine(folder,"build-info.json"),"{\"version\":\"0.9.1\"}");
         Check(ReleaseChecks.Latest(folder)==new Version(0,9,1),"Build metadata");
-        File.WriteAllText(Path.Combine(folder,"Asana-WebApp_v0.10.0.exe"),"");
+        File.WriteAllText(Path.Combine(folder,"Petal_v0.10.0.exe"),"");
         File.WriteAllText(Path.Combine(folder,"other-7.0.0.exe"),"");
         Check(ReleaseChecks.Latest(folder)==new Version(0,10,0),"Numerical version order");
     }
@@ -217,7 +239,7 @@ internal static class LocalDataTests
 
     internal static void Run()
     {
-        string root = Path.Combine(Path.GetTempPath(), "Asana-WA-data-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "Petal-data-" + Guid.NewGuid().ToString("N"));
         string tool = Path.Combine(root, "app");
         string defaults = Path.Combine(tool, "templates");
         var paths = new StoragePaths(root, "user", defaults, null);

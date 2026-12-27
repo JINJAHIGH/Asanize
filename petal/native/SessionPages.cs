@@ -161,7 +161,7 @@ internal sealed partial class BrowserForm
 
     static bool IsFixturePage(string url)
     {
-        return Options.ValidPage(url) && new Uri(url).GetLeftPart(UriPartial.Path) == "https://tests.asana-wa.invalid/tabs.html";
+        return Options.ValidPage(url) && new Uri(url).GetLeftPart(UriPartial.Path) == "https://tests.petal.invalid/tabs.html";
     }
 
     internal async Task OpenStartupPages()
@@ -195,7 +195,7 @@ internal sealed partial class BrowserForm
         // A modal question must not leave the startup animation covering the buttons.
         Program.Signal(false);
         using (var dialog = new Form {
-            Text = "Asana WebApp", Icon = Icon, Owner = this, StartPosition = FormStartPosition.CenterParent,
+            Text = "Petal", Icon = Icon, Owner = this, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
             ClientSize = new Size(TabPx(388),TabPx(148)), ForeColor = UiTheme.Ink, BackColor = UiTheme.Window
         }) {

@@ -38,12 +38,12 @@ def build_settings(root):
 
 
 def launcher_text(preview=False, preview_logo=None):
-    source = (ROOT / 'asana_webapp/native/Launcher.cs').read_text(encoding='utf-8-sig')
-    logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/asana.png'
+    source = (ROOT / 'petal/native/Launcher.cs').read_text(encoding='utf-8-sig')
+    logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/petal.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
     # A preview or standalone launcher can be built before the first native build.
-    artwork = ROOT / 'assets/asana.png'
-    icon = ROOT / 'assets/asana.ico'
+    artwork = ROOT / 'assets/petal.png'
+    icon = ROOT / 'assets/petal.ico'
     generator = ROOT / 'scripts/build-icons.ps1'
     if artwork.is_file() and (not icon.is_file() or
                               icon.stat().st_mtime_ns < max(artwork.stat().st_mtime_ns, generator.stat().st_mtime_ns)):
@@ -53,11 +53,11 @@ def launcher_text(preview=False, preview_logo=None):
     header = '''@echo off
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
-set "ASANA_WA_LAUNCHER=%~f0"
-set "ASANA_WA_TARGET=%~dp0Asana-WebApp.exe"
-start "" "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -STA -WindowStyle Hidden -Command "try { $s=[IO.File]::ReadAllText($env:ASANA_WA_LAUNCHER,[Text.Encoding]::UTF8); & ([scriptblock]::Create(($s -split '(?m)^# ASANA-WA-SCRIPT\\r?$',2)[1])) } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('起動演出を開始できません。PowerShell・Add-Typeの利用可否を管理担当者に確認するか、EXEを直接起動してください。','Asana WebApp') }"
+set "PETAL_LAUNCHER=%~f0"
+set "PETAL_TARGET=%~dp0Petal.exe"
+start "" "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -STA -WindowStyle Hidden -Command "try { $s=[IO.File]::ReadAllText($env:PETAL_LAUNCHER,[Text.Encoding]::UTF8); & ([scriptblock]::Create(($s -split '(?m)^# PETAL-SCRIPT\\r?$',2)[1])) } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('起動演出を開始できません。PowerShell・Add-Typeの利用可否を管理担当者に確認するか、EXEを直接起動してください。','Petal') }"
 exit /b
-# ASANA-WA-SCRIPT
+# PETAL-SCRIPT
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
@@ -77,20 +77,20 @@ if (-not (__PREVIEW__)) {
     } catch { }
 }
 if ($skipIntro) {
-    [void][Diagnostics.Process]::Start($env:ASANA_WA_TARGET)
+    [void][Diagnostics.Process]::Start($env:PETAL_TARGET)
     return
 }
 """.replace('__PREVIEW__', '$' + str(preview).lower()).replace('__ROOT__', root)
     header = header.replace('Add-Type -ReferencedAssemblies', before + 'Add-Type -ReferencedAssemblies')
     return (header + source + "\n'@\n" +
             f"[Launcher]::IconBytes=[Convert]::FromBase64String('{ico}')\n" +
-            f"[Launcher]::Launch($env:ASANA_WA_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')
+            f"[Launcher]::Launch($env:PETAL_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')
 
 
 def write_launcher(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / 'Asana-WebApp_START.cmd').write_bytes(launcher_text().encode('utf-8'))
-    (folder / 'Asana-WebApp_START.NOTICE.txt').write_bytes((ROOT / 'licenses/animation-NOTICE.txt').read_bytes())
+    (folder / 'Petal_START.cmd').write_bytes(launcher_text().encode('utf-8'))
+    (folder / 'Petal_START.NOTICE.txt').write_bytes((ROOT / 'licenses/animation-NOTICE.txt').read_bytes())
 
 
 if __name__ == '__main__':
@@ -103,6 +103,6 @@ if __name__ == '__main__':
     elif '--preview' in sys.argv:
         folder = ROOT / 'build'
         folder.mkdir(exist_ok=True)
-        (folder / 'Asana-WebApp_PREVIEW.cmd').write_bytes(launcher_text(True).encode('utf-8'))
+        (folder / 'Petal_PREVIEW.cmd').write_bytes(launcher_text(True).encode('utf-8'))
     else:
         write_launcher(ROOT / 'dist')

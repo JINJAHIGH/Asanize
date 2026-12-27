@@ -150,10 +150,10 @@ internal static class FeatureTests
                     Check(actual.GetPixel(x,y)==expected.GetPixel(x,y), "OAuth popup icon differs from EXE");
         }
         var auth = overlay.Card.Controls.OfType<WebView2>().Single();
-        Check(auth.CoreWebView2.Source.StartsWith("https://tests.asana-wa.invalid/") &&
-            await auth.CoreWebView2.ExecuteScriptAsync("!window.__asanaWaPageTools && !window.data")=="true",
+        Check(auth.CoreWebView2.Source.StartsWith("https://tests.petal.invalid/") &&
+            await auth.CoreWebView2.ExecuteScriptAsync("!window.__petalPageTools && !window.data")=="true",
             "OAuth WebView must be separate from settings and page tools");
-        await auth.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('awa.oauth.action')");
+        await auth.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('petal.oauth.action')");
         for (int i=0; i<20 && owner.OAuthVisible; i++) await Task.Delay(30);
         Check(!owner.OAuthVisible && hub.Enabled && !prompt.IsCompleted, "OAuth did not hide after interaction");
         for (int i=0; i<80 && !owner.OAuthVisible; i++) await Task.Delay(40);
@@ -201,7 +201,7 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,通知,閲覧履歴,Dash テンプレート,コメント定型文,Asana WebAppについて'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,通知,閲覧履歴,Dash テンプレート,コメント定型文,Petalについて'", "Navigation order");
         await VerifyHubPreferences(hub,session);
         await VerifyLibraryMotion(hub,"settings","comments");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
@@ -301,9 +301,9 @@ internal static class FeatureTests
         var original=session.Data.Settings.Copy();
         try {
             await core.ExecuteScriptAsync(@"nav.querySelector('[data-page=settings]').click();
-                byId('homepage').value='https://tests.asana-wa.invalid/one';
+                byId('homepage').value='https://tests.petal.invalid/one';
                 byId('homepage').dispatchEvent(new Event('change'));");
-            await WaitFor(hub,"!pending && data.settings.homepage==='https://tests.asana-wa.invalid/one'",
+            await WaitFor(hub,"!pending && data.settings.homepage==='https://tests.petal.invalid/one'",
                 "New-tab home address was not saved");
             await core.ExecuteScriptAsync("document.querySelector('[name=startupMode][value=pages]').click()");
             await WaitFor(hub,"!pending && data.settings.startupMode==='pages' && !byId('startup-pages').hidden",
@@ -311,17 +311,17 @@ internal static class FeatureTests
             await core.ExecuteScriptAsync(@"(()=>{
                 byId('add-page').click();
                 const input=document.querySelector('#startup-pages .page-row:last-child input');
-                input.value='https://tests.asana-wa.invalid/two';
+                input.value='https://tests.petal.invalid/two';
                 input.dispatchEvent(new Event('change'));
             })()");
             await WaitFor(hub,"!pending && data.settings.startupPages.length===2","Startup page not added");
             var saved = new LocalData(StoragePaths.Open()).Settings;
-            Check(saved.homepage=="https://tests.asana-wa.invalid/one" && saved.startupMode=="pages" &&
-                saved.startupPages.SequenceEqual(new[]{saved.homepage,"https://tests.asana-wa.invalid/two"}),
+            Check(saved.homepage=="https://tests.petal.invalid/one" && saved.startupMode=="pages" &&
+                saved.startupPages.SequenceEqual(new[]{saved.homepage,"https://tests.petal.invalid/two"}),
                 "Startup page list did not persist in the selected order");
             await core.ExecuteScriptAsync("document.querySelector('#startup-pages .page-row button').click()");
             await WaitFor(hub,@"!pending && data.settings.startupPages.length===1 &&
-                data.settings.startupPages[0]==='https://tests.asana-wa.invalid/two' &&
+                data.settings.startupPages[0]==='https://tests.petal.invalid/two' &&
                 document.querySelector('#startup-pages .page-row button').disabled","Wrong startup page removed");
             await core.ExecuteScriptAsync("document.querySelector('[name=startupMode][value=home]').click()");
             await WaitFor(hub,"!pending && data.settings.startupMode==='home' && byId('startup-pages').hidden",
@@ -420,9 +420,9 @@ internal static class FeatureTests
             Check(await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
                 const fire=el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
                 return fire(document.querySelector('.CopilotInputObjectiveCard-input')) && fire(document.querySelector('#reply')) &&
-                    !fire(document.querySelector('[data-awa-" + icon + @"] img'));
+                    !fire(document.querySelector('[data-petal-" + icon + @"] img'));
             })()")=="true","Only the template icon should suppress the context menu");
-        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-"+icon+"]').click()");
+        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-petal-"+icon+"]').click()");
         for (int i=0;i<60;i++) {
             await Task.Delay(40);
             var menu=field.GetValue(form) as System.Windows.Forms.ContextMenuStrip;
@@ -457,7 +457,7 @@ internal static class FeatureTests
         var menu = await OpenTemplateMenu(form,tab.View,icon);
         Check(!first.Visible && menu != first, icon+" did not replace the previous menu");
         string repeat = @"(() => {
-            const mark = document.querySelector('[data-awa-" + icon + @"] img');
+            const mark = document.querySelector('[data-petal-" + icon + @"] img');
             mark.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
             mark.click();
         })()";
@@ -536,7 +536,7 @@ internal static class FeatureTests
             var saved=comments?data.CommentIconHiddenUntil:data.DashIconHiddenUntil;
             Check(minutes==0 ? saved==DateTime.MaxValue :
                 saved>=before.AddMinutes(minutes) && saved<=DateTime.UtcNow.AddMinutes(minutes),"Persisted hide deadline");
-            string hidden="!document.querySelector('[data-awa-"+icon+"]') && !!document.querySelector('[data-awa-"+other+"]')";
+            string hidden="!document.querySelector('[data-petal-"+icon+"]') && !!document.querySelector('[data-petal-"+other+"]')";
             await WaitFor(tab.View,hidden,"Hide only "+icon);
             await tab.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#reply').parentNode.append(document.createElement('span'))");
             await Task.Delay(250);
@@ -548,7 +548,7 @@ internal static class FeatureTests
             } else {
                 // Hide both, then restore just one through the library. The other must stay hidden.
                 session.SetTemplateIcon(!comments,DateTime.MaxValue);
-                await WaitFor(tab.View,"!document.querySelector('[data-awa-dash],[data-awa-comment]')","Both icons hidden");
+                await WaitFor(tab.View,"!document.querySelector('[data-petal-dash],[data-petal-comment]')","Both icons hidden");
                 form.ShowHub(page);
                 hub=await WaitForPopup(form,field);
                 await WaitFor(hub,"byId('restore-template-icon')?.offsetWidth>0","Restore unavailable when hidden");
@@ -559,10 +559,10 @@ internal static class FeatureTests
                 data=new LocalData(StoragePaths.Open());
                 Check((comments?data.CommentIconHiddenUntil:data.DashIconHiddenUntil)==DateTime.MinValue &&
                     (comments?data.DashIconHiddenUntil:data.CommentIconHiddenUntil)==DateTime.MaxValue,"Independent restore not persisted");
-                await WaitFor(tab.View,"document.querySelector('[data-awa-"+icon+"]') && !document.querySelector('[data-awa-"+other+"]')","Restored wrong icon");
+                await WaitFor(tab.View,"document.querySelector('[data-petal-"+icon+"]') && !document.querySelector('[data-petal-"+other+"]')","Restored wrong icon");
                 session.SetTemplateIcon(!comments,DateTime.MinValue);
             }
-            await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelectorAll('[data-awa-dash]').length===1","Icon not restored");
+            await WaitFor(tab.View,"document.querySelectorAll('[data-petal-comment]').length===1 && document.querySelectorAll('[data-petal-dash]').length===1","Icon not restored");
         }
         Program.Log("verify-"+icon+"-context-hide-restore");
     }
@@ -574,7 +574,7 @@ internal static class FeatureTests
         var tabs=TransferTests.Tabs(form);
         var anchor=tabs.Single();
         var close=typeof(BrowserForm).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance);
-        const string url="https://tests.asana-wa.invalid/tabs.html?";
+        const string url="https://tests.petal.invalid/tabs.html?";
         next.startupMode="pages";
         next.startupPages=new[]{url+"first",url+"second"};
         next.homepage=url+"fallback";
@@ -594,7 +594,7 @@ internal static class FeatureTests
             await TransferTests.Ready(tabs.Last());
             Check(tabs.Last().View.CoreWebView2.Source==next.homepage,"Damaged session did not fall back to homepage");
             await (Task<bool>)close.Invoke(form,new object[]{tabs.Last()});
-            session.Data.StorePages(@"{""pages"":[""https://tests.asana-wa.invalid/tabs.html?recovered""],""active"":0,""prompt"":true}");
+            session.Data.StorePages(@"{""pages"":[""https://tests.petal.invalid/tabs.html?recovered""],""active"":0,""prompt"":true}");
             bool confirmed=false;
             using(var timer=new System.Windows.Forms.Timer { Interval=120 }) {
                 timer.Tick+=delegate {
@@ -622,10 +622,10 @@ internal static class FeatureTests
 
     static async Task CheckCelebration(WebView2 view)
     {
-        await WaitFor(view, @"document.querySelectorAll('[data-awa-celebration]').length===5",
+        await WaitFor(view, @"document.querySelectorAll('[data-petal-celebration]').length===5",
             "Missing completion characters");
         string result=await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
-            const group=[...document.querySelectorAll('[data-awa-celebration]')];
+            const group=[...document.querySelectorAll('[data-petal-celebration]')];
             let last=-1;
             for (const el of group) {
                 const art=el.shadowRoot?.querySelectorAll('canvas');
@@ -644,10 +644,10 @@ internal static class FeatureTests
                     const data=layer.getContext('2d').getImageData(0,0,layer.width,layer.height).data;
                     let solid=0;
                     for(let i=3;i<data.length;i+=4) if(data[i]>240) solid++;
-                    if(data[3] || solid<1000 || solid>layer.width*layer.height*.7) return 'matte '+el.dataset.awaCelebration+' '+solid+' '+data[3]+' '+(layer===art[0]);
+                    if(data[3] || solid<1000 || solid>layer.width*layer.height*.7) return 'matte '+el.dataset.petalCelebration+' '+solid+' '+data[3]+' '+(layer===art[0]);
                 }
             }
-            return group.map(el=>el.dataset.awaCelebration).join(',');
+            return group.map(el=>el.dataset.petalCelebration).join(',');
         })()");
         Check(result.Trim('"')=="phoenix,narwhal,otter,yeti,unicorn","Invalid artwork or motion: "+result);
     }
@@ -659,7 +659,7 @@ internal static class FeatureTests
             const layer=document.createElement('style');
             layer.id='fixture-background';
             document.head.append(layer);
-            const group=document.querySelectorAll('[data-awa-celebration]');
+            const group=document.querySelectorAll('[data-petal-celebration]');
             const instant=group[0].getAnimations()[0].effect.getTiming().duration*.72;
             for (const el of group) {
                 for(const a of [...el.getAnimations(),...el.shadowRoot.getAnimations()]) {
@@ -672,7 +672,7 @@ internal static class FeatureTests
         foreach (var theme in new[]{"light","dark"}) {
             string color=theme=="dark" ? "#222634" : "#ffffff";
             await core.ExecuteScriptAsync("document.getElementById('fixture-background').textContent="+
-                    "'body>*:not([data-awa-celebration]){visibility:hidden!important} :root{background:"+color+"!important;overflow:hidden}'");
+                    "'body>*:not([data-petal-celebration]){visibility:hidden!important} :root{background:"+color+"!important;overflow:hidden}'");
             await Task.Delay(100);
             var file=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"celebration-"+theme+".png");
             using (var output=System.IO.File.Create(file))
@@ -682,7 +682,7 @@ internal static class FeatureTests
                     "Wrong background for "+theme+" screenshot");
         }
         await core.ExecuteScriptAsync(@"document.getElementById('fixture-background').remove();
-            document.querySelectorAll('[data-awa-celebration]').forEach(el=>{
+            document.querySelectorAll('[data-petal-celebration]').forEach(el=>{
                 for(const a of [...el.getAnimations(),...el.shadowRoot.getAnimations()]) a.play();
             })");
     }
@@ -702,9 +702,9 @@ internal static class FeatureTests
             task.onclick=()=>task.ariaLabel='未完了にする';
             document.querySelector('#featuresFixture').append(task);
         })()");
-        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-awa-rocket]')")=="true","Unexpected default send effect");
-        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,true,true)");
-        await WaitFor(view,"document.querySelector('#mockSend [data-awa-rocket]')","Rocket missing");
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-petal-rocket]')")=="true","Unexpected default send effect");
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,true,true)");
+        await WaitFor(view,"document.querySelector('#mockSend [data-petal-rocket]')","Rocket missing");
         await core.ExecuteScriptAsync(@"(()=>{
             const task=document.querySelector('#mockTask');
             const removed=task.cloneNode(true);
@@ -717,25 +717,25 @@ internal static class FeatureTests
             task.onclick=()=>task.ariaLabel='未完了にする';
         })()");
         await Task.Delay(200);
-        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-awa-celebration]')")=="true",
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-petal-celebration]')")=="true",
             "Opening a page, removing a control or undoing completion triggered a celebration");
         await core.ExecuteScriptAsync("document.querySelector('#mockSend').click();document.querySelector('#mockTask').click()");
-        await WaitFor(view,"document.querySelectorAll('[data-awa-celebration]').length===5 && document.querySelectorAll('[data-awa-effect]').length>5",
+        await WaitFor(view,"document.querySelectorAll('[data-petal-celebration]').length===5 && document.querySelectorAll('[data-petal-effect]').length>5",
             "Missing rocket smoke or completion effects");
         await CheckCelebration(view);
-        if (System.Environment.GetEnvironmentVariable("ASANA_WA_FRAME_CHECK")=="1") await CaptureCelebrations(core);
+        if (System.Environment.GetEnvironmentVariable("PETAL_FRAME_CHECK")=="1") await CaptureCelebrations(core);
         await Task.Delay(3100);
-        await WaitFor(view,"document.querySelector('[data-awa-effect]:not([data-awa-celebration])')","Landing missing");
-        await WaitFor(view,"!document.querySelector('[data-awa-effect]') && !document.querySelector('[data-awa-rocket]').style.opacity",
+        await WaitFor(view,"document.querySelector('[data-petal-effect]:not([data-petal-celebration])')","Landing missing");
+        await WaitFor(view,"!document.querySelector('[data-petal-effect]') && !document.querySelector('[data-petal-rocket]').style.opacity",
             "Rocket did not return");
         await core.ExecuteScriptAsync(@"document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click();
             document.querySelector('#mockTask').ariaLabel='完了にする';document.querySelector('#mockTask').click()");
-        await WaitFor(view,"document.querySelector('[data-awa-effect]')","Repeated launch missing");
+        await WaitFor(view,"document.querySelector('[data-petal-effect]')","Repeated launch missing");
         await CheckCelebration(view);
-        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(false,true,true)");
-        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-awa-rocket],[data-awa-effect]') &&
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(false,true,true)");
+        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-petal-rocket],[data-petal-effect]') &&
             !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
-        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,false,false)");
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,false,false)");
         Program.Log("verify-rocket-smoke-landing-interrupt-five-celebrations");
     }
 
@@ -754,9 +754,9 @@ internal static class FeatureTests
           const reply=document.querySelector('#reply');
           reply.focus();reply.setSelectionRange(1,3);
         })()");
-        await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelector('#reply+button+[data-awa-comment] img')","Comment button not beside appreciation");
+        await WaitFor(tab.View,"document.querySelectorAll('[data-petal-comment]').length===1 && document.querySelector('#reply+button+[data-petal-comment] img')","Comment button not beside appreciation");
         await WaitFor(tab.View,@"(img=>img.naturalWidth>0 && img.src.startsWith('data:image/png;base64,') &&
-            img.src===document.querySelector('[data-awa-dash] img')?.src)(document.querySelector('[data-awa-comment] img'))",
+            img.src===document.querySelector('[data-petal-dash] img')?.src)(document.querySelector('[data-petal-comment] img'))",
             "Both inline buttons should use the app mark");
         await VerifyTemplateMenu(form,session,tab,field,true);
         await VerifyTemplateMenu(form,session,tab,field,false);
@@ -781,7 +781,7 @@ internal static class FeatureTests
         await WaitFor(hub,"scope==='recent' && selected===data.recentComments[0]","Quick item not in recent filter");
         await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
         await WaitClosed(form,field);
-        const string ctrl="document.querySelector('[data-awa-comment]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))";
+        const string ctrl="document.querySelector('[data-petal-comment]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))";
         await core.ExecuteScriptAsync(ctrl);
         hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='comments' && document.querySelector('.toolbar .primary')","Ctrl picker missing");
@@ -792,7 +792,7 @@ internal static class FeatureTests
         await WaitFor(hub,"scope==='personal' && document.querySelector('.preview-text h2')?.textContent==='置換試験'","Comment save failed");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
         await WaitClosed(form,field);
-        await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.asana-wa.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
+        await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.petal.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
         Check(await core.ExecuteScriptAsync("document.execCommand('undo') && document.querySelector('#reply').value==='abcd'")=="true","Expanded comment undo");
         var comment=session.Data.Recent(true).First();
         Check(comment.StartsWith("comment:personal:"),"Comment insertion order");
@@ -840,7 +840,7 @@ internal static class FeatureTests
         await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')?.textContent==='Dash に挿入'","Dash arrow picker missing");
         await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
         await WaitClosed(form,field);
-        await core.ExecuteScriptAsync("document.querySelector('[data-awa-dash]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))");
+        await core.ExecuteScriptAsync("document.querySelector('[data-petal-dash]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))");
         hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')","Dash target");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
@@ -877,7 +877,7 @@ internal static class FeatureTests
         })()");
         for(int i=0;i<60 && tab.Header.Text!="タスク A";i++)await Task.Delay(60);
         Check(tab.Header.Text=="タスク A","Task name from open details not reflected");
-        Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-awa-dash]').length===1 && !document.querySelector('.CommentComposer [data-awa-dash]')")=="true","Dash not isolated");
+        Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-petal-dash]').length===1 && !document.querySelector('.CommentComposer [data-petal-dash]')")=="true","Dash not isolated");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("test"))=="false","Insertion without a target was allowed");
         await VerifyInsertions(form,session,tab);
         await VerifyEffects(tab.View);
@@ -909,7 +909,7 @@ internal static class FeatureTests
             Check(form.Visible && tabs.Count==2 && tabs[0]==tab && tabs[1].Header.Selected,
                 "Connectivity test did not select a new tab");
             await TransferTests.Ready(tabs[1]);
-            Check(tabs[1].View.CoreWebView2.Source=="https://tests.asana-wa.invalid/tabs.html?connectivity-test",
+            Check(tabs[1].View.CoreWebView2.Source=="https://tests.petal.invalid/tabs.html?connectivity-test",
                 "Unexpected connectivity fixture URL");
             await form.CloseGroup(tab,BrowserForm.TabGroup.After);
             Check(tabs.Single()==tab && tab.Header.Selected, "Original tab not preserved");

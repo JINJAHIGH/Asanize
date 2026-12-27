@@ -1,7 +1,7 @@
 ((showComments,showDash,animations,triple,rocket) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
-    const key = '__asanaWaPageTools';
+    const key = '__petalPageTools';
     if (window[key]) {
         window[key].setTemplateIcons(showComments,showDash);
         window[key].configureEffects(animations,triple,rocket);
@@ -63,7 +63,7 @@
         if (event && pending?.button.contains(event.target)) return;
         window.removeEventListener('pointerdown',dismissTemplateMenu,true);
         pending = null;
-        window.chrome.webview.postMessage('awa.dismissTemplateMenu');
+        window.chrome.webview.postMessage('petal.dismissTemplateMenu');
     }
     function begin(button,comments,signal) {
         if (pending && pending.button !== button) dismissTemplateMenu();
@@ -74,7 +74,7 @@
         const s = window.getSelection();
         const range = s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.getRangeAt(0).cloneRange() : null;
         pending = { button, editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
-        if (signal === 'awa.comments' || signal === 'awa.templates')
+        if (signal === 'petal.comments' || signal === 'petal.templates')
             window.removeEventListener('pointerdown',dismissTemplateMenu,true);
         else
             window.addEventListener('pointerdown',dismissTemplateMenu,true);
@@ -84,7 +84,7 @@
         const at = card.querySelector('.CopilotInputObjectiveCard-inputActions .AtMentionIcon')?.closest('button,[role="button"]') ||
             card.querySelector('.CopilotInputObjectiveCard-inputActions [aria-label="@メンション"], .CopilotInputObjectiveCard-inputActions [aria-label*="@mention" i]');
         if (!at || !card.querySelector(editors)) return;
-        const old = card.querySelector('[data-awa-dash]');
+        const old = card.querySelector('[data-petal-dash]');
         if (old && old.previousElementSibling === at) return;
         if (old) old.remove();
         addButton(at,false);
@@ -92,8 +92,8 @@
     function addButton(at,comments) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        if (comments) btn.dataset.awaComment='templates';
-        else btn.dataset.awaDash='templates';
+        if (comments) btn.dataset.petalComment='templates';
+        else btn.dataset.petalDash='templates';
         const label = comments ? 'コメント定型文' : 'Dashテンプレート';
         btn.title = label+'（Ctrl+クリックで一覧、右クリックでメニュー）';
         btn.setAttribute('aria-label',label);
@@ -112,19 +112,19 @@
         function invoke(e,signal) {
             e.preventDefault();
             e.stopPropagation();
-            if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,signal);
+            if (e.isTrusted || location.origin==='https://tests.petal.invalid') begin(btn,comments,signal);
         }
-        const quick = comments ? 'awa.quick' : 'awa.dashQuick';
-        const full = comments ? 'awa.comments' : 'awa.templates';
+        const quick = comments ? 'petal.quick' : 'petal.dashQuick';
+        const full = comments ? 'petal.comments' : 'petal.templates';
         btn.addEventListener('click', e=>invoke(e,e.ctrlKey ? full : quick));
-        btn.addEventListener('contextmenu', e=>invoke(e,comments?'awa.commentMenu':'awa.dashMenu'));
+        btn.addEventListener('contextmenu', e=>invoke(e,comments?'petal.commentMenu':'petal.dashMenu'));
         at.insertAdjacentElement('afterend',btn);
     }
     function setTemplateIcons(comments,dash) {
         showComments=comments;
         showDash=dash;
-        if (!comments) document.querySelectorAll('[data-awa-comment]').forEach(btn=>btn.remove());
-        if (!dash) document.querySelectorAll('[data-awa-dash]').forEach(btn=>btn.remove());
+        if (!comments) document.querySelectorAll('[data-petal-comment]').forEach(btn=>btn.remove());
+        if (!dash) document.querySelectorAll('[data-petal-dash]').forEach(btn=>btn.remove());
         refresh();
     }
     function decorateComments() {
@@ -135,13 +135,13 @@
         for (const el of candidates) {
             const at=el.closest('button,[role="button"]') || el.querySelector('button,[role="button"]') ||
                 (el.matches('[tabindex],[class*="AppreciationButton"]') ? el : null);
-            if (!visible(at) || at.closest('[contenteditable="true"]') || at.dataset.awaComment) continue;
+            if (!visible(at) || at.closest('[contenteditable="true"]') || at.dataset.petalComment) continue;
             const label=[el.getAttribute('aria-label'),el.title,at.getAttribute('aria-label'),at.title,at.textContent,el.getAttribute('class')].join(' ');
             if (!/感謝|appreciat|kudos/i.test(label) || !commentTarget(at)) continue;
-            if (!at.nextElementSibling?.hasAttribute('data-awa-comment')) addButton(at,true);
+            if (!at.nextElementSibling?.hasAttribute('data-petal-comment')) addButton(at,true);
             keep.add(at.nextElementSibling);
         }
-        document.querySelectorAll('[data-awa-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
+        document.querySelectorAll('[data-petal-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
     /*__EFFECTS__*/
     function inspect() {
@@ -150,7 +150,7 @@
         decorateComments();
         decorateSendButtons();
         const state = location.pathname + '|' + taskName();
-        if (state !== last) { last = state; window.chrome.webview.postMessage('awa.task'); }
+        if (state !== last) { last = state; window.chrome.webview.postMessage('petal.task'); }
     }
     function refresh() { if (timer === undefined) timer = setTimeout(inspect, 140); }
     function hasTarget(comments) {

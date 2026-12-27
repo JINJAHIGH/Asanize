@@ -264,13 +264,13 @@ internal sealed class OAuthWindow : UserControl
             check.Start();
         };
         core.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e) {
-            if (e.Source != core.Source || e.WebMessageAsJson != "\"awa.oauth.action\"") return;
+            if (e.Source != core.Source || e.WebMessageAsJson != "\"petal.oauth.action\"") return;
             Conceal();
             revealAfter = DateTime.UtcNow.AddMilliseconds(1200);
         };
 #if TRANSFER_TESTS
-        core.SetVirtualHostNameToFolderMapping("tests.asana-wa.invalid", Program.PayloadDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
-        core.Navigate("https://tests.asana-wa.invalid/tabs.html?state=fixture");
+        core.SetVirtualHostNameToFolderMapping("tests.petal.invalid", Program.PayloadDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
+        core.Navigate("https://tests.petal.invalid/tabs.html?state=fixture");
 #else
         core.Navigate(request.Url);
 #endif

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Asana WebApp</title>
+<title>Petal</title>
 <style>
 :root {
   color-scheme: light;
@@ -448,7 +448,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 <div id="veil" hidden>
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading" hidden>
     <aside id="rail">
-      <div class="brand"><img id="app-icon" alt="" hidden><span>Asana WebApp</span></div>
+      <div class="brand"><img id="app-icon" alt="" hidden><span>Petal</span></div>
       <nav id="nav" aria-label="メニュー"></nav>
       <nav id="filters" aria-label="テンプレートの絞り込み"></nav>
       <button type="button" id="back-settings" hidden>設定に戻る</button>
@@ -491,7 +491,7 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', notifications:'通知', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Asana WebAppについて', developer:'開発'};
+const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', notifications:'通知', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
@@ -758,14 +758,14 @@ function aboutPage() {
     }
   });
   trigger.id='about-logo';
-  name(trigger,'Asana WebApp');
+  name(trigger,'Petal');
   trigger.append(logo);
   const check=button('アップデートを確認','primary',()=>send('check'),'search');
   check.disabled=pending==='check';
   const status=element('p','',check.disabled?'確認中…':data.result||'リリースフォルダーから最新バージョンを確認できます。');
   status.setAttribute('role','status');
   check.onclick=()=>{ check.disabled=true; status.textContent='確認中…'; };
-  body.append(trigger,element('h2','','Asana WebApp'),element('p','version','バージョン '+data.version),check,status);
+  body.append(trigger,element('h2','','Petal'),element('p','version','バージョン '+data.version),check,status);
   page.append(body);
 }
 function transfer(action) {
