@@ -1,0 +1,173 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
+
+// Owned by the application, not by any one tab. All continuations return to
+// the UI thread. No overlapping polls or network retries inside a timer tick.
+internal sealed class ApiNotifications : IDisposable
+{
+    readonly OAuthStore store;
+    readonly AsanaApi api;
+    readonly Action<ApiNotice> deliver;
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
+    readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+    CancellationTokenSource polling;
+    ApiFeed feed;
+    bool busy, enabled, connected, disposed;
+    internal bool RateLimited { get { return api.RetryAfter > DateTime.UtcNow; } }
+    Task<bool> connecting;
+    int failures;
+    DateTime resume;
+    internal string Status { get; private set; }
+
+    internal ApiNotifications(OAuthStore vault, AsanaApi service, Action<ApiNotice> send)
+    {
+        store = vault;
+        api = service;
+        deliver = send;
+        Status = "未接続";
+        timer.Tick += async delegate { await Poll(); };
+    }
+
+    internal static ApiNotifications Create(CoreWebView2Environment env, Action<ApiNotice> send)
+    {
+        // The Add-Type executable has no targetFramework app.config.
+        System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
+        var store = new OAuthStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Asana-WA", "OAuth"));
+        var api = new AsanaApi(store, (flow, token) => OAuthWindow.Prompt(env, flow, token),
+            new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        return new ApiNotifications(store, api, send);
+    }
+
+    internal async void Start(bool poll, bool userAction)
+    {
+        if (disposed) return;
+        if (store.Disconnected && !userAction) { Status = "接続解除済み"; return; }
+        SetEnabled(poll);
+        await EnsureConnected();
+    }
+
+    internal void SetEnabled(bool value)
+    {
+        if (disposed || enabled == value) return;
+        enabled = value;
+        feed = null;
+        if (polling != null) { polling.Cancel(); polling.Dispose(); polling = null; }
+        timer.Stop();
+        if (value) {
+            polling = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            if (connected) {
+                Status = "受信準備中";
+                timer.Start();
+            }
+        } else if (connected) Status = "接続済み・通知取得はオフ";
+    }
+
+    Task<bool> EnsureConnected()
+    {
+        if (connecting == null || connecting.IsCompleted) connecting = Connect();
+        return connecting;
+    }
+
+    async Task<bool> Connect()
+    {
+        if (disposed) return false;
+        try {
+            if (!connected) Status = "認証中・必要な場合は専用画面でログイン、許可してください";
+            await api.Connect(true, lifetime.Token);
+            if (disposed) return false;
+            if (!connected) Status = enabled ? "受信準備中" : "接続済み・通知取得はオフ";
+            connected = true;
+            if (enabled) timer.Start();
+            return true;
+        } catch (Exception error) {
+            if (!disposed) Status = Explain(error);
+            return false;
+        }
+    }
+
+    static string Explain(Exception error)
+    {
+        if (error is ApiFailure) return error.Message;
+        if (error is OperationCanceledException) return "時間切れまたはキャンセル。再試行してください";
+        if (error is HttpRequestException) return "Asanaに接続できません。ネットワークを確認してください";
+        if (error is System.Runtime.InteropServices.COMException) return "認証画面を準備できません。接続を再試行してください";
+        return "Asana APIと通信できません";
+    }
+
+    internal async Task<string> TestAccountAsync()
+    {
+        if (!await EnsureConnected()) return Status;
+        try {
+            var me = await api.Me(lifetime.Token);
+            if (disposed) return "接続解除済み";
+            return "APIテスト成功　" + me.name + "\n" + me.email + "\nユーザーID　" + me.gid;
+        } catch (Exception error) { return Explain(error); }
+    }
+
+    internal async Task Poll()
+    {
+        if (busy || disposed || !connected || !enabled || DateTime.UtcNow < resume) return;
+        busy = true;
+        var cancel = polling.Token;
+        try {
+            if (feed == null) {
+                var me = await api.Me(cancel);
+                cancel.ThrowIfCancellationRequested();
+                feed = new ApiFeed((me.workspaces ?? new AsanaApi.Space[0]).Where(s => s != null).Select(s => s.gid));
+            }
+            string path = feed.NextPath();
+            if (path == null) {
+                feed = null;
+                throw new ApiFailure("ワークスペースを取得できません", 0, 60);
+            }
+            string page = await api.Get(path, cancel);
+            cancel.ThrowIfCancellationRequested();
+            var notices = feed.Accept(page);
+            failures = 0;
+            Status = "受信中　最終確認 " + DateTime.Now.ToString("HH:mm:ss");
+            foreach (var notice in notices) {
+                if (cancel.IsCancellationRequested) return;
+                try { deliver(notice); }
+                catch (Exception) { Status = "Windowsに通知を送れませんでした"; }
+            }
+        } catch (Exception error) {
+            if (cancel.IsCancellationRequested) return;
+            var failure = error as ApiFailure;
+            if (failure != null && failure.Code == 401) {
+                connected = false;
+                feed = null;
+                timer.Stop();
+                Status = Explain(error);
+                return;
+            }
+            if (feed != null && (failure == null || failure.Code != 429)) feed.Skip();
+            int wait = failure != null && failure.Delay > 0 ? failure.Delay : 1 << Math.Min(++failures, 6);
+            resume = DateTime.UtcNow.AddSeconds(wait);
+            Status = Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss");
+        } finally { busy = false; }
+    }
+
+    internal void Disconnect()
+    {
+        Dispose();
+        try { store.Disconnect(); Status = "接続解除済み"; }
+        catch (Exception) { Status = "停止中・このPCの接続情報を削除できませんでした"; }
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        timer.Dispose();
+        lifetime.Cancel();
+        if (polling != null) polling.Dispose();
+        lifetime.Dispose();
+        api.Dispose();
+    }
+}

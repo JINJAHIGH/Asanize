@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $configPath = Join-Path $root 'build-config.json'
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
+if (@($config.PSObject.Properties).Count -ne 3) {
+    throw 'build-config.json は公開用のフォルダー設定専用です。OAuth設定には build-config.local.json を使ってください。'
+}
 foreach ($setting in @('sharedTemplates','userDataRoot','releaseFolder')) {
     $path = $config.$setting
     if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path) -or $path -ne $path.Trim() -or
@@ -28,6 +31,7 @@ $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System
     (Join-Path $env:windir 'System32/WinMetadata/Windows.UI.winmd'),
     (Join-Path $env:windir 'System32/WinMetadata/Windows.Data.winmd'),
     (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
+$refs += @('System.Web.dll','System.Net.Http.dll','System.Security.dll')
 $options = @('/platform:x64', '/optimize+')
 $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asana.ico'))
@@ -39,7 +43,7 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
 $options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asana_webapp/native/inbox.js'))
-foreach ($name in @('hub.html', 'features.js', 'effects.js')) {
+foreach ($name in @('hub.html', 'features.js', 'effects.js', 'oauth.js')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $root "asana_webapp/native/$name"), $name)
 }
 foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
@@ -58,11 +62,14 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
+foreach ($name in @('AsanaApi.cs','ApiNotifications.cs','ApiFeed.cs','OAuthWindow.cs')) {
+    $sources += (Join-Path $root "asana_webapp/native/$name")
+}
 foreach ($name in @('UiTheme.cs','SessionPages.cs','TabLayout.cs','TabMotion.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
     $sources += (Join-Path $root "asana_webapp/native/$name")
 }
 if ($TransferTests) {
-    foreach ($name in @('TabLayoutTests.cs','LocalDataTests.cs','FeatureTests.cs')) {
+    foreach ($name in @('TabLayoutTests.cs','LocalDataTests.cs','FeatureTests.cs','ApiFeedTests.cs','AsanaApiTests.cs')) {
         $sources += (Join-Path $root "tests/$name")
     }
     $sources += (Join-Path $root 'tests/TransferTests.cs')

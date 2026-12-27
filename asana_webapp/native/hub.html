@@ -180,11 +180,14 @@ body.leaving #veil { pointer-events:none; }
 .setting .text { flex: 1; min-width: 0; }
 .setting .text p:first-child { font-weight: 600; }
 .setting .muted { margin-top: 1px; }
-#panel[data-page=privacy] .setting { padding-block:8px; min-height:56px; }
-#panel[data-page=privacy] .page-scroll h3:not(:first-child) { margin-top:14px; }
+#panel:is([data-page=privacy],[data-page=notifications]) .setting { padding-block:8px; min-height:56px; }
+#panel:is([data-page=privacy],[data-page=notifications]) .page-scroll h3:not(:first-child) { margin-top:14px; }
 .notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 12px 44px; }
 .notification-tools button { padding: 7px 10px; color: #35415a; }
 .notification-tools svg { color: var(--accent); width: 14px; height: 14px; }
+#api-status, #api-result { width:100%; font-size:13px; overflow-wrap:anywhere; white-space:pre-line; }
+#api-result { user-select:text; }
+#api-result:empty { display:none; }
 .tile { width: 31px; height: 31px; flex: none; border-radius: 9px; display: grid; place-items: center; color: white; background: linear-gradient(155deg, var(--a), var(--b)); box-shadow: inset 0 1px #ffffff47, inset 0 -1px #12193f12; }
 .tile svg { width: 16px; height: 16px; }
 .blue { --a:#3ea4fc; --b:#186beb; }
@@ -914,6 +917,37 @@ function switchValue(key) {
   if (key==='startup') return data.startup;
   return Object.hasOwn(data.inbox,key) ? data.inbox[key] : data.settings[key];
 }
+let apiSequence=0;
+function apiTools(parent) {
+  const tools=element('div','notification-tools');
+  const status=element('p','muted','接続状況を確認中…'), result=element('p');
+  status.id='api-status';
+  result.id='api-result';
+  result.setAttribute('role','status');
+  function request(action) {
+    const id=String(++apiSequence);
+    result.dataset.request=id;
+    result.textContent=action==='testAccount'?'アカウント情報を取得中…':'';
+    test.disabled=retry.disabled=true;
+    disconnect.disabled=action==='disconnectApi';
+    host.postMessage({action,id});
+  }
+  const test=button('APIテスト','btn',()=>request('testAccount'),'personal');
+  test.id='api-test';
+  test.title='自分の Asana アカウント情報を確認';
+  const retry=button('接続を再試行','btn',()=>request('retryApi'));
+  retry.id='api-retry';
+  const disconnect=button('接続を解除','btn',()=>confirmAction('API の接続を解除しますか？',
+    'この PC に保存したトークンを削除し、API 経由の通知と起動時の自動接続を停止します。','解除',()=>request('disconnectApi')));
+  disconnect.id='api-disconnect';
+  tools.append(status,test,retry,disconnect,result);
+  parent.append(tools);
+  host.postMessage({action:'apiStatus'});
+}
+// Only poll the native status string while the notification page is visible.
+setInterval(()=>{
+  if (!document.hidden && byId('api-status')) host.postMessage({action:'apiStatus'});
+},1000);
 function settingsPage() {
   const body = element('div','page-scroll');
   page.append(body);
@@ -1003,6 +1037,10 @@ function settingsPage() {
     toggle(local,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
     return;
   }
+  const inbox = group('受信トレイ');
+  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知','新着マーク（●）が付いたときだけ、本文なしで通知');
+  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を1秒ごとに確認。プライバシーモード中は本文を非表示');
+  apiTools(inbox);
   const options = group('Windows 通知');
   toggle(options,'windowsNotifications','notification','blue','Windows 通知を受け取る','バナーと通知センターに新着を表示');
   toggle(options,'backgroundNotifications','window-restore','indigo','バックグラウンドでも通知','全ウィンドウを閉じたときや最小化したときも通知',!data.settings.windowsNotifications);
@@ -1018,9 +1056,6 @@ function settingsPage() {
   }
   tools.firstChild.disabled=!data.settings.windowsNotifications;
   options.append(tools);
-  const inbox = group('受信トレイ');
-  toggle(inbox,'stories','text','aqua','受信トレイの新着を本文付きで個別通知','背面で受信トレイを開き、投稿ごとに通知。プライバシーモード中は本文を非表示');
-  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知','新着マーク（●）が付いたときだけ、本文なしで通知');
 }
 const norm = text => text.normalize('NFKC').trim().toLowerCase();
 function toolbar(placeholder, value, update, action) {
@@ -1403,6 +1438,17 @@ function refreshControls() {
 host.addEventListener('message', e=>{
   const next=e.data;
   if (next?.type==='dismiss') { dismiss(); return; }
+  if (next?.type==='api') {
+    const status=byId('api-status'), result=byId('api-result');
+    if (!status) return;
+    if (status.textContent!==next.status) status.textContent=next.status;
+    if (next.id && result.dataset.request===next.id) {
+      delete result.dataset.request;
+      result.textContent=next.result || '';
+      for (const control of status.parentElement.querySelectorAll('button')) control.disabled=false;
+    }
+    return;
+  }
   if (next?.type==='templateIcons' && data) {
     data.commentIconVisible=next.commentIconVisible;
     data.dashIconVisible=next.dashIconVisible;
@@ -1412,6 +1458,8 @@ host.addEventListener('message', e=>{
     return;
   }
   if (next?.type==='inbox' && data) {
+    const result=byId('api-result');
+    if (result && !result.dataset.request) result.textContent='';
     data.inbox=next.inbox;
     if (next.acknowledge && pending==='inbox') {
       pending=null;

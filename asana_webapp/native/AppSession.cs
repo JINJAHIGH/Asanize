@@ -159,6 +159,14 @@ internal sealed partial class AppSession : ApplicationContext
         return window;
     }
 
+    internal async void OpenNotice(string url)
+    {
+        if (Exiting || Program.TestMode) return;
+        var window = Reveal();
+        if (window == null || url == null || !NotificationBridge.Trusted(url)) return;
+        await window.OpenPage(url, true);
+    }
+
     internal void AddApplicationCommands(ContextMenuStrip target, BrowserForm source)
     {
         target.Items.Add("接続テスト", null, async delegate {

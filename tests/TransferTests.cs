@@ -36,7 +36,7 @@ internal static class TransferTests
                 timer.Stop();
                 try {
                     await Verify(session);
-                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, 300ms continuous hover, overlay width and pinning, tab motion, bulk close, task names, link validation, local history, settings, templates, Dash isolation, comment and Dash quick menus and custom order, independent Dash/comment context menus and icon hide/restore, variables and recents";
+                    string result = "PASS: OAuth OOB, PKCE, simulated token exchange and renewal, DPAPI, account, API polling and feed, transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, 300ms continuous hover, overlay width and pinning, tab motion, bulk close, task names, link validation, local history, settings, templates, Dash isolation, comment and Dash quick menus and custom order, independent Dash/comment context menus and icon hide/restore, variables and recents";
                     if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, EXE mark and notification icon contrast at 16-32px, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }
@@ -258,6 +258,12 @@ internal static class TransferTests
             "Stale, duplicate or failed notification");
         Program.Log("verify-simulated-click-after-transfer");
         await VerifyInboxStories(bridge, tab, inbox);
+        int before = bridge.StorySubmitted;
+        var notice = new ApiNotice { Workspace = "123", Id = "api-fixture", Title = "API test", Body = "Synthetic API notification" };
+        bridge.DeliverApi(notice);
+        bridge.DeliverApi(notice);
+        Check(bridge.StorySubmitted == before + 1, "API toast delivery and deduplication");
+        bridge.Clicked(bridge.LastId);
     }
 
     static async Task PrepareInboxPage(CoreWebView2 core, string inbox)
@@ -394,14 +400,58 @@ internal static class TransferTests
         Program.Log("verify-synthetic-inbox-stories-and-linkless-compact-feed");
     }
 
+    static async Task VerifyOAuth(CoreWebView2 core)
+    {
+        var flow = new OAuthRequest("123");
+        var args = System.Web.HttpUtility.ParseQueryString(new Uri(flow.Url).Query);
+        using (var sha = System.Security.Cryptography.SHA256.Create()) {
+            var challenge = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(flow.Verifier)))
+                .TrimEnd('=').Replace('+','-').Replace('/','_');
+            Check(args["code_challenge"] == challenge && args["code_challenge_method"] == "S256" &&
+                args["redirect_uri"] == OAuthRequest.Redirect && args["state"] == flow.State &&
+                flow.State != new OAuthRequest("123").State && !flow.Url.Contains(flow.Verifier), "OAuth request");
+        }
+        string endpoint = AsanaApi.Root + "/-/oauth_authorize";
+        string suffix = "?code=test-code&state=" + flow.State;
+        Check(flow.Callback(new Uri(endpoint + suffix)) == "test-code" &&
+            flow.Callback(new Uri(OAuthRequest.Redirect + suffix)) == "test-code", "OAuth callback");
+        foreach (string address in new [] { "http://app.asana.com/-/oauth_code", "https://app.asana.com.attacker.invalid/-/oauth_code",
+            "https://app.asana.com/1/123/task/456", "https://user@app.asana.com/-/oauth_code", "https://app.asana.com:404/-/oauth_code" })
+            Check(flow.Callback(new Uri(address + suffix)) == null, "OAuth untrusted origin or path");
+        foreach (string query in new [] { "?code=test-code", "?code=test-code&state=wrong", "?error=access_denied", suffix+"&code=second-code" }) {
+            try { flow.Callback(new Uri(endpoint + query)); throw new Exception("OAuth callback accepted"); }
+            catch (ApiFailure) { }
+        }
+        Check(Program.TestMode && core.Source.StartsWith("https://tests.asana-wa.invalid/"), "OAuth fixture origin");
+        string script;
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("oauth.js"))
+        using (var reader = new StreamReader(stream)) script = reader.ReadToEnd();
+        script = script.Replace("https://app.asana.com","https://tests.asana-wa.invalid").Replace("location.pathname","'/-/oauth_authorize'");
+        foreach (var pair in new [] {
+            new [] { "Authorization code <input type=password value=not-a-code>", "" },
+            new [] { "認可コード <input readonly value=fixture-code>", "code:fixture-code" },
+            new [] { "Authorization code <pre>test-oob-code</pre>", "code:test-oob-code" },
+            new [] { "Authorization code <code>first-code</code><code>second-code</code>", "manual" },
+            new [] { "access_denied", "denied" }, new [] { "forbidden_scopes", "failed" }
+        }) {
+            var result = await core.ExecuteScriptAsync("(() => {const old=document.body; const temp=document.createElement('body');"+
+                "temp.innerHTML='"+pair[0]+"'; document.body=temp; try { return (function(){return " +
+                script.Substring(script.IndexOf("(() =>", StringComparison.Ordinal)) + "})(); } finally {document.body=old;} })()");
+            Check(result == "\"" + pair[1] + "\"", "OAuth OOB fixture: " + pair[1]);
+        }
+    }
+
     static async Task Verify(AppSession session)
     {
         InboxDeltaTests.Verify();
+        ApiFeedTests.Run();
+        await AsanaApiTests.Run();
         var first = session.Windows.Single();
         Program.Log("verify-start");
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
+        await VerifyOAuth(Tabs(first)[0].View.CoreWebView2);
         LocalDataTests.Run();
         await TabLayoutTests.Verify(first);
         await FeatureTests.Verify(first, session);

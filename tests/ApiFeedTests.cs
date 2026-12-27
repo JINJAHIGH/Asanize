@@ -1,0 +1,84 @@
+using System;
+using System.Linq;
+
+internal static class ApiFeedTests
+{
+    static void Check(bool condition, string scenario)
+    {
+        if (!condition) throw new Exception("API feed: " + scenario);
+    }
+
+    static string Row(string id, int seconds, bool read = false, string fields = "")
+    {
+        return "{\"gid\":\"" + id + "\",\"is_read\":" + (read ? "true" : "false") +
+            ",\"created_at\":\"2026-01-01T00:00:" + seconds.ToString("00") + ".123Z\"" + fields + "}";
+    }
+
+    static string Page(string rows, string cursor = null)
+    {
+        return "{\"data\":[" + rows + "],\"next_page\":" + (cursor == null ? "null" :
+            "{\"offset\":\"" + cursor + "\",\"uri\":\"https://bad.invalid/\"}") + "}";
+    }
+
+    static void Expect(ApiFeed feed, string page, params string[] ids)
+    {
+        Check(feed.Accept(page).Select(n => n.Id).SequenceEqual(ids), "unexpected notice IDs or order");
+    }
+
+    internal static void Run()
+    {
+        var feed = new ApiFeed(new[] { null, "12#3", "" });
+        Check(feed.NextPath() == null, "empty workspace list");
+        feed.Skip();
+        feed = new ApiFeed(new[] { "10", "10", "20" });
+        var path = feed.NextPath();
+        Check(path.StartsWith("/users/me/notifications?workspace=10&") && path.Contains("story.text") &&
+            path.Contains("work_objects.name") && path.Contains("is_read"), "request path");
+        Expect(feed, Page(Row("100", 1), "old"));
+        Check(feed.NextPath().Contains("workspace=20&"), "workspace rotation");
+        Expect(feed, Page(""));
+        Check(feed.NextPath() == path, "initial baseline does not fetch more history");
+        Expect(feed, Page(Row("5", 5) + "," + Row("4", 4), "abc+/&="));
+        Expect(feed, Page(Row("4", 3)), "4");
+        Check(feed.NextPath() == path + "&offset=abc%2B%2F%26%3D", "opaque cursor escaping");
+        Expect(feed, Page(Row("4", 4) + "," + Row("9", 3) + "," + Row("7", 2, true) + "," + Row("100", 1),
+            "older"), "9", "4", "5");
+        feed.Skip();
+        Check(feed.NextPath() == path, "stop at history");
+        Expect(feed, Page(Row("17", 8), "expired"));
+        Expect(feed, Page(""));
+        feed.Skip(); // Workspace 10 cursor expired.
+        Expect(feed, Page(""));
+        Check(feed.NextPath() == path, "retry after failed next page");
+        Expect(feed, Page(Row("18", 9) + "," + Row("17", 8)), "17", "18");
+
+        feed = new ApiFeed(new[] { "10" });
+        Expect(feed, Page(Row("1", 1)));
+        Expect(feed, Page(Row("1", 1) + "," + Row("2", 1) + "," + Row("3", 0)), "2");
+        Expect(feed, Page(Row("2", 1) + "," + Row("1", 1)));
+        Expect(feed, Page(Row("4", 2, true)));
+        Expect(feed, Page(""));
+        Expect(feed, Page(Row("4", 2)));
+        Expect(feed, Page(Row("5", 3), "loop"));
+        try { feed.Accept(Page(Row("5", 3), "loop")); throw new Exception("Repeated cursor accepted"); }
+        catch (FormatException) { feed.Skip(); }
+        foreach (string bad in new[] { "{}", Page(Row("6", 4) + ",null"), "{\"data\":[{}]}" }) {
+            try { feed.Accept(bad); throw new Exception("Invalid API data accepted"); }
+            catch (FormatException) { feed.Skip(); }
+        }
+        Expect(feed, Page(Row("6", 4) + "," + Row("5", 3)), "5", "6");
+
+        const string fields = @",""created_by"":{""name"":""A""},""story"":{""text"":""こんにちは""},
+            ""work_objects"":[{""resource_type"":""project"",""gid"":""99""},
+            {""resource_type"":""task"",""gid"":""42"",""name"":""確認"",""permalink_url"":""https://bad.invalid""}]";
+        var task = feed.Accept(Page(Row("7", 5, false, fields))).Single();
+        Check(task.Title == "確認" && task.Body == "A\nこんにちは" && task.Workspace == "10" &&
+            task.Url == "https://app.asana.com/1/10/task/42", "comment and trusted task URL");
+        var reminder = feed.Accept(Page(Row("8", 6, false, @",""story"":null,""created_by"":null,
+            ""work_objects"":[null,{""resource_type"":""task"",""gid"":""9/../../""}]"))).Single();
+        Check(reminder.Url == null && !String.IsNullOrEmpty(reminder.Body), "unavailable story fallback");
+        var project = feed.Accept(Page(Row("9", 7, false, @",""work_objects"":[
+            {""resource_type"":""project"",""gid"":""91""}]"))).Single();
+        Check(project.Url == "https://app.asana.com/1/10/project/91", "project URL");
+    }
+}

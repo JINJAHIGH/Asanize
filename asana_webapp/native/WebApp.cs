@@ -14,8 +14,10 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Asana WebApp")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+// Add-Type otherwise selects legacy .NET network compatibility settings.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
 
 internal static class Program
 {
@@ -187,7 +189,10 @@ internal sealed partial class BrowserForm : Form
                     session.Notifications.TestWindowsNotification();
                     testHome += "#notifications";
                 }
-                if (!detached) await OpenStartupPages();
+                if (!detached) {
+                    session.Notifications.StartApi(environment, session.OpenNotice);
+                    await OpenStartupPages();
+                }
                 if (!closing) { plus.Enabled = true; Program.Signal(false); }
             }
             catch (Exception e) { StartupFailure(e); }
@@ -254,7 +259,7 @@ internal sealed partial class BrowserForm : Form
         return Task.FromResult(selected.Closed || selected.ClosePending || selected.View.CoreWebView2 == null ? null : selected);
     }
 
-    async Task OpenPage(string address, bool activate)
+    internal async Task OpenPage(string address, bool activate)
     {
         if (closing || windowClosePending || session.Exiting || environment == null) return;
         try

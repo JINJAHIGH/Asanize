@@ -17,7 +17,7 @@ internal sealed class NotificationBridge : IDisposable
         internal readonly DateTime Created = DateTime.UtcNow;
         internal BrowserTab Tab;
         internal string Workspace;
-        internal string Story, StoryPath;
+        internal string Story, StoryPath, ApiUrl;
         internal CoreWebView2Notification Web;
         internal string Tag;
         internal EventHandler<object> CloseHandler;
@@ -45,6 +45,54 @@ internal sealed class NotificationBridge : IDisposable
     bool unreadEnabled, storiesEnabled;
     readonly string option, storiesOption;
     readonly StoragePaths paths;
+    CoreWebView2Environment apiEnvironment;
+    Action<string> openNotice;
+    ApiNotifications api;
+    bool disconnected;
+    internal string ApiStatus { get { return api == null ? (Program.TestMode ? "試験モード・外部通信なし" : "準備中") : api.Status; } }
+
+    internal void StartApi(CoreWebView2Environment environment, Action<string> open)
+    {
+        if (Program.TestMode || api != null) return;
+        apiEnvironment = environment;
+        openNotice = open;
+        ConnectApi(false);
+    }
+
+    void ConnectApi(bool manual)
+    {
+        if (apiEnvironment == null || (api != null && !disconnected && api.RateLimited)) return;
+        if (api != null) api.Dispose();
+        api = ApiNotifications.Create(apiEnvironment, DeliverApi);
+        disconnected = false;
+        api.Start(storiesEnabled, manual);
+    }
+
+    internal void RetryApi() { ConnectApi(true); }
+    internal Task<string> TestAccountAsync()
+    {
+        if (disconnected) RetryApi();
+        return api == null ? Task.FromResult(ApiStatus) : api.TestAccountAsync();
+    }
+
+    internal void DisconnectApi()
+    {
+        if (api != null) api.Disconnect();
+        disconnected = true;
+        if (storiesEnabled) SetInboxOption("stories", false, null);
+    }
+
+    internal void DeliverApi(ApiNotice notice)
+    {
+        if ((!storiesEnabled && !Program.TestMode) || active.Values.Any(i => i.Story == notice.Id)) return;
+        Inbox inbox;
+        if (inboxes.TryGetValue(notice.Workspace, out inbox)) {
+            CancelUnread(notice.Workspace);
+            inbox.LastStory = DateTime.UtcNow;
+        }
+        Submit(new Item { Story = notice.Id, Workspace = notice.Workspace, ApiUrl = notice.Url },
+            notice.Title, notice.Body, false, false, false);
+    }
 
     internal int Received { get; private set; }
     internal int Submitted { get; private set; }
@@ -129,9 +177,9 @@ internal sealed class NotificationBridge : IDisposable
         if ((stories ? storiesEnabled : UnreadEnabled) == enable) return;
         if (enable) {
             string prompt = stories
-                ? "ログイン中の受信トレイをバックグラウンドで開き、投稿ごとに通知します。\n" +
-                  "プライバシーモードがオフの場合、Windowsの履歴やロック画面にタスク名と本文が表示されることがあります。\n" +
-                  "受信トレイを開くと新着マークが消える場合があります。"
+                ? "OAuthで接続した本人の全ワークスペースを順番に確認し、新しい未読通知を表示します。\n" +
+                  "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。\n" +
+                  "プライバシーモードがオフの場合、Windowsの履歴やロック画面にタスク名と本文が表示されることがあります。"
                 : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
                   "マークが残っている間の追加通知はありません。";
             if (!ConfirmEnable(owner, prompt + "\nAsana のブラウザー通知の種類別設定とは独立して動作します。有効にしますか？")) return;
@@ -158,6 +206,11 @@ internal sealed class NotificationBridge : IDisposable
     void SetStoriesEnabled(bool enable)
     {
         storiesEnabled = enable;
+        if (enable && disconnected) RetryApi();
+        else if (api != null) {
+            if (enable) api.Start(true, true);
+            else api.SetEnabled(false);
+        }
         foreach (var key in inboxes.Keys.ToArray()) {
             var inbox = inboxes[key];
             if (enable) StartReader(key, inbox);
@@ -183,8 +236,11 @@ internal sealed class NotificationBridge : IDisposable
 
     void StartReader(string key, Inbox inbox)
     {
+#if LEGACY_INBOX_BACKUP
+        // Archived screen reader. Never enabled by a release or used as an API fallback.
         if (!storiesEnabled || key == "" || Program.TestMode || inbox.Reader != null) return;
         inbox.Reader = new InboxReader(() => FindTab(key), DeliverStory);
+#endif
     }
 
     internal void DeliverStory(BrowserTab tab, string url, InboxMessage message)
@@ -232,12 +288,11 @@ internal sealed class NotificationBridge : IDisposable
     internal string Status(string permission = null)
     {
         string setting = windows.Setting;
-        string readers = String.Join("、", inboxes.Values.Where(i => i.Reader != null).Select(i => i.Reader.Status));
         return "Windows 通知　" + (AllowDelivery != null && !AllowDelivery() ? "アプリで停止中" : setting == "Enabled" ? "有効" : setting) +
             (permission == null ? "" : "\nサイトの通知権限　" + permission) +
             "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
-            "\n本文付き個別通知　" + (!storiesEnabled ? "無効" : readers == "" ? "ログイン待ち" : readers) +
+            "\nAPI経由で通知取得　" + (!storiesEnabled ? "無効" : ApiStatus) +
             "　Windows 送信 " + StorySubmitted + " 件" +
             "\nWeb 通知　受信 " + Received + " 件　Windows 送信 " + Submitted + " 件" +
             (QuietUpdates == 0 ? "" : "（うちバナーなしの更新 " + QuietUpdates + " 件）") +
@@ -294,7 +349,7 @@ internal sealed class NotificationBridge : IDisposable
         if (inbox.Reader != null && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6)
             inbox.Reader.MarkArrived();
         if (UnreadEnabled && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6) {
-            inbox.Pending = DateTime.UtcNow.AddMilliseconds(inbox.Reader == null ? 2500 : 18000);
+            inbox.Pending = DateTime.UtcNow.AddMilliseconds(storiesEnabled ? 18000 : 2500);
             debounce.Start();
         }
     }
@@ -418,7 +473,8 @@ internal sealed class NotificationBridge : IDisposable
         if (!active.TryGetValue(id, out item)) return;
         Clicks++;
         Program.Log("notification-clicked");
-        if (item.Tab == null) reveal(null);
+        if (item.Tab == null && item.Story != null && openNotice != null) openNotice(item.ApiUrl);
+        else if (item.Tab == null) reveal(null);
         else if (IsLive(item.Tab) && Workspace(item.Tab.View.CoreWebView2.Source) == item.Workspace) {
             reveal(item.Tab);
             if (item.Unread || item.Story != null) item.Tab.Owner.OpenInbox(item.Tab, item.StoryPath);
@@ -449,6 +505,7 @@ internal sealed class NotificationBridge : IDisposable
 
     public void Dispose()
     {
+        if (api != null) api.Dispose();
         expiry.Dispose();
         debounce.Dispose();
         foreach (var inbox in inboxes.Values) if (inbox.Reader != null) inbox.Reader.Dispose();

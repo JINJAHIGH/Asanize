@@ -98,6 +98,27 @@ internal static class FeatureTests
         } finally { bridge.ConfirmEnable = confirm; }
     }
 
+    static async Task VerifyApiPanel(WebView2 hub)
+    {
+        Check(Program.TestMode, "API settings must run in test mode");
+        var core = hub.CoreWebView2;
+        await WaitFor(hub, @"document.querySelector('[data-setting=stories]').getAttribute('aria-label')==='API経由で通知取得' &&
+            byId('api-status').textContent.length>0 && !byId('api-status').textContent.includes('確認中…')",
+            "Missing API notification switch or initial status");
+        await core.ExecuteScriptAsync("byId('api-status').textContent='fixture';byId('api-test').click()");
+        await WaitFor(hub, @"!byId('api-test').disabled && byId('api-result').textContent.length>0 &&
+            !byId('notice').open && !pending && byId('alert').hidden",
+            "Account check must return an inline result");
+        await core.ExecuteScriptAsync("byId('api-status').textContent='fixture'");
+        await WaitFor(hub, "byId('api-status').textContent!='fixture' && byId('api-result').textContent.length>0",
+            "Live status update lost account result");
+        await core.ExecuteScriptAsync("byId('api-disconnect').click();byId('stay').click()");
+        await WaitFor(hub, "!ask.open && byId('api-result').textContent.length>0", "Disconnect cancellation");
+        await core.ExecuteScriptAsync("nav.querySelector('[data-page=privacy]').click();nav.querySelector('[data-page=notifications]').click()");
+        await WaitFor(hub, "!byId('api-result').textContent && !byId('api-retry').disabled", "Account details survived page change");
+        Program.Log("verify-hub-api-status-account-test");
+    }
+
     static async Task VerifyHub(WebView2 hub, AppSession session)
     {
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
@@ -121,8 +142,9 @@ internal static class FeatureTests
         Check(!session.Notifications.TestWindowsNotification(), "Master switch leaked notification");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=windowsNotifications]').click()");
         await WaitFor(hub, "!pending && data.settings.windowsNotifications", "Master switch restore");
-        await WaitFor(hub, "document.querySelectorAll('.notification-tools button').length===2 && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
+        await WaitFor(hub, "document.querySelector('[data-setting=testNotification]') && document.querySelector('[data-setting=aboutNotifications]') && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
             "Notification tools or Font Awesome icons missing");
+        await VerifyApiPanel(hub);
         await VerifyInboxSwitches(hub,session);
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=aboutNotifications]').click()");
         await WaitFor(hub, "document.querySelector('#notice').open && document.querySelector('#notice-text').textContent.includes('プライバシーモード')",
@@ -734,7 +756,7 @@ internal static class FeatureTests
             finally { tab.ClosePending = false; }
             Check(!session.Exiting && !session.RestartRequested && !tab.Closed, "Cancelled restart was armed");
         }
-        foreach (var label in new[] { "受信トレイの新着を本文付きで個別通知", "受信トレイの新着マークを通知",
+        foreach (var label in new[] { "API経由で通知取得", "受信トレイの新着マークを通知",
                                       "Windows通知を試験", "通知について" }) {
             Check(!commands.Any(i => i.Text == label), "Notification command left on the tab bar");
             Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Count(i => i.Text == label) == 0,

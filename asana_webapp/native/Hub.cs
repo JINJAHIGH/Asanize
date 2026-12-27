@@ -124,6 +124,12 @@ internal sealed partial class BrowserForm
                         session.Notifications.SetInboxOption(request.id, request.enabled, this);
                         if (hubView == view) SyncInboxSettings(true);
                         return;
+                    case "apiStatus":
+                    case "testAccount":
+                    case "retryApi":
+                    case "disconnectApi":
+                        await ApiSettingsAsync(view, request);
+                        return;
                     case "showTemplateIcon":
                         session.SetTemplateIcon(request.comments, DateTime.MinValue);
                         break;
@@ -162,6 +168,29 @@ internal sealed partial class BrowserForm
     }
 
     string pendingHistory;
+
+    // Status updates and account checks don't replace an editor draft, acknowledge
+    // unrelated pending settings, or include account data in the shared hub state.
+    async Task ApiSettingsAsync(WebView2 view, Request request)
+    {
+        var notifications = session.Notifications;
+        string result = null;
+        try {
+            switch (request.action) {
+                case "testAccount": result = await notifications.TestAccountAsync(); break;
+                case "retryApi": notifications.RetryApi(); break;
+                case "disconnectApi": notifications.DisconnectApi(); break;
+            }
+        } catch (Exception) { result = "API の操作を完了できませんでした。接続状況をご確認ください。"; }
+        if (hubView != view || view.IsDisposed || closing) return;
+        try {
+            var core = view.CoreWebView2;
+            if (core != null && core.Source == "about:blank")
+                core.PostWebMessageAsJson(Json.Serialize(new {
+                    type = "api", id = request.id, status = notifications.ApiStatus, result = result
+                }));
+        } catch (Exception error) { Program.Log("hub-api " + error.GetType().Name); }
+    }
 
     static void DismissHub(WebView2 view)
     {
