@@ -373,7 +373,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 #erase-check { display:block; font-size:13px; margin:0 0 18px; }
 #erase-check input { margin-top:6px; }
 .setting select { font:inherit; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--edge); background:var(--base); border-radius:8px; }
-.setting input[type=number] { width:68px; padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums; }
+.setting input[type=number] { width:calc(10ch + 38px); padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums; }
 .homepage { padding:0 0 14px 44px; }
 .homepage input,.page-row input { font-size:13px; }
 .start-mode { border:0; padding:5px 0; margin:0; min-width:0; }
@@ -1187,7 +1187,6 @@ function settingsPage() {
     const count=name(element('input'),'キャラクターの数');
     count.type='number';
     count.min='2';
-    count.max='5';
     count.step='1';
     count.required=true;
     count.dataset.setting='celebrationCount';
@@ -1198,7 +1197,7 @@ function settingsPage() {
     count.onkeydown=e=>{
       if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); count.blur(); }
     };
-    row(extras,'layer-group','orange','キャラクターの数','2〜5 体').append(count);
+    row(extras,'layer-group','orange','キャラクターの数','2 体以上。6 体目からは同じ順番で繰り返します').append(count);
     toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
     refreshControls();
     return;

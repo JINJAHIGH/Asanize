@@ -30,14 +30,16 @@ internal static class LocalDataTests
         }
         Check(Options.ValidHome("https://ASANA.com") && Options.ValidHome("https://www.asana.com:443/"),"Asana home rejected");
         o.homepage=o.startupPages[1];
-        o.celebrationCount=6;
-        Invalid(()=>data.Update(o),"unavailable character count");
+        o.celebrationCount=1;
+        Invalid(()=>data.Update(o),"single character count");
         o.celebrationCount=2;
+        data.Update(o);
+        o.celebrationCount=6;
         o.theme="dark";
         data.Update(o);
         data=new LocalData(paths);
         Check(data.Settings.startupPages.SequenceEqual(o.startupPages) && data.Settings.homepage==o.homepage &&
-            data.Settings.theme=="dark" && data.Settings.celebrationCount==2,"startup list reload");
+            data.Settings.theme=="dark" && data.Settings.celebrationCount==6,"startup list reload");
         var settings=Path.Combine(paths.Settings,"settings.json");
         File.WriteAllText(settings,File.ReadAllText(settings).Replace(o.homepage,"https://other.example/"));
         var migrated=new LocalData(paths);
@@ -133,6 +135,9 @@ internal static class LocalDataTests
             a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
         var id = a.Save(null,"タイトル","カテゴリ","## Body");
         a.Favorite(id);
+        var options = a.Settings.Copy();
+        options.celebrationCount = 1000000;
+        a.Update(options);
         var file = Path.Combine(root,"prefs.json");
         var scope = new TransferScope { settings=true, templates=true, favorites=true };
         a.Export(file,scope);
@@ -144,6 +149,7 @@ internal static class LocalDataTests
         b.Import(file,scope);
         b = new LocalData(target);
         Check(b.Settings.privacy && !b.Settings.windowsNotifications && !b.Settings.autoUpdate && b.Settings.vertical &&
+            b.Settings.celebrationCount==1000000 &&
             b.Templates.Single().favorite && b.Templates.Single().body=="## Body","Prefer current");
         b.Save(id,"編集済み","カテゴリ","local");
         b.Import(file,scope);

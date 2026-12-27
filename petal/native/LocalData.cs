@@ -79,8 +79,8 @@ internal sealed class Options
             throw new InvalidOperationException("テーマと起動時の設定を確認してください。");
         if (!ValidHome(homepage))
             throw new InvalidOperationException("ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。");
-        if (celebrationCount < 2 || celebrationCount > 5)
-            throw new InvalidOperationException("キャラクターの数は 2～5 の整数で入力してください。");
+        if (celebrationCount < 2)
+            throw new InvalidOperationException("キャラクターの数は 2 以上の整数で入力してください。");
         if (startupPages == null || startupPages.Length > 32 ||
             (startupMode == "pages" && startupPages.Length == 0) || !startupPages.All(ValidPage))
             throw new InvalidOperationException("起動時のページには有効な HTTPS アドレスを指定してください。");

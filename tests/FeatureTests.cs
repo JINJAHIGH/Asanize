@@ -261,19 +261,19 @@ internal static class FeatureTests
         await WaitFor(hub,"!pending && data.settings.tripleCelebration && !page.querySelector('[data-setting=celebrationCount]').closest('.setting').hidden","Count visibility");
         Check(await core.ExecuteScriptAsync(@"(()=>{
             const count=page.querySelector('input[type=number][data-setting=celebrationCount]');
-            if (!count || count.disabled || count.valueAsNumber!==5) return false;
-            for (const value of ['', '1', '6', '2.5']) {
+            if (!count || count.disabled || count.valueAsNumber!==5 || count.hasAttribute('max')) return false;
+            for (const value of ['', '1', '2.5']) {
                 count.value=value;
                 count.dispatchEvent(new Event('change'));
                 if (pending || count.valueAsNumber!==5) return false;
             }
-            count.value='3';
+            count.value='12';
             count.dispatchEvent(new Event('change'));
             return true;
-        })()")=="true","Count must accept only integers from 2 to 5");
-        await WaitFor(hub,"!pending && data.settings.celebrationCount===3","Count change");
+        })()")=="true","Count must accept integers from 2 upwards");
+        await WaitFor(hub,"!pending && data.settings.celebrationCount===12","Count change");
         var saved = new LocalData(StoragePaths.Open()).Settings;
-        Check(saved.celebrationCount==3 && saved.confirmComplete && saved.detailCompletionOnly,"New settings not persisted");
+        Check(saved.celebrationCount==12 && saved.confirmComplete && saved.detailCompletionOnly,"New settings not persisted");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=rocket]').scrollIntoView({block:'end'})");
         await CaptureSettings(hub,"appearance");
         await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click();page.querySelector('[data-setting=stories]').click()");
@@ -305,11 +305,11 @@ internal static class FeatureTests
         await WaitFor(hub,"ask.open && !pending && byId('ask-title').textContent.includes('操作の確認') && byId('erase-check').hidden","Reset target confirmation");
         await CaptureSettings(hub,"reset-confirm");
         await core.ExecuteScriptAsync("byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && data.settings.detailCompletionOnly && data.settings.celebrationCount===3 && !data.inbox.stories","Reset only confirmations");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && data.settings.detailCompletionOnly && data.settings.celebrationCount===12 && !data.inbox.stories","Reset only confirmations");
         Check(System.IO.File.Exists(System.IO.Path.Combine(StoragePaths.Open().Settings,"notify-stories.disabled")),"Unrelated reset enabled API");
         const string reset = "byId('dismiss-notice').click();byId('reset-settings').click();";
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=notifications]').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && data.settings.detailCompletionOnly && data.settings.celebrationCount===3","Reset only notifications");
+        await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && data.settings.detailCompletionOnly && data.settings.celebrationCount===12","Reset only notifications");
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=all]').click();byId('proceed').click()");
         await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && data.settings.celebrationCount===5 && data.inbox.stories","Reset all settings");
         await core.ExecuteScriptAsync("byId('dismiss-notice').click()");
@@ -768,9 +768,9 @@ internal static class FeatureTests
         }
     }
 
-    static async Task CheckCelebration(WebView2 view)
+    static async Task CheckCelebration(WebView2 view, string expected="phoenix,narwhal,otter,yeti,unicorn")
     {
-        await WaitFor(view, @"document.querySelectorAll('[data-petal-celebration]').length===5",
+        await WaitFor(view, "document.querySelectorAll('[data-petal-celebration]').length==="+expected.Split(',').Length,
             "Missing completion characters");
         string result=await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
             const group=[...document.querySelectorAll('[data-petal-celebration]')];
@@ -797,7 +797,7 @@ internal static class FeatureTests
             }
             return group.map(el=>el.dataset.petalCelebration).join(',');
         })()");
-        Check(result.Trim('"')=="phoenix,narwhal,otter,yeti,unicorn","Invalid artwork or motion: "+result);
+        Check(result.Trim('"')==expected,"Invalid artwork or motion: "+result);
     }
 
     // Optional visual regression samples of the synthetic test page only.
@@ -891,11 +891,31 @@ internal static class FeatureTests
         await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(false,true,true)");
         Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-petal-rocket],[data-petal-effect]') &&
             !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
-        await core.ExecuteScriptAsync(@"window.__petalPageTools.configureEffects(true,true,false,2);
-            document.querySelector('#mockTask').ariaLabel='完了にする';document.querySelector('#mockTask').click()");
-        await WaitFor(view,"document.querySelectorAll('[data-petal-celebration]').length===2","Chosen celebration count");
-        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,false,false,5)");
-        Program.Log("verify-rocket-smoke-landing-interrupt-five-celebrations");
+        const string complete = "document.querySelector('#mockTask').ariaLabel='完了にする';document.querySelector('#mockTask').click();";
+        const string finish = @"window.previousWave=[...document.querySelectorAll('[data-petal-celebration]')];
+            previousWave.forEach(el=>el.getAnimations()[0].finish());";
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,true,false,2);"+complete);
+        await CheckCelebration(view,"phoenix,narwhal");
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,true,false,12);"+complete);
+        // Finish the actual Web Animations so each wave can be checked without a wall-clock delay.
+        for (int wave=0; wave<2; ++wave) {
+            await CheckCelebration(view);
+            await core.ExecuteScriptAsync(finish);
+            await WaitFor(view,"previousWave.every(el=>!el.isConnected)","Previous wave still present");
+        }
+        await CheckCelebration(view,"phoenix,narwhal");
+        await core.ExecuteScriptAsync(finish);
+        await WaitFor(view,"!document.querySelector('[data-petal-celebration]')","Extra characters after 12");
+
+        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,true,false,1000000);"+complete);
+        await CheckCelebration(view);
+        await core.ExecuteScriptAsync("window.previousWave=[...document.querySelectorAll('[data-petal-celebration]')];"+complete);
+        await WaitFor(view,"previousWave.every(el=>!el.isConnected)","New completion did not replace earlier flights");
+        await CheckCelebration(view);
+        await core.ExecuteScriptAsync(finish+"window.__petalPageTools.configureEffects(true,false,false,5);");
+        await Task.Delay(150);
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-petal-effect]')")=="true","Disabled celebration restarted");
+        Program.Log("verify-rocket-smoke-landing-interrupt-celebration-count");
     }
 
     static async Task VerifyInsertions(BrowserForm form, AppSession session, BrowserTab tab)

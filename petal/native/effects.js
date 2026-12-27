@@ -4,7 +4,7 @@
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const effects = new Set(), decorated = new Map();
     const moving = () => animations && !reduced.matches;
-    let generation = 0;
+    let generation = 0, celebrationRun = 0;
     const iconUrl = svg => 'data:image/svg+xml,'+encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'+svg+'</svg>');
     const vehicle = iconUrl(
@@ -21,6 +21,7 @@
     }
     function resetEffects() {
         generation++;
+        celebrationRun++;
         for (const item of effects) item.remove();
         effects.clear();
         for (const [button,info] of decorated) restoreSend(button,info);
@@ -219,12 +220,19 @@
     }
 
     function playCelebration() {
+        // A new completion replaces the previous sequence without interrupting the rocket.
+        for (const item of effects) if (item.dataset.petalCelebration) item.getAnimations()[0]?.cancel();
+        playWave(celebrationCount,++celebrationRun,location.href);
+    }
+
+    function playWave(remaining,run,url) {
         const w=innerWidth,h=innerHeight,angle=-Math.atan2(h,w)*180/Math.PI;
         const duration=Math.min(2900,Math.max(1950,Math.hypot(w,h)/(w>1200 ? .84 : .62)));
         const size=Math.min(305,w*.16,h*.32);
-        // Never stack two sets if tasks are completed in quick succession.
-        for (const item of effects) if (item.dataset.petalCelebration) item.getAnimations()[0]?.cancel();
-        creatures.slice(0,celebrationCount).forEach((c,index)=>{
+        // Each creature owns one pair of canvases. Reuse them only after the whole wave exits.
+        const wave=creatures.slice(0,remaining);
+        let inFlight=wave.length;
+        wave.forEach((c,index)=>{
             const width=size*c.scale,delay=c.delay*duration+(index===4 && w<800?480:0);
             const flight=index===4?duration*1.15:duration;
             const el=sprite(0,0,width);
@@ -252,7 +260,11 @@
                 const tilt=2.2*Math.sin(t*4*Math.PI+index);
                 frames.push({transform:'translate3d('+x+'px,'+y+'px,0) rotate('+tilt+'deg)'});
             }
-            fly(el,frames,flight,delay);
+            const motion=fly(el,frames,flight,delay);
+            if (remaining>wave.length) motion.addEventListener('finish',()=>{
+                if (--inFlight===0 && run===celebrationRun && url===location.href)
+                    playWave(remaining-wave.length,run,url);
+            });
         });
     }
 
