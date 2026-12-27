@@ -38,11 +38,16 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             entry.Padding = new Padding(8, 7, 11, 7);
             if (entry.HasDropDownItems) Attach(entry.DropDown);
         }
-        menu.SizeChanged += delegate {
-            if (menu.Width < 16 || menu.Height < 16 || menu.IsDisposed) return;
-            using (var shape = TabButton.Rounded(menu.ClientRectangle, 12 * menu.DeviceDpi / 96F))
-                menu.Region = new Region(shape);
-        };
+        // A pre-sized menu may never fire SizeChanged after the renderer is attached.
+        menu.Opening += delegate { RoundCorners(menu); };
+        menu.SizeChanged += delegate { RoundCorners(menu); };
+    }
+
+    static void RoundCorners(ToolStripDropDown menu)
+    {
+        if (menu.IsDisposed || menu.Width < 16 || menu.Height < 16) return;
+        using (var shape = TabButton.Rounded(menu.ClientRectangle, 12 * menu.DeviceDpi / 96F))
+            menu.Region = new Region(shape);
     }
 
     sealed class Motion

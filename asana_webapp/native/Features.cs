@@ -113,12 +113,22 @@ internal sealed partial class BrowserForm
                     case "\"awa.commentMenu\"": comments = true; context = true; break;
                     default: return;
                 }
-                int request = ++owner.templateRequest;
+                // Switching buttons sends a dismissal first. A repeated click
+                // cancels either the visible popup or its pending editor check.
+                if (owner.quickMenu != null || owner.templateRequest != null) {
+                    owner.DismissTemplateMenu();
+                    if (quick || context) return;
+                }
+                var request = owner.templateRequest = new object();
                 var anchor = Cursor.Position;
                 string page = core.Source;
                 string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
-                if (await core.ExecuteScriptAsync(check) != "true" || !Live(tab) || core.Source != page ||
-                    owner != tab.Owner || request != owner.templateRequest || !owner.Visible || owner.selected != tab) return;
+                try {
+                    if (await core.ExecuteScriptAsync(check) != "true" || request != owner.templateRequest ||
+                        !Live(tab) || core.Source != page || owner != tab.Owner || !owner.Visible || owner.selected != tab) return;
+                } finally {
+                    if (request == owner.templateRequest) owner.templateRequest = null;
+                }
                 if (!(comments ? owner.session.CommentIconVisible : owner.session.DashIconVisible)) return;
                 if (context || quick) owner.ShowTemplateMenu(tab, anchor, comments, context);
                 else owner.ShowHub(comments ? "comments" : "templates", tab);

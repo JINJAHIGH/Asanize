@@ -286,12 +286,12 @@ internal sealed partial class BrowserForm
 
     // Keep titles in a native menu. The page receives only the selected text.
     ContextMenuStrip quickMenu;
-    int templateRequest;
+    object templateRequest;
 
     void DismissTemplateMenu()
     {
         // An outside press can arrive while the editor check is still in flight.
-        templateRequest++;
+        templateRequest = null;
         if (quickMenu != null) quickMenu.Close();
     }
 
@@ -321,7 +321,12 @@ internal sealed partial class BrowserForm
             if (!closing && IsHandleCreated) BeginInvoke(new Action(menu.Dispose));
             else menu.Dispose();
         };
-        menu.Show(anchor);
+        // Keep the trigger clickable even when the menu opens near a screen edge.
+        int gap = TabPx(32);
+        int width = menu.GetPreferredSize(Size.Empty).Width;
+        bool left = anchor.X + gap + width > Screen.FromPoint(anchor).WorkingArea.Right;
+        anchor.X += left ? -gap : gap;
+        menu.Show(anchor, left ? ToolStripDropDownDirection.BelowLeft : ToolStripDropDownDirection.BelowRight);
     }
 
     void AddHideDuration(ToolStripMenuItem hide, bool comments, string label, int? minutes)

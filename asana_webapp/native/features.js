@@ -53,23 +53,27 @@
         }
         return null;
     }
-    // The native menu sits outside the page. Let the next press reach its
-    // original target even when that target stops event propagation.
-    function dismissTemplateMenu() {
+    // Leave a repeat press to the click handler. Only the host knows if the
+    // native menu is still open (it may already have closed via Escape).
+    function dismissTemplateMenu(event) {
+        if (event && pending?.button.contains(event.target)) return;
+        window.removeEventListener('pointerdown',dismissTemplateMenu,true);
         pending = null;
         window.chrome.webview.postMessage('awa.dismissTemplateMenu');
     }
     function begin(button,comments,signal) {
+        if (pending && pending.button !== button) dismissTemplateMenu();
         const target=comments ? commentTarget(button) : null;
         const card = comments ? target?.card : button.closest(cards);
         const editor = comments ? target?.editor : card?.querySelector(editors);
         if (!visible(editor)) return;
         const s = window.getSelection();
         const range = s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.getRangeAt(0).cloneRange() : null;
-        pending = { editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
-        window.removeEventListener('pointerdown',dismissTemplateMenu,true);
-        if (signal !== 'awa.comments' && signal !== 'awa.templates')
-            window.addEventListener('pointerdown',dismissTemplateMenu,{capture:true,once:true});
+        pending = { button, editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
+        if (signal === 'awa.comments' || signal === 'awa.templates')
+            window.removeEventListener('pointerdown',dismissTemplateMenu,true);
+        else
+            window.addEventListener('pointerdown',dismissTemplateMenu,true);
         window.chrome.webview.postMessage(signal);
     }
     function decorate(card) {

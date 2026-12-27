@@ -213,12 +213,38 @@ internal static class FeatureTests
             icon+" dismissal changed the draft");
     }
 
+    static async Task VerifyIconToggle(BrowserForm form, BrowserTab tab, string icon, string other)
+    {
+        var core = tab.View.CoreWebView2;
+        var field = typeof(BrowserForm).GetField("quickMenu",BindingFlags.NonPublic|BindingFlags.Instance);
+        var first = await OpenTemplateMenu(form,tab.View,other);
+        var menu = await OpenTemplateMenu(form,tab.View,icon);
+        Check(!first.Visible && menu != first, icon+" did not replace the previous menu");
+        string repeat = @"(() => {
+            const mark = document.querySelector('[data-awa-" + icon + @"] img');
+            mark.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+            mark.click();
+        })()";
+        foreach (bool context in new[] {false, true}) {
+            if (context) menu = await OpenTemplateMenu(form,tab.View,icon,true);
+            await core.ExecuteScriptAsync(repeat);
+            await Task.Delay(180);
+            Check(field.GetValue(form)==null && !menu.Visible, icon+" reopened on the second click");
+        }
+        // Closing natively (e.g. Escape) must not swallow the next press.
+        menu = await OpenTemplateMenu(form,tab.View,icon);
+        menu.Close();
+        menu = await OpenTemplateMenu(form,tab.View,icon);
+        menu.Close();
+    }
+
     static async Task VerifyTemplateMenu(BrowserForm form, AppSession session, BrowserTab tab, FieldInfo field, bool comments)
     {
         string icon=comments?"comment":"dash";
         string page=comments?"comments":"templates";
         string insert=comments?"コメントに挿入":"Dash に挿入";
         string other=comments?"dash":"comment";
+        await VerifyIconToggle(form,tab,icon,other);
         await VerifyOutsideClick(form,tab,icon,false);
         await VerifyOutsideClick(form,tab,icon,true);
         var menu=await OpenTemplateMenu(form,tab.View,icon,true);

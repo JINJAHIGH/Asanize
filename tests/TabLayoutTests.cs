@@ -95,6 +95,16 @@ internal static class TabLayoutTests
         Program.Log("verify-hover-300ms-pass-cancel-fold-1s-overlay-no-resize-reverse-blank-double-press");
     }
 
+    static void VerifyCorners(ToolStripDropDown menu)
+    {
+        if (SystemInformation.HighContrast) return;
+        var region = menu.Region;
+        int right = menu.ClientSize.Width-1, bottom = menu.ClientSize.Height-1;
+        TransferTests.Check(region != null && region.IsVisible(right/2,bottom/2) &&
+            !region.IsVisible(0,0) && !region.IsVisible(right,0) &&
+            !region.IsVisible(0,bottom) && !region.IsVisible(right,bottom), "Tab menu has square corners");
+    }
+
     static void VerifyGlide(RectangleF start, RectangleF end)
     {
         var previous = start;
@@ -153,6 +163,12 @@ internal static class TabLayoutTests
         var organize = first.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "タブを整理");
         TransferTests.Check(organize.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)
             .SequenceEqual(new[] { "以降のタブを閉じる", "以外を閉じる", "重複を整理" }), "Incorrect bulk actions");
+
+        first.ContextMenuStrip.Show(first, Point.Empty);
+        VerifyCorners(first.ContextMenuStrip);
+        organize.ShowDropDown();
+        VerifyCorners(organize.DropDown);
+        first.ContextMenuStrip.Close();
 
         form.ApplyTabLayout(true, true);
         await Task.Delay(320);
