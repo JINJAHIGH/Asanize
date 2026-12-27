@@ -164,7 +164,10 @@ body.leaving #veil { pointer-events:none; }
 .setting .text { flex: 1; min-width: 0; }
 .setting .text p:first-child { font-weight: 600; }
 .setting .muted { margin-top: 1px; }
-.notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 13px 44px; border-bottom: 1px solid #eceef2; }
+#panel[data-page=privacy] { height:min(692px, calc(100vh - 40px)); }
+#panel[data-page=privacy] .setting { padding-block:8px; min-height:56px; }
+#panel[data-page=privacy] .page-scroll h3:not(:first-child) { margin-top:14px; }
+.notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 12px 44px; }
 .notification-tools button { padding: 7px 10px; color: #35415a; }
 .notification-tools svg { color: var(--accent); width: 14px; height: 14px; }
 .tile { width: 31px; height: 31px; flex: none; border-radius: 9px; display: grid; place-items: center; color: white; background: linear-gradient(155deg, var(--a), var(--b)); box-shadow: inset 0 1px #ffffff47, inset 0 -1px #12193f12; }
@@ -510,6 +513,10 @@ function transfer(action) {
   };
   dialog.showModal();
 }
+function switchValue(key) {
+  if (key==='startup') return data.startup;
+  return Object.hasOwn(data.inbox,key) ? data.inbox[key] : data.settings[key];
+}
 function settingsPage() {
   const body = element('div','page-scroll');
   page.append(body);
@@ -531,9 +538,14 @@ function settingsPage() {
     if (value !== data.settings[key]) send('settings',{settings:{...data.settings,[key]:value}});
   }
   function toggle(parent,key,glyph,color,title,description,disabled=false) {
-    const el = button('','toggle',()=>key==='startup'?send('startup',{enabled:!data.startup}):change(key,!data.settings[key]));
+    const el = button('','toggle',()=>{
+      const enabled=!switchValue(key);
+      if (key==='startup') send('startup',{enabled});
+      else if (Object.hasOwn(data.inbox,key)) send('inbox',{id:key,enabled});
+      else change(key,enabled);
+    });
     el.setAttribute('role','switch');
-    el.setAttribute('aria-checked',String(key==='startup'?data.startup:data.settings[key]));
+    el.setAttribute('aria-checked',String(switchValue(key)));
     el.setAttribute('aria-label',title);
     el.dataset.setting = key;
     el.disabled = disabled;
@@ -580,8 +592,12 @@ function settingsPage() {
   }
   tools.firstChild.disabled=!data.settings.windowsNotifications;
   options.append(tools);
-  toggle(options,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
-  toggle(options,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
+  const inbox = group('受信トレイ');
+  toggle(inbox,'stories','text','aqua','受信トレイの新着を本文付きで個別通知','背面で受信トレイを開き、投稿ごとに通知。プライバシーモード中は本文を非表示');
+  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知','新着マーク（●）が付いたときだけ、本文なしで通知');
+  const local = group('履歴とクリップボード');
+  toggle(local,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
+  toggle(local,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
 }
 const norm = text => text.normalize('NFKC').trim().toLowerCase();
 function toolbar(placeholder, value, update, action) {
@@ -811,6 +827,18 @@ function picture(id,uri,prefix) {
 host.addEventListener('message', e=>{
   const next=e.data;
   if (next?.type==='dismiss') { dismiss(); return; }
+  if (next?.type==='inbox' && data) {
+    data.inbox=next.inbox;
+    if (next.acknowledge && pending==='inbox') {
+      pending=null;
+      showError('');
+    }
+    for (const key of ['stories','unread']) {
+      const control=page.querySelector('[data-setting='+key+']');
+      if (control) control.setAttribute('aria-checked',String(data.inbox[key]));
+    }
+    return;
+  }
   if (!next||next.type!=='state') return;
   const action=pending;
   pending=null;
@@ -831,11 +859,11 @@ host.addEventListener('message', e=>{
     searchTerm='';
   }
   if (action==='clear') historyTerm='';
-  if (['settings','startup','testNotification','aboutNotifications'].includes(action) &&
+  if (['settings','startup','inbox','testNotification','aboutNotifications'].includes(action) &&
       ['settings','appearance','privacy'].includes(current)) {
     for(const el of page.querySelectorAll('.toggle')) {
       const key=el.dataset.setting;
-      el.setAttribute('aria-checked',String(key==='startup'?data.startup:data.settings[key]));
+      el.setAttribute('aria-checked',String(switchValue(key)));
       if(key==='compact') el.disabled=!data.settings.vertical;
       if(key==='backgroundNotifications') el.disabled=!data.settings.windowsNotifications;
     }

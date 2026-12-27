@@ -76,8 +76,8 @@ internal sealed class NotificationBridge : IDisposable
         storiesOption = Path.Combine(paths.Settings, "notify-stories.enabled");
         reveal = show;
         windows = new WindowsToasts(Clicked, id => Finish(id, true), Failed);
-        unreadEnabled = !Program.TestMode && !paths.Unavailable && File.Exists(option);
-        storiesEnabled = !Program.TestMode && !paths.Unavailable && File.Exists(storiesOption);
+        unreadEnabled = !paths.Unavailable && File.Exists(option);
+        storiesEnabled = !paths.Unavailable && File.Exists(storiesOption);
         debounce.Tick += delegate {
             debounce.Stop();
             foreach (var pair in inboxes.ToArray()) {
@@ -112,48 +112,69 @@ internal sealed class NotificationBridge : IDisposable
             Trusted(tab.View.CoreWebView2.Source);
     }
 
+    internal event Action InboxSettingsChanged;
+    internal object InboxSettings { get { return new { stories = storiesEnabled, unread = UnreadEnabled }; } }
+
+    internal Func<IWin32Window, string, bool> ConfirmEnable = (owner, message) =>
+        MessageBox.Show(owner, message, "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+    // Both controls commit through the same confirmation, storage and reader lifecycle.
+    internal void SetInboxOption(string id, bool enable, IWin32Window owner)
+    {
+        bool stories = id == "stories";
+        if (!stories && id != "unread") throw new InvalidOperationException("通知の種類を確認してください。");
+        if ((stories ? storiesEnabled : UnreadEnabled) == enable) return;
+        if (enable) {
+            string prompt = stories
+                ? "ログイン中の受信トレイをバックグラウンドで開き、投稿ごとに通知します。\n" +
+                  "プライバシーモードがオフの場合、Windowsの履歴やロック画面にタスク名と本文が表示されることがあります。\n" +
+                  "受信トレイを開くと新着マークが消える場合があります。"
+                : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
+                  "マークが残っている間の追加通知はありません。";
+            if (!ConfirmEnable(owner, prompt + "\nAsana のブラウザー通知の種類別設定とは独立して動作します。有効にしますか？")) return;
+        }
+        SaveOption(stories ? storiesOption : option, enable);
+        if (stories) SetStoriesEnabled(enable);
+        else UnreadEnabled = enable;
+        var changed = InboxSettingsChanged;
+        if (changed != null) changed();
+    }
+
     internal void AddMenuItems(ContextMenuStrip menu)
     {
-        var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知");
-        menu.Opening += delegate { stories.Checked = storiesEnabled; };
-        stories.Click += delegate {
-            bool enable = !storiesEnabled;
-            if (enable && MessageBox.Show("ログイン中の受信トレイをバックグラウンドで開き、新しい投稿のタスク名と本文をWindowsに通知します。\n" +
-                "Windowsの履歴やロック画面に本文が表示されることがあります。Asanaのブラウザー通知の種類別設定とは独立して動作します。\n" +
-                "受信トレイの表示により新着マークが消える場合があります。この端末で有効にしますか？",
-                "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (!SaveOption(storiesOption, enable)) return;
-            SetStoriesEnabled(enable);
+        var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知") { Checked = storiesEnabled };
+        var unread = new ToolStripMenuItem("受信トレイの新着マークを通知") { Checked = UnreadEnabled };
+        InboxSettingsChanged += delegate {
+            stories.Checked = storiesEnabled;
+            unread.Checked = UnreadEnabled;
         };
+        stories.Click += delegate { ToggleFromTray("stories", !storiesEnabled); };
+        unread.Click += delegate { ToggleFromTray("unread", !UnreadEnabled); };
         menu.Items.Add(stories);
-        var toggle = new ToolStripMenuItem("受信トレイの新着マークを通知");
-        menu.Opening += delegate { toggle.Checked = UnreadEnabled; };
-        toggle.Click += delegate {
-            bool enable = !UnreadEnabled;
-            if (enable && MessageBox.Show("Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
-                "ブラウザー通知の種類別設定とは独立して動作し、マークが残っている間の追加通知はありません。\nこの端末で有効にしますか？",
-                "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (SaveOption(option, enable)) UnreadEnabled = enable;
-        };
-        menu.Items.Add(toggle);
+        menu.Items.Add(unread);
         menu.Items.Add("Windows通知を試験", null, delegate {
             if (!TestWindowsNotification()) MessageBox.Show(Status(), "Asana WebApp");
         });
         menu.Items.Add("通知について", null, delegate { MessageBox.Show(Status(), "Asana WebApp"); });
     }
 
-    bool SaveOption(string path, bool enable)
+    void ToggleFromTray(string id, bool enable)
     {
-        if (Program.TestMode) return true;
-        if (paths.Unavailable) { MessageBox.Show(paths.Warning, "Asana WebApp"); return false; }
+        try { SetInboxOption(id, enable, null); }
+        catch (InvalidOperationException error) { MessageBox.Show(error.Message, "Asana WebApp"); }
+    }
+
+    void SaveOption(string path, bool enable)
+    {
+        if (paths.Unavailable) throw new InvalidOperationException(paths.Warning);
         try {
-            if (enable) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, "1"); }
+            if (enable) { Directory.CreateDirectory(paths.Settings); File.WriteAllText(path, "1"); }
             else File.Delete(path);
-            return true;
+            return;
         } catch (IOException) { }
           catch (UnauthorizedAccessException) { }
-        MessageBox.Show("通知設定を保存できませんでした。", "Asana WebApp");
-        return false;
+        throw new InvalidOperationException("通知設定を保存できませんでした。");
     }
 
     void SetStoriesEnabled(bool enable)

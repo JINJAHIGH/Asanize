@@ -118,6 +118,10 @@ internal sealed partial class BrowserForm
                         notice = TransferPreferences(request.action == "import", request.scope);
                         if (hubView != view) return;
                         break;
+                    case "inbox":
+                        session.Notifications.SetInboxOption(request.id, request.enabled, this);
+                        if (hubView == view) SyncInboxSettings(true);
+                        return;
                     case "settings": SaveSettings(request.settings); break;
                     case "testNotification":
                         notice = session.Notifications.TestWindowsNotification()
@@ -185,6 +189,20 @@ internal sealed partial class BrowserForm
 
     async void OpenFromHistory(string url) { await OpenLink(url); }
 
+    // A tray change must not replace an editor draft, reset a search or acknowledge
+    // a different pending request. Only send the two current switch values.
+    internal void SyncInboxSettings(bool acknowledge = false)
+    {
+        if (hubView == null || closing || hubView.IsDisposed) return;
+        try {
+            var core = hubView.CoreWebView2;
+            if (core != null && core.Source == "about:blank")
+                core.PostWebMessageAsJson(Json.Serialize(new {
+                    type = "inbox", inbox = session.Notifications.InboxSettings, acknowledge = acknowledge
+                }));
+        } catch (Exception error) { Program.Log("hub-inbox " + error.GetType().Name); }
+    }
+
     void SendState(string error, string saved, string notice = null)
     {
         if (hubView == null || closing || hubView.IsDisposed) return;
@@ -193,7 +211,7 @@ internal sealed partial class BrowserForm
             hubView.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
-                settings = data.Settings, history = data.History, templates = data.Templates,
+                inbox = session.Notifications.InboxSettings, settings = data.Settings, history = data.History, templates = data.Templates,
                 icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));
             backdrop = null;

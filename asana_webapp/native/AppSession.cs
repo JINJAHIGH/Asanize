@@ -45,6 +45,9 @@ internal sealed class AppSession : ApplicationContext
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
         Notifications.AddMenuItems(menu);
+        Notifications.InboxSettingsChanged += delegate {
+            foreach (var window in Windows.ToArray()) window.SyncInboxSettings();
+        };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
         Notifications.Privacy = Data.Settings.privacy;

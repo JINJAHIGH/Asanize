@@ -56,6 +56,58 @@ internal static class FeatureTests
         } finally { System.IO.File.Delete(build); }
     }
 
+    static async Task VerifyInboxSwitches(WebView2 hub, AppSession session)
+    {
+        Check(Program.TestMode,"Inbox test requires isolated settings");
+        var directory = StoragePaths.Open().Settings;
+        var core = hub.CoreWebView2;
+        var bridge = session.Notifications;
+        var confirm = bridge.ConfirmEnable;
+        var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
+            .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
+        int confirmations = 0;
+        bool approve = false;
+        bridge.ConfirmEnable = (owner, message) => { confirmations++; return approve; };
+        try {
+            foreach (var id in new[] { "stories", "unread" }) {
+                string label = id=="stories" ? "受信トレイの新着を本文付きで個別通知" : "受信トレイの新着マークを通知";
+                string file = System.IO.Path.Combine(directory, "notify-" + id + ".enabled");
+                var item = tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i=>i.Text==label);
+                string control = "document.querySelector('[data-setting="+id+"]')";
+                string value = "!pending && " + control + ".getAttribute('aria-checked')===";
+                await WaitFor(hub,value+"'false'","New subscription not initially off");
+                Check(!item.Checked && !System.IO.File.Exists(file),"Unexpected saved subscription");
+
+                approve=false;
+                await core.ExecuteScriptAsync(control + ".click()");
+                await WaitFor(hub,value+"'false'","Cancelled activation changed control");
+                Check(!item.Checked && !System.IO.File.Exists(file),"Cancelled activation persisted");
+                approve=true;
+                await core.ExecuteScriptAsync(control + ".click()");
+                await WaitFor(hub,value+"'true'","Privacy switch failed to enable");
+                Check(item.Checked && System.IO.File.ReadAllText(file)=="1","Settings to tray / disk");
+                item.PerformClick();
+                await WaitFor(hub,value+"'false'","Tray disable did not reach open popup");
+                Check(!item.Checked && !System.IO.File.Exists(file),"Tray disable did not persist");
+                item.PerformClick();
+                await WaitFor(hub,value+"'true'","Tray enable did not reach open popup");
+                Check(item.Checked && System.IO.File.Exists(file),"Tray enable did not persist");
+                await core.ExecuteScriptAsync(control + ".click()");
+                await WaitFor(hub,value+"'false'","Privacy switch failed to disable");
+                Check(!item.Checked && !System.IO.File.Exists(file),"Settings disable did not persist");
+            }
+            Check(confirmations==6,"Enable confirmation missing or disabling asked unexpectedly");
+            string blocked = System.IO.Path.Combine(directory,"notify-stories.enabled");
+            System.IO.Directory.CreateDirectory(blocked);
+            try {
+                await core.ExecuteScriptAsync("document.querySelector('[data-setting=stories]').click()");
+                await WaitFor(hub,"!pending && !byId('alert').hidden && !data.inbox.stories && !data.inbox.unread",
+                    "Failed save must keep the previous state");
+            } finally { System.IO.Directory.Delete(blocked); }
+            Program.Log("verify-inbox-switch-tray-sync-confirm-cancel-persistence-failure");
+        } finally { bridge.ConfirmEnable = confirm; }
+    }
+
     static async Task VerifyHub(WebView2 hub, AppSession session)
     {
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
@@ -79,6 +131,7 @@ internal static class FeatureTests
         await WaitFor(hub, "!pending && data.settings.windowsNotifications", "Master switch restore");
         await WaitFor(hub, "document.querySelectorAll('.notification-tools button').length===2 && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
             "Notification tools or Font Awesome icons missing");
+        await VerifyInboxSwitches(hub,session);
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=aboutNotifications]').click()");
         await WaitFor(hub, "document.querySelector('#notice').open && document.querySelector('#notice-text').textContent.includes('プライバシーモード')",
             "Notification status is not available from settings");
