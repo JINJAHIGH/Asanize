@@ -45,11 +45,11 @@ internal sealed partial class LocalData
             throw new InvalidOperationException(Warning);
         var bundle = new Package { format = Format };
         if (scope.settings) bundle.settings = json.Deserialize<Dictionary<string,object>>(json.Serialize(Settings));
-        if (scope.templates) bundle.templates = Templates.Where(t => !t.shared)
+        if (scope.templates) bundle.templates = AllTemplates.Where(t => !t.shared)
             .Select(t => Create(t.id,t.title,t.category,t.body,false)).ToList();
         if (scope.favorites) bundle.favorites = favorites.ToList();
         string output = Path.GetFullPath(file);
-        if (new[]{preferencesFile, favoritesFile, historyFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
+        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("保存中の設定ファイルと別の名前を指定してください。");
         Write(output, json.Serialize(bundle));
     }
@@ -81,11 +81,11 @@ internal sealed partial class LocalData
         }
 
         if (scope.templates || scope.favorites) ReloadTemplates();
-        var merged = Templates.ToDictionary(t => t.id);
+        var merged = AllTemplates.ToDictionary(t => t.id);
         if (scope.templates) {
             var ids = new HashSet<string>();
             foreach (var t in bundle.templates) {
-                if (t == null || t.shared || !Regex.IsMatch(t.id ?? "", @"\Apersonal:[a-f0-9]{32}\z") || !ids.Add(t.id))
+                if (t == null || t.shared || !Regex.IsMatch(t.id ?? "", @"\A(?:comment:)?personal:[a-f0-9]{32}\z") || !ids.Add(t.id))
                     throw new InvalidOperationException("個人テンプレートの識別子が不正です。");
                 var item = Create(t.id, t.title, t.category, t.body, false);
                 if (!scope.preferFile && merged.ContainsKey(t.id)) continue;
@@ -121,7 +121,8 @@ internal sealed partial class LocalData
         }
         if (scope.settings) { Settings = next; preferencesWarning = null; }
         if (scope.favorites) { favorites = stars; favoriteWarning = null; }
-        Templates = merged.Values.ToList();
-        foreach (var item in Templates) item.favorite = favorites.Contains(item.id);
+        Templates = merged.Values.Where(t => !IsComment(t.id)).ToList();
+        Comments = merged.Values.Where(t => IsComment(t.id)).ToList();
+        foreach (var item in AllTemplates) item.favorite = favorites.Contains(item.id);
     }
 }

@@ -119,7 +119,7 @@ internal sealed class NotificationBridge : IDisposable
         MessageBox.Show(owner, message, "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
-    // Both controls commit through the same confirmation, storage and reader lifecycle.
+    // All settings windows commit through the same confirmation, storage and reader lifecycle.
     internal void SetInboxOption(string id, bool enable, IWin32Window owner)
     {
         bool stories = id == "stories";
@@ -139,30 +139,6 @@ internal sealed class NotificationBridge : IDisposable
         else UnreadEnabled = enable;
         var changed = InboxSettingsChanged;
         if (changed != null) changed();
-    }
-
-    internal void AddMenuItems(ContextMenuStrip menu)
-    {
-        var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知") { Checked = storiesEnabled };
-        var unread = new ToolStripMenuItem("受信トレイの新着マークを通知") { Checked = UnreadEnabled };
-        InboxSettingsChanged += delegate {
-            stories.Checked = storiesEnabled;
-            unread.Checked = UnreadEnabled;
-        };
-        stories.Click += delegate { ToggleFromTray("stories", !storiesEnabled); };
-        unread.Click += delegate { ToggleFromTray("unread", !UnreadEnabled); };
-        menu.Items.Add(stories);
-        menu.Items.Add(unread);
-        menu.Items.Add("Windows通知を試験", null, delegate {
-            if (!TestWindowsNotification()) MessageBox.Show(Status(), "Asana WebApp");
-        });
-        menu.Items.Add("通知について", null, delegate { MessageBox.Show(Status(), "Asana WebApp"); });
-    }
-
-    void ToggleFromTray(string id, bool enable)
-    {
-        try { SetInboxOption(id, enable, null); }
-        catch (InvalidOperationException error) { MessageBox.Show(error.Message, "Asana WebApp"); }
     }
 
     void SaveOption(string path, bool enable)

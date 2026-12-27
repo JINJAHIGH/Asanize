@@ -19,6 +19,7 @@ internal sealed partial class BrowserForm
     sealed class Request
     {
         public string action { get; set; }
+        public bool comments { get; set; }
         public bool enabled { get; set; }
         public TransferScope scope { get; set; }
         public Options settings { get; set; }
@@ -138,7 +139,7 @@ internal sealed partial class BrowserForm
                         DismissHub(view);
                         return;
                     case "favorite": data.Favorite(request.id); break;
-                    case "save": saved = data.Save(request.id, request.title, request.category, request.body); break;
+                    case "save": saved = data.Save(request.id, request.title, request.category, request.body, request.comments); break;
                     case "delete": data.Delete(request.id); break;
                     case "insert": InsertPrompt(view, request.id); return;
                     case "close":
@@ -189,7 +190,7 @@ internal sealed partial class BrowserForm
 
     async void OpenFromHistory(string url) { await OpenLink(url); }
 
-    // A tray change must not replace an editor draft, reset a search or acknowledge
+    // A change in another window must not replace an editor draft, reset a search or acknowledge
     // a different pending request. Only send the two current switch values.
     internal void SyncInboxSettings(bool acknowledge = false)
     {
@@ -212,40 +213,83 @@ internal sealed partial class BrowserForm
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
                 inbox = session.Notifications.InboxSettings, settings = data.Settings, history = data.History, templates = data.Templates,
+                comments = data.Comments, recentDash = data.Recent(false).ToArray(), recentComments = data.Recent(true).ToArray(),
                 icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));
             backdrop = null;
         } catch (Exception e) { Program.Log("hub-state " + e.GetType().Name); CloseHub(); }
     }
 
-    internal static string InsertScript(string body)
+    internal static string InsertScript(string body, bool comments = false)
     {
         string origin = Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com";
         return "location.origin===" + Json.Serialize(origin) + " && window.__asanaWaPageTools?.insert(" +
-            Json.Serialize(body).Replace("\u2028","\\u2028").Replace("\u2029","\\u2029") + ")";
+            Json.Serialize(body).Replace("\u2028","\\u2028").Replace("\u2029","\\u2029") + (comments ? ",true)" : ",false)");
+    }
+
+    async Task<string> PasteTemplate(BrowserTab target, PromptTemplate template, bool comments)
+    {
+        if (inserting || target == null || target != selected || target.Owner != this || !Live(target) ||
+            !Visible || template == null || !NotificationBridge.Trusted(target.View.CoreWebView2.Source))
+            return "挿入先または定型文が変わりました。もう一度開いてください。";
+        inserting = true;
+        try {
+            content.Enabled = true;
+            string result = await target.View.CoreWebView2.ExecuteScriptAsync(InsertScript(template.body, comments));
+            if (result == "true") {
+                session.Data.RecordInsertion(template.id);
+                return null;
+            }
+            foreach (string key in new[] { "タスク名", "担当者", "タスクURL" })
+                if (result == Json.Serialize(key)) return key + "を取得できませんでした。タスク詳細を確認してください。";
+        } catch (Exception e) { Program.Log("template-insert " + e.GetType().Name); }
+        finally {
+            inserting = false;
+            if (hubView != null && !closing) content.Enabled = false;
+        }
+        return comments ? "コメント欄を確認できませんでした。もう一度「感謝」の横から開いてください。" :
+            "Dash の入力欄を確認できませんでした。もう一度 @ の横から開いてください。";
     }
 
     async void InsertPrompt(WebView2 view, string id)
     {
-        var target = hubTarget;
-        var template = session.Data.Templates.FirstOrDefault(t => t.id == id);
-        inserting = true;
-        try {
-            if (target != null && target == selected && target.Owner == this && Live(target) && template != null &&
-                NotificationBridge.Trusted(target.View.CoreWebView2.Source)) {
-                // Keep the editor focusable for the paste transaction. The popup
-                // still covers the page until the result has been checked.
-                content.Enabled = true;
-                string result = await target.View.CoreWebView2.ExecuteScriptAsync(InsertScript(template.body));
-                if (hubView != view) return;
-                if (result == "true") { DismissHub(view); return; }
-            }
-        } catch (Exception e) { Program.Log("dash-insert " + e.GetType().Name); }
-        finally {
-            inserting = false;
-            if (hubView == view && !closing) content.Enabled = false;
+        bool comments = hubPage == "comments";
+        var template = session.Data.Library(comments).FirstOrDefault(t => t.id == id);
+        string error = await PasteTemplate(hubTarget, template, comments);
+        if (hubView != view) return;
+        if (error == null) DismissHub(view);
+        else SendState(error, null);
+    }
+
+    // Keep titles in a native menu. The page receives only the selected text.
+    ContextMenuStrip quickMenu;
+    void ShowQuickComments(BrowserTab target, Point anchor)
+    {
+        if (quickMenu != null || hubView != null || inserting || closing) return;
+        var menu = quickMenu = new ContextMenuStrip();
+        foreach (var item in session.Data.QuickComments()) {
+            string title = item.title.Length > 32 ? item.title.Substring(0, Char.IsHighSurrogate(item.title[31]) ? 31 : 32) + "…" : item.title;
+            var row = new ToolStripMenuItem(title.Replace("&", "&&")) { Tag = item.favorite ? "starFilled" : "text", AccessibleName = item.title };
+            row.Click += async delegate {
+                if (hubView != null || closing || IsDisposed) return;
+                var current = session.Data.Comments.FirstOrDefault(t => t.id == item.id && t.body == item.body);
+                string error = await PasteTemplate(target, current, true);
+                if (error != null && !closing && !IsDisposed) MessageBox.Show(this, error, "コメント定型文");
+            };
+            menu.Items.Add(row);
         }
-        if (hubView == view) SendState("Dash の入力欄を確認できませんでした。もう一度 @ の横から開いてください。", null);
+        var more = new ToolStripMenuItem("すべての定型文  ▼") { Tag = "more" };
+        more.Click += delegate {
+            if (target == selected && target.Owner == this && Live(target)) ShowHub("comments", target);
+        };
+        menu.Items.Add(more);
+        ModernMenu.Apply(menu);
+        menu.Closed += delegate {
+            quickMenu = null;
+            if (!closing && IsHandleCreated) BeginInvoke(new Action(menu.Dispose));
+            else menu.Dispose();
+        };
+        menu.Show(anchor);
     }
 
     void CloseHub()

@@ -49,7 +49,9 @@ internal sealed partial class LocalData
     // Leave space for the settings, history, and JSON envelope in the hub snapshot.
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
-    readonly string sharedDir, personalDir, preferencesFile, historyFile, favoritesFile;
+    readonly string sharedDir, personalDir, commentDir, preferencesFile, historyFile, favoritesFile, recentFile;
+    const int RecentLimit = 10;
+    List<string> recent = new List<string>();
     readonly StoragePaths paths;
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = JsonLimit };
     static readonly Encoding Utf8 = new UTF8Encoding(false, true);
@@ -58,6 +60,10 @@ internal sealed partial class LocalData
     internal Options Settings { get; private set; }
     internal List<HistoryEntry> History { get; private set; }
     internal List<PromptTemplate> Templates { get; private set; }
+    internal List<PromptTemplate> Comments { get; private set; }
+    internal List<PromptTemplate> Library(bool comments) { return comments ? Comments : Templates; }
+    IEnumerable<PromptTemplate> AllTemplates { get { return Templates.Concat(Comments); } }
+    static bool IsComment(string id) { return id != null && id.StartsWith("comment:", StringComparison.Ordinal); }
     internal string Warning { get { return paths.Warning + preferencesWarning + historyWarning + favoriteWarning + templateWarning; } }
 
     internal LocalData(StoragePaths paths)
@@ -70,7 +76,9 @@ internal sealed partial class LocalData
         preferencesFile = Path.Combine(dataDirectory, "settings.json");
         historyFile = Path.Combine(dataDirectory, "task-history.json");
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
+        recentFile = Path.Combine(dataDirectory, "recent-templates.json");
         personalDir = paths.Personal;
+        commentDir = Path.Combine(Path.GetDirectoryName(personalDir), "CommentTemplate");
         sharedDir = paths.Shared;
         if (paths.Unavailable) {
             Settings = new Options { history = false, clipboard = false, privacy = true };
@@ -97,6 +105,11 @@ internal sealed partial class LocalData
             var ids = Read<List<string>>(favoritesFile);
             if (ids != null) favorites.UnionWith(ids.Where(id => !String.IsNullOrEmpty(id)));
         } catch (Exception) { favoriteWarning = "お気に入りを読み込めませんでした。"; }
+        try {
+            var ids = Read<List<string>>(recentFile);
+            if (ids != null) recent = ids.Where(id => !String.IsNullOrEmpty(id) && id.Length <= 300)
+                .Distinct().Take(RecentLimit * 2).ToList();
+        } catch (Exception) { Program.Log("template-recents-unavailable"); }
         try { ReloadTemplates(); }
         catch (InvalidOperationException e) { templateWarning = e.Message; }
     }
@@ -215,20 +228,20 @@ internal sealed partial class LocalData
             body = body, shared = shared };
     }
 
-    static PromptTemplate ParseTemplate(string file, string markdown, bool shared)
+    static PromptTemplate ParseTemplate(string file, string markdown, bool shared, bool comments)
     {
         // The two-line header is metadata. Keep Markdown headings and indentation inside the prompt.
         string name = Path.GetFileNameWithoutExtension(file);
         markdown = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
         var header = Regex.Match(markdown, @"\A# ([^\n]+)\n<!-- category: ([^\n]+) -->\n\n?");
         if (!shared && !header.Success) throw new InvalidDataException();
-        return Create((shared ? "shared:" : "personal:") + name,
+        return Create((comments ? "comment:" : "") + (shared ? "shared:" : "personal:") + name,
             header.Success ? header.Groups[1].Value : name,
             header.Success ? header.Groups[2].Value : "未分類",
             header.Success ? markdown.Substring(header.Length) : markdown, shared);
     }
 
-    void ReadFolder(List<PromptTemplate> result, string folder, bool shared, ref int budget)
+    void ReadFolder(List<PromptTemplate> result, string folder, bool shared, bool comments, ref int budget)
     {
         bool invalid = false;
         foreach (string file in Directory.EnumerateFiles(folder, "*.md").OrderBy(s => s, StringComparer.OrdinalIgnoreCase)) {
@@ -236,7 +249,7 @@ internal sealed partial class LocalData
             try {
                 var info = new FileInfo(file);
                 if (info.Length > 65536 || (info.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
-                var item = ParseTemplate(info.Name, File.ReadAllText(file, Utf8), shared);
+                var item = ParseTemplate(info.Name, File.ReadAllText(file, Utf8), shared, comments);
                 budget -= json.Serialize(item).Length + 1;
                 if (budget < 0) { invalid = true; break; }
                 result.Add(item);
@@ -245,20 +258,21 @@ internal sealed partial class LocalData
         if (invalid) throw new InvalidDataException();
     }
 
-    internal void ReloadTemplates()
+    void LoadLibrary(List<PromptTemplate> result, bool comments, ref int budget)
     {
-        var result = new List<PromptTemplate>();
+        string shared = comments ? Path.Combine(sharedDir, "comments") : sharedDir;
+        string personal = comments ? commentDir : personalDir;
+        string prefix = comments ? "comments." : "templates.";
         bool invalid = false;
-        int budget = TemplateBudget;
         try {
-            if (Directory.Exists(sharedDir)) ReadFolder(result, sharedDir, true, ref budget);
+            if (Directory.Exists(shared)) ReadFolder(result, shared, true, comments, ref budget);
             else {
                 var app = Assembly.GetExecutingAssembly();
                 foreach (var resource in app.GetManifestResourceNames().OrderBy(s => s, StringComparer.Ordinal)) {
-                    if (!resource.StartsWith("templates.", StringComparison.Ordinal) || !resource.EndsWith(".md", StringComparison.Ordinal)) continue;
+                    if (!resource.StartsWith(prefix, StringComparison.Ordinal) || !resource.EndsWith(".md", StringComparison.Ordinal)) continue;
                     using (var stream = app.GetManifestResourceStream(resource))
                     using (var reader = new StreamReader(stream, Utf8)) {
-                        var item = ParseTemplate(resource.Substring("templates.".Length), reader.ReadToEnd(), true);
+                        var item = ParseTemplate(resource.Substring(prefix.Length), reader.ReadToEnd(), true, comments);
                         budget -= json.Serialize(item).Length + 1;
                         if (budget < 0) throw new InvalidDataException();
                         result.Add(item);
@@ -266,41 +280,54 @@ internal sealed partial class LocalData
                 }
             }
         } catch (Exception) { invalid = true; }
-        try { if (!paths.Unavailable && Directory.Exists(personalDir)) ReadFolder(result, personalDir, false, ref budget); }
-        catch (Exception) { invalid = true; }
-        foreach (var item in result) item.favorite = favorites.Contains(item.id);
-        Templates = result;
+        if (!paths.Unavailable && Directory.Exists(personal)) ReadFolder(result, personal, false, comments, ref budget);
+        if (invalid) throw new InvalidDataException();
+    }
+
+    internal void ReloadTemplates()
+    {
+        Templates = new List<PromptTemplate>();
+        Comments = new List<PromptTemplate>();
+        bool invalid = false;
+        int budget = TemplateBudget;
+        foreach (bool comments in new[] { false, true }) {
+            try { LoadLibrary(Library(comments), comments, ref budget); }
+            catch (Exception) { invalid = true; }
+        }
+        foreach (var item in AllTemplates) item.favorite = favorites.Contains(item.id);
         templateWarning = invalid ? "一部のテンプレートを読み込めませんでした。Markdownファイルの形式、容量、アクセス権を確認してください。" : null;
         if (invalid) throw new InvalidOperationException(templateWarning);
     }
 
     PromptTemplate Find(string id)
     {
-        var item = Templates.FirstOrDefault(t => t.id == id);
+        var item = Library(IsComment(id)).FirstOrDefault(t => t.id == id);
         if (item == null) throw new InvalidOperationException("テンプレートが見つかりません。もう一度開いてください。");
         return item;
     }
 
     string PersonalFile(PromptTemplate item)
     {
-        if (item.shared || !Regex.IsMatch(item.id, @"\Apersonal:[a-f0-9]{32}\z"))
+        if (item.shared || !Regex.IsMatch(item.id, @"\A(?:comment:)?personal:[a-f0-9]{32}\z"))
             throw new InvalidOperationException("共用テンプレートは個人用に複製して編集してください。");
-        return Path.Combine(personalDir, item.id.Substring("personal:".Length) + ".md");
+        return Path.Combine(IsComment(item.id) ? commentDir : personalDir, item.id.Substring(item.id.LastIndexOf(':') + 1) + ".md");
     }
 
-    internal string Save(string id, string title, string category, string body)
+    internal string Save(string id, string title, string category, string body, bool comments = false)
     {
+        var library = Library(comments);
+        if (!String.IsNullOrEmpty(id) && IsComment(id) != comments) throw new InvalidOperationException("種類が異なります。");
         var original = String.IsNullOrEmpty(id) ? null : Find(id);
         bool create = original == null || original.shared;
-        if (create) id = "personal:" + Guid.NewGuid().ToString("N");
+        if (create) id = (comments ? "comment:personal:" : "personal:") + Guid.NewGuid().ToString("N");
         var item = Create(id, title, category, body, false);
         item.favorite = favorites.Contains(id);
-        if (Templates.Where(t => t.id != id).Sum(t => json.Serialize(t).Length + 1) +
+        if (AllTemplates.Where(t => t.id != id).Sum(t => json.Serialize(t).Length + 1) +
             json.Serialize(item).Length + 1 > TemplateBudget)
             throw new InvalidOperationException("テンプレートの合計容量が上限を超えています。使用していないテンプレートを整理してください。");
         Write(PersonalFile(item), "# " + item.title + "\n<!-- category: " + item.category + " -->\n\n" + item.body);
-        if (create) Templates.Add(item);
-        else Templates[Templates.IndexOf(original)] = item;
+        if (create) library.Add(item);
+        else library[library.IndexOf(original)] = item;
         return item.id;
     }
 
@@ -312,7 +339,36 @@ internal sealed partial class LocalData
         if (item.favorite) Favorite(id);
         try { File.Delete(file); }
         catch (Exception) { throw new InvalidOperationException("テンプレートを削除できませんでした。"); }
-        Templates.Remove(item);
+        Library(IsComment(id)).Remove(item);
+        if (recent.Remove(id)) SaveRecent();
+    }
+
+    internal IEnumerable<string> Recent(bool comments)
+    {
+        return recent.Where(id => IsComment(id) == comments).Take(RecentLimit);
+    }
+
+    void SaveRecent()
+    {
+        // A failed history write must never invite a second paste.
+        try { Write(recentFile, json.Serialize(recent)); }
+        catch (InvalidOperationException) { Program.Log("template-recents-save-failed"); }
+    }
+
+    internal void RecordInsertion(string id)
+    {
+        if (!AllTemplates.Any(t => t.id == id)) return;
+        bool comments = IsComment(id);
+        recent = new[] { id }.Concat(Recent(comments).Where(old => old != id)).Take(RecentLimit)
+            .Concat(Recent(!comments)).ToList();
+        SaveRecent();
+    }
+
+    internal IEnumerable<PromptTemplate> QuickComments()
+    {
+        return Comments.OrderByDescending(t => t.favorite)
+            .ThenBy(t => recent.Contains(t.id) ? recent.IndexOf(t.id) : Int32.MaxValue)
+            .ThenBy(t => t.shared).Take(5);
     }
 
     internal void Favorite(string id)

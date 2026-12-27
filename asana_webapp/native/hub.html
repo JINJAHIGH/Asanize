@@ -96,7 +96,7 @@ body.leaving #veil { pointer-events:none; }
 #nav, #filters { display: flex; flex-direction: column; gap: 3px; }
 #filters:empty { display:none; }
 #filters:not(:empty) { min-height:0; overflow-y:auto; flex:1; }
-.nav-item[data-page=templates] svg:last-child { width:10px; height:10px; margin-left:auto; }
+.nav-item:is([data-page=templates],[data-page=comments]) svg:last-child { width:10px; height:10px; margin-left:auto; }
 #panel[data-page=templates] {
   --accent:#6351ca; --accent-hover:#4c3db0; --tint:#efedff; --pad:20px;
   grid-template-rows:auto auto minmax(0,1fr); background:#fafafe;
@@ -243,6 +243,8 @@ body.leaving #veil { pointer-events:none; }
 .actions .primary { margin-left: auto; padding-inline: 13px; }
 .actions svg { width: 14px; height: 14px; }
 .editor { display: flex; flex-direction: column; gap: 15px; min-height: 0; flex: 1; overflow-y: auto; padding: 0 var(--pad) var(--pad); }
+.variables {display:flex; flex-wrap:wrap; align-items:center; gap:6px;}
+.variables button {min-height:28px; padding:3px 8px; font-size:12px;}
 .fields { display: grid; grid-template-columns: 1.5fr 1fr; gap: 15px; }
 .field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .field>span { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; }
@@ -330,7 +332,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
       <h2 id="transfer-title"></h2>
       <fieldset><legend>対象を選択</legend>
         <label><input type="checkbox" name="settings" checked>設定（起動・受信元の登録を除く）</label>
-        <label><input type="checkbox" name="templates" checked>個人用 Dash テンプレート</label>
+        <label><input type="checkbox" name="templates" checked>個人用テンプレート（Dash・コメント）</label>
         <label><input type="checkbox" name="favorites" checked>テンプレートのお気に入り</label>
       </fieldset>
       <fieldset id="conflicts"><legend>データが重複したとき</legend>
@@ -338,7 +340,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
         <label><input type="radio" name="priority" id="prefer-file">ファイルを優先</label>
         <p class="muted">現在の変更を優先すると、初期値の設定と未登録のテンプレートだけを取り込み、お気に入りは統合します。</p>
       </fieldset>
-      <p class="muted">閲覧履歴、ログイン情報、共用テンプレートの本文は含みません。</p>
+      <p class="muted">閲覧履歴、最近使ったもの、ログイン情報、共用テンプレートの本文は含みません。</p>
       <div><button type="button" class="btn" id="cancel-transfer">キャンセル</button><button type="button" class="primary" id="start-transfer"></button></div>
     </dialog>
     <dialog id="notice" aria-labelledby="notice-title" aria-describedby="notice-text">
@@ -358,9 +360,13 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'テンプレート', info:'情報'};
+const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'情報'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview, returnPage;
+const isLibrary = key => key==='templates' || key==='comments';
+const comments = () => current==='comments';
+const libraryItems = () => comments() ? data.comments : data.templates;
+const recentIds = () => comments() ? data.recentComments : data.recentDash;
 
 // All external text, including Markdown, task titles and categories, is plain text.
 function element(tag, cls='', text='') {
@@ -403,7 +409,7 @@ function showError(message) {
 function send(action, fields={}) {
   if (pending && action !== 'close') return;
   pending = action;
-  host.postMessage({action,...fields});
+  host.postMessage({action,comments:comments(),...fields});
 }
 function confirmAction(heading, text, action, confirmed) {
   byId('ask-title').textContent = heading;
@@ -440,30 +446,34 @@ document.addEventListener('keydown', e => {
   if (e.isComposing || e.repeat || document.querySelector('dialog[open]') || panel.inert) return;
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (draft) leaveEditor(() => display('templates')); else closePanel();
-  } else if (e.ctrlKey && e.key === 'Enter' && current === 'templates') {
+    if (draft) leaveEditor(() => display(current)); else closePanel();
+  } else if (e.ctrlKey && e.key === 'Enter' && isLibrary(current)) {
     e.preventDefault();
     if (draft) draft.save(); else if (data.canInsert && selected) send('insert',{id:selected});
   }
 });
 function display(key) {
   showError('');
-  const library=key==='templates';
-  const switching=current && (current==='templates')!==library;
-  if (switching && library) returnPage=current;
+  const library=isLibrary(key);
+  const switching=current && isLibrary(current)!==library;
+  if (switching && library) {
+    returnPage=current;
+    scope='all';
+    searchTerm=selected='';
+  }
   current = key;
-  panel.dataset.page = current;
+  panel.dataset.page = library?'templates':current;
   panel.classList.remove('editing');
   if (switching) panel.classList.add('switching');
-  byId('heading').textContent = library ? 'Dash テンプレート' : headings[current];
+  byId('heading').textContent = headings[current];
   const nav = byId('nav');
   nav.hidden=library;
   byId('back-settings').hidden=!library || !returnPage;
   nav.replaceChildren();
   if (!library) for (const [value,title] of Object.entries(headings)) {
-    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value);
+    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value==='comments'?'text':value);
     choice.dataset.page=value;
-    if (value==='templates') choice.append(icon('chevron-right'));
+    if (isLibrary(value)) choice.append(icon('chevron-right'));
     if (value === current) choice.setAttribute('aria-current','page');
     nav.append(choice);
   }
@@ -472,7 +482,7 @@ function display(key) {
   byId('note').textContent = {
     info:'',
     history:'最近開いたタスクを新しい順に最大200件表示します。',
-    templates:''
+    templates:'', comments:''
   }[current] ?? '変更は自動で保存されます。';
   if (['settings','appearance','privacy'].includes(current)) settingsPage();
   if (current === 'info') aboutPage();
@@ -652,12 +662,13 @@ function historyPage() {
   update(historyTerm);
 }
 function categories() {
-  return [...new Set(data.templates.map(t=>t.category))].sort((a,b)=>a.localeCompare(b, 'ja'));
+  return [...new Set(libraryItems().map(t=>t.category))].sort((a,b)=>a.localeCompare(b, 'ja'));
 }
 function matches(item, filter) {
   switch (filter) {
     case 'all': return true;
     case 'favorite': return item.favorite;
+    case 'recent': return recentIds().includes(item.id);
     case 'shared': return item.shared;
     case 'personal': return !item.shared;
     default: return filter === 'category:'+item.category;
@@ -666,19 +677,20 @@ function matches(item, filter) {
 function templateFilters() {
   const options = [
     ['all','すべて','templates'],['favorite','お気に入り','star'],
+    ['recent','最近使ったもの','history'],
     ['shared','共用','shared'],['personal','個人用','personal'],
     ...categories().map(key=>['category:'+key,key,'folder'])
   ];
   if (!options.some(([key])=>key===scope)) scope='all';
   filters.replaceChildren(element('p','section-label','ライブラリ'));
   for (const [key, label, glyph] of options) {
-    if (key===options[4]?.[0]) filters.append(element('p','section-label','カテゴリ'));
+    if (key===options[5]?.[0]) filters.append(element('p','section-label','カテゴリ'));
     const el = button('','filter',()=>{
       scope=key;
       for (const other of filters.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other===el));
       updateTemplates();
     },glyph);
-    const count = data.templates.filter(t=>matches(t,key)).length;
+    const count = libraryItems().filter(t=>matches(t,key)).length;
     el.setAttribute('aria-pressed',String(scope===key));
     el.title = label;
     el.append(element('span','truncate',label),element('small','',String(count)));
@@ -695,12 +707,13 @@ function templatePage() {
 }
 function updateTemplates() {
   const query=norm(searchTerm);
-  const items = data.templates.filter(t=>matches(t,scope)&&
+  const items = libraryItems().filter(t=>matches(t,scope)&&
     (!query||[t.title,t.category,t.body].some(s=>norm(s).includes(query))));
+  if (scope==='recent') items.sort((a,b)=>recentIds().indexOf(a.id)-recentIds().indexOf(b.id));
   rows.replaceChildren();
   if (!items.length) {
     selected='';
-    const hint = scope==='favorite' ? 'テンプレートの星をクリックすると、ここに表示されます。' : '「新規作成」から個人用のテンプレートを作成できます。';
+    const hint = scope==='recent' ? '挿入したテンプレートが新しい順に最大10件表示されます。' : scope==='favorite' ? 'テンプレートの星をクリックすると、ここに表示されます。' : '「新規作成」から個人用のテンプレートを作成できます。';
     rows.append(query ? blank('search','一致するテンプレートはありません','カテゴリやキーワードを変えてみてください。') :
       blank(scope==='favorite'?'star':'templates','テンプレートがありません',hint));
     return;
@@ -741,7 +754,7 @@ function selectTemplate(item,row) {
   const meta = element('div','meta');
   const category = element('span','truncate',item.category);
   category.title = item.category;
-  meta.append(element('span','tag'+(item.shared?'':' own'),item.shared?'共用':'個人用'),category,element('span','','· Markdown'));
+  meta.append(element('span','tag'+(item.shared?'':' own'),item.shared?'共用':'個人用'),category,element('span','',comments()?'':'· Markdown'));
   text.append(meta,element('h2','',item.title),element('div','prompt',item.body));
   const actions = element('div','actions');
   actions.append(button(item.shared?'個人用に複製':'編集','btn',()=>editTemplate(item),item.shared?'copy':'edit'));
@@ -752,11 +765,11 @@ function selectTemplate(item,row) {
     actions.append(name(remove,'削除'));
   }
   if (data.canInsert) {
-    const insert = button('Dash に挿入','primary',()=>send('insert',{id:item.id}),'insert');
+    const insert = button(comments()?'コメントに挿入':'Dash に挿入','primary',()=>send('insert',{id:item.id}),'insert');
     insert.title='自動送信せずに挿入 (Ctrl+Enter)';
     actions.append(insert);
   } else {
-    actions.append(element('span','muted','挿入は Dash の入力欄から'));
+    actions.append(element('span','muted',comments()?'挿入は「感謝」の横から':'挿入は Dash の入力欄から'));
   }
   preview.append(text,actions);
 }
@@ -799,7 +812,20 @@ function editTemplate(source) {
   }
   category.setAttribute('list',options.id);
   editor.append(fields,options);
-  const body=field(editor,'本文（Markdown）',source?.body||'','Dash に依頼する内容を記入してください。',12000,true);
+  const body=field(editor,comments()?'本文':'本文（Markdown）',source?.body||'',
+    comments()?'コメントを記入してください。':'Dash に依頼する内容を記入してください。',12000,true);
+  if (comments()) {
+    const variables=element('div','variables');
+    variables.append(element('span','muted','変数を挿入'));
+    for (const label of ['今日','翌営業日','タスク名','担当者','タスクURL']) {
+      variables.append(button(label,'btn',()=>{
+        body.setRangeText('{{'+label+'}}',body.selectionStart,body.selectionEnd,'end');
+        body.oninput();
+        body.focus();
+      }));
+    }
+    editor.append(variables);
+  }
   const snapshot=()=>({id:source?.id||'',title:title.value,category:category.value,body:body.value});
   const original=JSON.stringify(snapshot());
   const save=()=>{
@@ -809,7 +835,7 @@ function editTemplate(source) {
   };
   draft={save,dirty:()=>JSON.stringify(snapshot())!==original};
   const actions=element('div','edit-buttons');
-  const cancel=button('キャンセル','btn',()=>leaveEditor(()=>display('templates')));
+  const cancel=button('キャンセル','btn',()=>leaveEditor(()=>display(current)));
   const submit=button('保存','primary',save);
   submit.title='個人用に保存 (Ctrl+Enter)';
   actions.append(element('span','muted',source?.shared?'共用の原本は変更されません。':'個人用テンプレートとして保存します。'),cancel,submit);
@@ -871,7 +897,7 @@ host.addEventListener('message', e=>{
     if(test) test.disabled=!data.settings.windowsNotifications;
     for(const el of page.querySelectorAll('.segment button'))
       el.setAttribute('aria-pressed',String(data.settings.vertical===(el.dataset.setting==='vertical')));
-  } else if (action==='favorite'&&current==='templates') {
+  } else if (action==='favorite'&&isLibrary(current)) {
     const scroll=filters.scrollTop;
     templateFilters();
     filters.scrollTop=scroll;

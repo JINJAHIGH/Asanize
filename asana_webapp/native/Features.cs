@@ -100,9 +100,17 @@ internal sealed partial class BrowserForm
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
                 if (signal == "\"awa.task\"") ReadTask(tab);
-                else if (signal == "\"awa.templates\"" && tab.Owner.selected == tab && tab.Owner.Visible &&
-                    await core.ExecuteScriptAsync("window.__asanaWaPageTools?.hasTarget()") == "true" &&
-                    Live(tab) && tab.Owner.selected == tab) tab.Owner.ShowHub("templates", tab);
+                else if ((signal == "\"awa.templates\"" || signal == "\"awa.comments\"" || signal == "\"awa.quick\"") &&
+                    tab.Owner.selected == tab && tab.Owner.Visible && tab.Owner.hubView == null) {
+                    bool comments = signal != "\"awa.templates\"";
+                    var anchor = Cursor.Position;
+                    string page = core.Source;
+                    string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
+                    if (await core.ExecuteScriptAsync(check) != "true" || !Live(tab) || core.Source != page ||
+                        !tab.Owner.Visible || tab.Owner.selected != tab) return;
+                    if (signal == "\"awa.quick\"") tab.Owner.ShowQuickComments(tab, anchor);
+                    else tab.Owner.ShowHub(comments ? "comments" : "templates", tab);
+                }
             } catch (Exception e) { Program.Log("page-tools " + e.GetType().Name); }
         };
     }

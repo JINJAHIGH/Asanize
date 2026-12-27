@@ -178,10 +178,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             case "タブを閉じて常駐": return "close";
             case "縦型タブ": return "vertical";
             case "すべてのウィンドウを表示": return "window-restore";
-            case "受信トレイの新着を本文付きで個別通知": return "text";
-            case "受信トレイの新着マークを通知":
-            case "Windows通知を試験": return "notification";
-            case "通知について": return "info";
+            case "コメント定型文": return "text";
             case "設定…": return "settings";
             case "Asanaを表示": return "house";
             case "終了": return "power-off";
@@ -227,7 +224,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
         int size = (int)Math.Round(14*scale);
         var rect = new Rectangle(offset + (left-size)/2 + (int)(2*scale), (item.Height-size)/2, size, size);
         var color = !item.Enabled ? SystemColors.GrayText : item.Text == "終了" ? Accent : Muted;
-        FontIcons.Draw(e.Graphics, Symbol(item.Text), rect, Tint(color, progress));
+        FontIcons.Draw(e.Graphics, item.Tag as string ?? Symbol(item.Text), rect, Tint(color, progress));
         if (item.Checked) {
             rect.X = e.ToolStrip.ClientSize.Width - size - (int)(12*scale);
             var tick = item.Enabled ? Color.FromArgb(20, 99, 218) : SystemColors.GrayText;

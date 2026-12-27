@@ -121,6 +121,42 @@ internal static class LocalDataTests
         Check(ReleaseChecks.Latest(folder)==new Version(0,10,0),"Numerical version order");
     }
 
+    static void VerifyComments(string root)
+    {
+        var paths = new StoragePaths(root, "comment", Path.Combine(root,"examples"), null);
+        var data = new LocalData(paths);
+        Check(data.Comments.Count >= 7 && data.Comments.All(t=>t.shared && !t.favorite),"Built-in comments");
+        var shared = data.Comments.Last();
+        var dash = data.Templates.First();
+        var id = data.Save(shared.id,"返信","確認","{{今日}} ありがとうございます。",true);
+        Invalid(()=>data.Save(id,"返信","確認","種類違い"),"Comment edit from Dash");
+        data.Favorite(shared.id);
+        data.RecordInsertion(dash.id);
+        data.RecordInsertion(id);
+        data.RecordInsertion(shared.id);
+        data.RecordInsertion(id);
+        data = new LocalData(paths);
+        Check(data.Recent(true).SequenceEqual(new[]{id,shared.id}) &&
+            data.Recent(false).Single()==dash.id,"Independent recent lists");
+        var quick = data.QuickComments().ToList();
+        Check(quick.Count==5 && quick[0].id==shared.id && quick[1].id==id,"Favorite then recent");
+        var copy = new LocalData(new StoragePaths(root, "second", paths.Shared, null));
+        var scope = new TransferScope {templates=true, favorites=true};
+        var file = Path.Combine(root, "comments.json");
+        data.Export(file,scope);
+        copy.Import(file,scope);
+        Check(copy.Comments.Single(t=>!t.shared).id==id && copy.Comments.Single(t=>t.favorite).id==shared.id &&
+            copy.Templates.All(t=>t.shared) && !copy.Recent(true).Any(),"Comment export and import isolation");
+        data.Delete(id);
+        Check(!new LocalData(paths).Recent(true).Contains(id),"Deleted comment in recent");
+        var folder = Path.Combine(paths.Shared,"comments");
+        Directory.CreateDirectory(folder);
+        for(int i=0;i<12;i++) File.WriteAllText(Path.Combine(folder,i+".md"),"定型文 "+i);
+        data.ReloadTemplates();
+        foreach(var t in data.Comments) data.RecordInsertion(t.id);
+        Check(data.Recent(true).Count()==10 && data.Recent(false).Single()==dash.id,"Recent limit");
+    }
+
     internal static void Run()
     {
         string root = Path.Combine(Path.GetTempPath(), "Asana-WA-data-" + Guid.NewGuid().ToString("N"));
@@ -131,6 +167,7 @@ internal static class LocalDataTests
         string file = Path.Combine(defaults, "01-test.md");
         try {
             VerifyMigration(root);
+            VerifyComments(root);
             VerifyPreferences(root);
             Directory.CreateDirectory(tool);
             var data = new LocalData(paths);

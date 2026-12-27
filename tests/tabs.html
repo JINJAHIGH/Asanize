@@ -52,4 +52,15 @@ if (location.hash === '#notifications') {
 }
 addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
 </script>
+<details ontoggle="window.__asanaWaPageTools?.refresh()">
+  <summary>コメント定型文の試験（送信なし）</summary>
+  <div class="TaskPane">
+    <div class="TaskPaneTitle"><textarea aria-label="タスク名" readonly>レビュー用の試験タスク</textarea></div>
+    <div class="TaskPaneAssignee">担当者　<span class="AssigneeToken-name">試験 太郎</span></div>
+    <div class="CommentComposer">
+      <div class="ProseMirror" contenteditable="true" aria-label="コメント" style="border:1px solid #bbb;min-height:48px;padding:6px"></div>
+      <button type="button" aria-label="感謝">感謝</button>
+    </div>
+  </div>
+</details>
 <div style="height:1800px;background:linear-gradient(white,lightblue)">スクロール保持の試験</div>

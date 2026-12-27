@@ -63,40 +63,30 @@ internal static class FeatureTests
         var core = hub.CoreWebView2;
         var bridge = session.Notifications;
         var confirm = bridge.ConfirmEnable;
-        var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
-            .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
         int confirmations = 0;
         bool approve = false;
         bridge.ConfirmEnable = (owner, message) => { confirmations++; return approve; };
         try {
             foreach (var id in new[] { "stories", "unread" }) {
-                string label = id=="stories" ? "受信トレイの新着を本文付きで個別通知" : "受信トレイの新着マークを通知";
                 string file = System.IO.Path.Combine(directory, "notify-" + id + ".enabled");
-                var item = tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Single(i=>i.Text==label);
                 string control = "document.querySelector('[data-setting="+id+"]')";
                 string value = "!pending && " + control + ".getAttribute('aria-checked')===";
                 await WaitFor(hub,value+"'false'","New subscription not initially off");
-                Check(!item.Checked && !System.IO.File.Exists(file),"Unexpected saved subscription");
+                Check(!System.IO.File.Exists(file),"Unexpected saved subscription");
 
                 approve=false;
                 await core.ExecuteScriptAsync(control + ".click()");
                 await WaitFor(hub,value+"'false'","Cancelled activation changed control");
-                Check(!item.Checked && !System.IO.File.Exists(file),"Cancelled activation persisted");
+                Check(!System.IO.File.Exists(file),"Cancelled activation persisted");
                 approve=true;
                 await core.ExecuteScriptAsync(control + ".click()");
                 await WaitFor(hub,value+"'true'","Privacy switch failed to enable");
-                Check(item.Checked && System.IO.File.ReadAllText(file)=="1","Settings to tray / disk");
-                item.PerformClick();
-                await WaitFor(hub,value+"'false'","Tray disable did not reach open popup");
-                Check(!item.Checked && !System.IO.File.Exists(file),"Tray disable did not persist");
-                item.PerformClick();
-                await WaitFor(hub,value+"'true'","Tray enable did not reach open popup");
-                Check(item.Checked && System.IO.File.Exists(file),"Tray enable did not persist");
+                Check(System.IO.File.ReadAllText(file)=="1","Settings to disk");
                 await core.ExecuteScriptAsync(control + ".click()");
                 await WaitFor(hub,value+"'false'","Privacy switch failed to disable");
-                Check(!item.Checked && !System.IO.File.Exists(file),"Settings disable did not persist");
+                Check(!System.IO.File.Exists(file),"Settings disable did not persist");
             }
-            Check(confirmations==6,"Enable confirmation missing or disabling asked unexpectedly");
+            Check(confirmations==4,"Enable confirmation missing or disabling asked unexpectedly");
             string blocked = System.IO.Path.Combine(directory,"notify-stories.enabled");
             System.IO.Directory.CreateDirectory(blocked);
             try {
@@ -104,7 +94,7 @@ internal static class FeatureTests
                 await WaitFor(hub,"!pending && !byId('alert').hidden && !data.inbox.stories && !data.inbox.unread",
                     "Failed save must keep the previous state");
             } finally { System.IO.Directory.Delete(blocked); }
-            Program.Log("verify-inbox-switch-tray-sync-confirm-cancel-persistence-failure");
+            Program.Log("verify-inbox-switch-confirm-cancel-persistence-failure");
         } finally { bridge.ConfirmEnable = confirm; }
     }
 
@@ -113,7 +103,7 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,テンプレート,情報'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,Dash テンプレート,コメント定型文,情報'", "Navigation order");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
         await WaitFor(hub, "byId('transfer').open && byId('conflicts').hidden", "Export selection");
         await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelectorAll('.group .btn')[1].click()");
@@ -180,6 +170,90 @@ internal static class FeatureTests
         Program.Log("verify-hub-privacy-template-save-favorite-edit-cancel-delete");
     }
 
+    static async Task WaitClosed(BrowserForm form, FieldInfo field)
+    {
+        for(int i=0;i<80 && field.GetValue(form)!=null;i++) await Task.Delay(30);
+        var hub=field.GetValue(form) as WebView2;
+        if(hub!=null) throw new Exception("Picker still open " + await hub.CoreWebView2.ExecuteScriptAsync("[current,pending,byId('alert').textContent]"));
+    }
+
+    static async Task<System.Windows.Forms.ContextMenuStrip> OpenQuick(BrowserForm form, WebView2 view)
+    {
+        var field=typeof(BrowserForm).GetField("quickMenu",BindingFlags.NonPublic|BindingFlags.Instance);
+        await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-comment]').click()");
+        for (int i=0;i<60;i++) {
+            await Task.Delay(40);
+            var menu=field.GetValue(form) as System.Windows.Forms.ContextMenuStrip;
+            if (menu!=null && menu.Visible) return menu;
+        }
+        throw new Exception("Quick menu missing");
+    }
+
+    static async Task VerifyInsertions(BrowserForm form, AppSession session, BrowserTab tab)
+    {
+        var field=typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
+        var core=tab.View.CoreWebView2;
+        foreach(var fixture in session.Data.Comments.Where(t=>!t.shared && t.title=="置換試験").ToArray()) session.Data.Delete(fixture.id);
+        await core.ExecuteScriptAsync(@"(()=>{
+          const pane=document.querySelector('.TaskPane');
+          pane.insertAdjacentHTML('beforeend','<div class=TaskPaneAssignee><span class=AssigneeToken-name>担当 A</span></div>'+
+            '<div class=CommentComposer><textarea id=reply>abcd</textarea><button aria-label=感謝を伝える></button></div>');
+          history.pushState({},'','/1/123/project/456/task/789?foo=1');
+          const reply=document.querySelector('#reply');
+          reply.focus();reply.setSelectionRange(1,3);
+        })()");
+        await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelector('#reply+button+[data-awa-comment] img')","Comment button not beside appreciation");
+        var menu=await OpenQuick(form,tab.View);
+        Check(menu.Items.Count==6 && menu.Items[5].Text.Contains("すべて"),"Quick menu size");
+        Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("wrong"))=="false","Dash inserted into comment");
+        menu.Items[0].PerformClick(); menu.Close();
+        await WaitFor(tab.View,"/^a.+d$/.test(document.querySelector('#reply').value) && !document.querySelector('#reply').value.includes('bc')","Selection replacement");
+        for(int i=0;i<30 && !session.Data.Recent(true).Any();i++) await Task.Delay(30);
+        Check(session.Data.Recent(true).Any(),"Quick insertion not recorded");
+        menu=await OpenQuick(form,tab.View);
+        menu.Items[5].PerformClick(); menu.Close();
+        var hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"current==='comments' && document.querySelector('.actions .primary')?.textContent==='コメントに挿入'","Arrow picker missing");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.filter')[2].click()");
+        await WaitFor(hub,"scope==='recent' && selected===data.recentComments[0]","Quick item not in recent filter");
+        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        await WaitClosed(form,field);
+        const string ctrl="document.querySelector('[data-awa-comment]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))";
+        await core.ExecuteScriptAsync(ctrl);
+        hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"current==='comments' && document.querySelector('.toolbar .primary')","Ctrl picker missing");
+        await hub.CoreWebView2.ExecuteScriptAsync(@"document.querySelector('.toolbar .primary').click();
+            document.querySelector('.editor input').value='置換試験';
+            document.querySelectorAll('.variables button').forEach(b=>b.click());
+            document.querySelector('.editor .primary').click()");
+        await WaitFor(hub,"scope==='personal' && document.querySelector('.preview-text h2')?.textContent==='置換試験'","Comment save failed");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
+        await WaitClosed(form,field);
+        await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.asana-wa.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
+        var comment=session.Data.Recent(true).First();
+        Check(comment.StartsWith("comment:personal:"),"Comment insertion order");
+        await core.ExecuteScriptAsync(ctrl);
+        hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"document.querySelector('.actions .primary')","Stale picker");
+        await core.ExecuteScriptAsync("document.querySelector('#reply').value='changed'");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
+        await WaitFor(hub,"!pending && !byId('alert').hidden","Stale target accepted");
+        Check(session.Data.Recent(true).First()==comment,"Rejected paste recorded");
+        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        await WaitClosed(form,field);
+        session.Data.Delete(comment);
+        await core.ExecuteScriptAsync("history.back()");
+        await WaitFor(tab.View,"location.pathname==='/tabs.html'","Unable to restore test URL");
+        await core.ExecuteScriptAsync("document.querySelector('[data-awa-dash]').click()");
+        hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')","Dash target");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
+        await WaitClosed(form,field);
+        Check(session.Data.Recent(false).First()==session.Data.Templates.First().id,"Dash recent order");
+        await WaitFor(tab.View,"document.querySelector('.CopilotInputObjectiveCard-input').innerText.length>10 && document.querySelector('#reply').value==='changed'","Dash paste isolation");
+        Program.Log("verify-comment-quick-ctrl-variables-stale-dash-recents");
+    }
+
     internal static async Task Verify(BrowserForm form, AppSession session)
     {
         const string story = "https://app.asana.com/1/123/inbox/345/item/67/story/89";
@@ -207,6 +281,7 @@ internal static class FeatureTests
         Check(tab.Header.Text=="タスク A","Task name from open details not reflected");
         Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-awa-dash]').length===1 && !document.querySelector('.CommentComposer [data-awa-dash]')")=="true","Dash not isolated");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("test"))=="false","Insertion without a target was allowed");
+        await VerifyInsertions(form,session,tab);
         await core.ExecuteScriptAsync("document.querySelector('#featuresFixture').remove(); document.title="+old);
         await Task.Delay(550);
         Check(tab.Header.Text!="タスク A", "Task name not reset");
@@ -219,8 +294,8 @@ internal static class FeatureTests
         foreach (var label in new[] { "受信トレイの新着を本文付きで個別通知", "受信トレイの新着マークを通知",
                                       "Windows通知を試験", "通知について" }) {
             Check(!commands.Any(i => i.Text == label), "Notification command left on the tab bar");
-            Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Count(i => i.Text == label) == 1,
-                "Missing or duplicate tray command");
+            Check(tray.Items.Cast<System.Windows.Forms.ToolStripItem>().Count(i => i.Text == label) == 0,
+                "Unexpected tray command");
         }
         var field = typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         Check(Program.TestMode, "Expected isolated settings");
@@ -244,6 +319,8 @@ internal static class FeatureTests
         hub = await WaitForPopup(form, field);
         await WaitFor(hub, "byId('heading').textContent==='Dash テンプレート' && byId('nav').hidden && byId('back-settings').hidden && document.querySelector('.template-title') && !document.querySelector('.actions .primary')",
             "Tab menu did not open standalone template management");
+        await hub.CoreWebView2.ExecuteScriptAsync("document.querySelectorAll('.filter')[2].click()");
+        await WaitFor(hub,"scope==='recent' && selected===data.recentDash[0] && !selected.startsWith('comment:')","Dash recent items");
         await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
         for(int i=0;i<50 && field.GetValue(form)!=null;i++) await Task.Delay(30);
         Check(field.GetValue(form)==null && tab.View.Enabled,"Tab menu template popup did not close");

@@ -45,6 +45,9 @@ foreach ($name in @('hub.html', 'features.js')) {
 foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
     $options += ('/resource:"{0}",templates.{1}' -f $file.FullName, $file.Name)
 }
+foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates/comments') -File -Filter '*.md')) {
+    $options += ('/resource:"{0}",comments.{1}' -f $file.FullName, $file.Name)
+}
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.CompilerOptions = ($options -join ' ') + ' /target:winexe'
 $parameters.GenerateExecutable = $true

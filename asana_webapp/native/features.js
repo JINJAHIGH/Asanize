@@ -7,21 +7,61 @@
     let pending = null, last = '', timer;
     const cards = '.CopilotInputObjectiveCard-container';
     const editors = '.CopilotInputObjectiveCard-input [contenteditable="true"],.CopilotInputObjectiveCard-input textarea';
-    function visible(el) { return el?.isConnected && el.getClientRects().length > 0; }
-    function taskName() {
-        const el = document.querySelector('.TaskPane .TaskPaneTitle textarea, .TaskPane textarea[aria-label="タスク名"], .TaskPane textarea[aria-label="Task name"], .TaskPaneTitle [contenteditable="true"]');
-        if (!visible(el) || document.activeElement === el) return '';
+    function visible(el) { return el?.isConnected && !el.closest('details:not([open])') && el.getClientRects().length > 0; }
+    function taskName(root=document) {
+        const el = [...root.querySelectorAll('.TaskPaneTitle textarea, textarea[aria-label="タスク名"], textarea[aria-label="Task name"], .TaskPaneTitle [contenteditable="true"]')]
+            .find(node=>visible(node) && (root!==document || node.closest('.TaskPane')));
+        if (!el || (root===document && document.activeElement === el)) return '';
         return (el.value || el.innerText || '').trim().slice(0, 512);
     }
+    function expand(text,card) {
+        const pane=card.closest('.TaskPane') || card.closest('[role="dialog"]') || card;
+        const assignee=pane.querySelector('.TaskPaneAssignee .AssigneeToken-name,.TaskPaneAssignee .Token-name,[data-testid="task-assignee-name"]') ||
+            pane.querySelector('.TaskPaneAssignee [class*="AssigneeToken"],.TaskPaneAssignee [class*="UserToken"],.TaskPaneAssignee .Avatar');
+        const today=new Date(), next=new Date(today);
+        do { next.setDate(next.getDate()+1); } while (next.getDay()===0 || next.getDay()===6);
+        const format=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('/');
+        const values={
+            今日:format(today), 翌営業日:format(next), タスク名:taskName(pane),
+            担当者:visible(assignee) ? (assignee.innerText || assignee.getAttribute('aria-label') || assignee.title || '').trim() : '',
+            タスクURL:/^\/(?:1\/\d+\/(?:[^/]+\/)*(?:task|item)\/\d+|0\/\d+\/\d+)(?:\/|$)/.test(location.pathname) ?
+                location.origin+location.pathname : ''
+        };
+        let missing='';
+        const result=text.replace(/\{\{(今日|翌営業日|タスク名|担当者|タスクURL)\}\}/g,(_,name)=>{
+            if (!values[name] && !missing) missing=name;
+            return values[name];
+        });
+        return missing ? {missing} : result;
+    }
     const contents = el => el instanceof HTMLTextAreaElement ? el.value : el.innerText;
-    function begin(button) {
-        const card = button.closest(cards);
-        const editor = card?.querySelector(editors);
+    const commentEditors='[contenteditable="true"],textarea';
+    const composer='.CommentComposer,.CommentComposerV2,.CommentOnlyComposer,[class*="CommentComposer-"],[class*="CommentOnlyComposer-"],[class*="CommentInput"],[class*="CommentEditor"]';
+    function commentTarget(anchor) {
+        // Search outwards only to the nearest editor group. Never fall through to
+        // another comment, task title, task description or Dash input.
+        for (let card=anchor.parentElement, i=0; card && i<9; card=card.parentElement,i++) {
+            if (card.matches('.TaskPane,body,main,[role="dialog"],'+cards)) break;
+            const inputs=[...card.querySelectorAll(commentEditors)].filter(el=>visible(el) &&
+                !el.closest('.TaskPaneTitle,.TaskPaneDescription,'+cards));
+            if (inputs.length>1) return null;
+            const editor=inputs[0];
+            if (editor && (card.matches(composer) || anchor.closest(composer) || editor.closest(composer) ||
+                /コメント|comment/i.test([editor.getAttribute('aria-label'),editor.getAttribute('data-placeholder'),editor.placeholder].join(' ')) ||
+                editor.matches('.ProseMirror,[role="textbox"]')))
+                return {card,editor};
+        }
+        return null;
+    }
+    function begin(button,comments,full) {
+        const target=comments ? commentTarget(button) : null;
+        const card = comments ? target?.card : button.closest(cards);
+        const editor = comments ? target?.editor : card?.querySelector(editors);
         if (!visible(editor)) return;
         const s = window.getSelection();
         const range = s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.getRangeAt(0).cloneRange() : null;
-        pending = { editor, card, range, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
-        window.chrome.webview.postMessage('awa.templates');
+        pending = { editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
+        window.chrome.webview.postMessage(comments ? full ? 'awa.comments' : 'awa.quick' : 'awa.templates');
     }
     function decorate(card) {
         const at = card.querySelector('.CopilotInputObjectiveCard-inputActions .AtMentionIcon')?.closest('button,[role="button"]') ||
@@ -30,14 +70,18 @@
         const old = card.querySelector('[data-awa-dash]');
         if (old && old.previousElementSibling === at) return;
         if (old) old.remove();
+        addButton(at,false);
+    }
+    function addButton(at,comments) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.dataset.awaDash = 'templates';
-        btn.title = 'プロンプトテンプレート';
-        btn.setAttribute('aria-label', btn.title);
-        btn.setAttribute('aria-haspopup','dialog');
-        const size = at.offsetWidth || 28;
-        const glyph = Math.round(at.querySelector('svg')?.getBoundingClientRect().width || 16);
+        if (comments) btn.dataset.awaComment='templates';
+        else btn.dataset.awaDash='templates';
+        btn.title = comments ? 'コメント定型文（Ctrl+クリックですべて表示）' : 'プロンプトテンプレート';
+        btn.setAttribute('aria-label', comments ? 'コメント定型文' : btn.title);
+        btn.setAttribute('aria-haspopup',comments?'menu':'dialog');
+        const size = comments ? Math.max(24,Math.min(32,at.offsetHeight)) : at.offsetWidth || 28;
+        const glyph = comments ? 17 : Math.round(at.querySelector('svg')?.getBoundingClientRect().width || 16);
         Object.assign(btn.style,{display:'inline-flex',flex:'0 0 auto',alignItems:'center',justifyContent:'center',
             width:size+'px',height:(at.offsetHeight || size)+'px',border:'none',borderRadius:'6px',padding:'0',
             cursor:'pointer',backgroundColor:'transparent',boxSizing:'border-box'});
@@ -47,20 +91,48 @@
         btn.onmouseenter = () => btn.style.backgroundColor = 'rgba(127,127,145,.15)';
         btn.onmouseleave = () => btn.style.backgroundColor = 'transparent';
         btn.onmousedown = e => e.preventDefault();
-        btn.onclick = e => {e.preventDefault();e.stopPropagation();if(e.isTrusted)begin(btn);};
+        btn.addEventListener('click',e=>{
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,e.ctrlKey);
+        });
         at.insertAdjacentElement('afterend',btn);
+    }
+    function decorateComments() {
+        const keep=new Set();
+        const candidates=document.querySelectorAll('[aria-label*="感謝"],[title*="感謝"],[aria-label*="appreciat" i],[title*="appreciat" i],'+
+            '[aria-label*="kudos" i],[class*="Appreciation"],[class*="Celebration"],[class*="Composer"] button,[class*="Composer"] [role="button"]');
+        for (const el of candidates) {
+            const at=el.closest('button,[role="button"]') || el.querySelector('button,[role="button"]') ||
+                (el.matches('[tabindex],[class*="AppreciationButton"]') ? el : null);
+            if (!visible(at) || at.closest('[contenteditable="true"]') || at.dataset.awaComment) continue;
+            const label=[el.getAttribute('aria-label'),el.title,at.getAttribute('aria-label'),at.title,at.textContent,el.getAttribute('class')].join(' ');
+            if (!/感謝|appreciat|kudos/i.test(label) || !commentTarget(at)) continue;
+            if (!at.nextElementSibling?.hasAttribute('data-awa-comment')) addButton(at,true);
+            keep.add(at.nextElementSibling);
+        }
+        document.querySelectorAll('[data-awa-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
     function inspect() {
         timer = undefined;
         document.querySelectorAll(cards).forEach(decorate);
+        decorateComments();
         const state = location.pathname + '|' + taskName();
         if (state !== last) { last = state; window.chrome.webview.postMessage('awa.task'); }
     }
     function refresh() { if (timer === undefined) timer = setTimeout(inspect, 140); }
-    function insert(text) {
+    function hasTarget(comments) {
+        return pending?.comments===comments && pending.url===location.href && visible(pending.editor) &&
+            pending.card.contains(pending.editor) && pending.editor.matches(comments?commentEditors:editors) &&
+            contents(pending.editor)===pending.text;
+    }
+    function insert(text,comments) {
         const p = pending;
-        if (!p || p.url !== location.href || !visible(p.editor) || !p.card.contains(p.editor) ||
-            contents(p.editor) !== p.text || !p.editor.matches(editors)) return false;
+        if (!hasTarget(comments)) return false;
+        if (comments) {
+            text=expand(text,p.card);
+            if (text.missing) return text.missing;
+        }
         const el = p.editor;
         el.focus();
         if (el instanceof HTMLTextAreaElement) {
@@ -86,9 +158,10 @@
         if (changed) pending = null;
         return changed;
     }
-    const api = {refresh,taskName,insert,hasTarget:()=>pending?.url===location.href&&!!visible(pending.editor)};
+    const api = {refresh,taskName,insert,hasTarget};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
+    document.addEventListener('focusin',refresh,true);
     document.addEventListener('focusout',refresh,true);
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
