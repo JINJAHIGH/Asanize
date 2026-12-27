@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.2.0")]
-[assembly: AssemblyFileVersion("0.6.2.0")]
+[assembly: AssemblyVersion("0.6.3.0")]
+[assembly: AssemblyFileVersion("0.6.3.0")]
 
 internal static class Program
 {
@@ -191,7 +191,7 @@ internal sealed partial class BrowserForm : Form
                     testHome += "#notifications";
                 }
                 if (!detached) {
-                    session.Notifications.StartApi(environment, session.OpenNotice);
+                    session.Notifications.StartApi(environment, session.OpenNotice, session.CurrentWindow);
                     await OpenStartupPages();
                 }
                 if (!closing) { plus.Enabled = true; Program.Signal(false); }
@@ -201,7 +201,12 @@ internal sealed partial class BrowserForm : Form
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
             if (!closing && !exitRequested && e.CloseReason == CloseReason.UserClosing)
-            { e.Cancel = true; HideToTray(); return; }
+            {
+                e.Cancel = true;
+                if (OAuthVisible) oauth.Cancel();
+                HideToTray();
+                return;
+            }
             if (!closing && tabs.Count > 0)
             {
                 e.Cancel = true;
@@ -225,7 +230,9 @@ internal sealed partial class BrowserForm : Form
     {
         if (closing) return;
         Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Activate(); if (selected != null && !selected.Closed) selected.View.Focus();
+        Activate();
+        if (OAuthVisible) oauth.Focus();
+        else if (selected != null && !selected.Closed) selected.View.Focus();
         Program.Log("window-shown");
     }
 
@@ -643,7 +650,7 @@ internal sealed partial class BrowserForm : Form
 
     internal int DropIndex(Point screenPoint)
     {
-        if (!UiTheme.Tabs) return -1;
+        if (!UiTheme.Tabs || OAuthVisible) return -1;
         if (closing || windowClosePending || groupClosing || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
         if (!header.ClientRectangle.Contains(header.PointToClient(screenPoint))) return -1;
         Point point = strip.PointToClient(screenPoint);
@@ -701,7 +708,7 @@ internal sealed partial class BrowserForm : Form
 
     bool QueueShortcut(Keys keys)
     {
-        if (hubView != null) return false;
+        if (OAuthVisible || hubView != null) return false;
         Keys key = keys & Keys.KeyCode;
         bool ctrl = (keys & Keys.Control) != 0, shift = (keys & Keys.Shift) != 0;
         if (!UiTheme.Tabs && ctrl && (key == Keys.Tab || (key >= Keys.D1 && key <= Keys.D9))) return true;
@@ -728,6 +735,10 @@ internal sealed partial class BrowserForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (OAuthVisible && (keyData == Keys.Escape || keyData == (Keys.Control | Keys.W))) {
+            oauth.Cancel();
+            return true;
+        }
         if (hubView != null) return base.ProcessCmdKey(ref msg, keyData);
         return QueueShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData);
     }

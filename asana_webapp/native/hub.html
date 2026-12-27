@@ -1033,7 +1033,7 @@ function settingsPage() {
     toggle(shortcuts,'dashIcon','layer-group','indigo','Dash 入力欄にテンプレートアイコンを表示','「@」の横から Dash テンプレートを選択');
     toggle(shortcuts,'commentIcon','comment','green','コメント入力欄に定型文アイコンを表示','「感謝」の横からコメント定型文を選択');
     const extras=group('その他');
-    toggle(extras,'tripleCelebration','starFilled','orange','完了時のアニメーションを3倍にする','タスクの完了時に3羽のキャラクターが画面を横切ります',!data.settings.animations);
+    toggle(extras,'tripleCelebration','starFilled','orange','タスク完了時に5体のキャラクターを表示する','虹の軌跡を描きながら、左下から右上へ順番に飛びます',!data.settings.animations);
     toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
     return;
   }

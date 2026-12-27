@@ -208,7 +208,7 @@
         pending = null;
         return true;
     }
-    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons,configureEffects};
+    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons,configureEffects,loadCelebrations};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener('focusin',refresh,true);

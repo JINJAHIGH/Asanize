@@ -126,6 +126,53 @@ internal static class FeatureTests
         } finally { bridge.ConfirmEnable = confirm; }
     }
 
+    static async Task VerifyOAuthOverlay(WebView2 hub, AppSession session)
+    {
+        var owner = (BrowserForm)hub.FindForm();
+        int forms = System.Windows.Forms.Application.OpenForms.Count;
+        var prompt = OAuthWindow.Prompt(owner, await session.EnvironmentAsync(), new OAuthRequest("123"),
+            System.Threading.CancellationToken.None);
+        for (int i=0; i<150 && !owner.OAuthVisible && !prompt.IsCompleted; i++) await Task.Delay(40);
+        if (prompt.IsCompleted) await prompt;
+        var overlay = owner.Controls.OfType<OAuthWindow>().Single();
+        Check(owner.OAuthVisible && overlay.Visible && !hub.Enabled && hub.Visible &&
+            owner.Controls.GetChildIndex(overlay)==0 && overlay.Bounds==owner.ClientRectangle &&
+            forms==System.Windows.Forms.Application.OpenForms.Count, "OAuth must cover settings in the same window");
+        Check(Math.Abs(overlay.Card.Left*2+overlay.Card.Width-overlay.Width)<=1 &&
+            Math.Abs(overlay.Card.Top*2+overlay.Card.Height-overlay.Height)<=1, "OAuth popup not centered");
+        using (var expected = session.Icon.ToBitmap()) {
+            var actual = (System.Drawing.Bitmap)overlay.AppIcon.Image;
+            Check(overlay.AppIcon.Visible && actual.Size==expected.Size, "OAuth popup icon hidden or wrong size");
+            for (int y=0; y<expected.Height; y++)
+                for (int x=0; x<expected.Width; x++)
+                    Check(actual.GetPixel(x,y)==expected.GetPixel(x,y), "OAuth popup icon differs from EXE");
+        }
+        var auth = overlay.Card.Controls.OfType<WebView2>().Single();
+        Check(auth.CoreWebView2.Source.StartsWith("https://tests.asana-wa.invalid/") &&
+            await auth.CoreWebView2.ExecuteScriptAsync("!window.__asanaWaPageTools && !window.data")=="true",
+            "OAuth WebView must be separate from settings and page tools");
+        await auth.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('awa.oauth.action')");
+        for (int i=0; i<20 && owner.OAuthVisible; i++) await Task.Delay(30);
+        Check(!owner.OAuthVisible && hub.Enabled && !prompt.IsCompleted, "OAuth did not hide after interaction");
+        for (int i=0; i<80 && !owner.OAuthVisible; i++) await Task.Delay(40);
+        Check(owner.OAuthVisible && overlay.Visible, "Additional OAuth step did not reopen in place");
+        overlay.CloseButton.PerformClick();
+        Check(await prompt==null && !owner.OAuthVisible && overlay.IsDisposed && hub.Enabled &&
+            !owner.Controls.OfType<OAuthWindow>().Any() && owner.OAuthBackdrop==null,
+            "OAuth popup close lost settings or left modal state behind");
+        await WaitFor(hub, "current==='notifications' && !!byId('api-test')", "Settings page changed after OAuth");
+        var retry = OAuthWindow.Prompt(owner, await session.EnvironmentAsync(), new OAuthRequest("123"),
+            System.Threading.CancellationToken.None);
+        for (int i=0; i<150 && !owner.OAuthVisible && !retry.IsCompleted; i++) await Task.Delay(40);
+        Check(owner.OAuthVisible, "Second OAuth popup missing");
+        owner.Close();
+        Check(await retry==null && !owner.Visible && !owner.IsDisposed && !owner.OAuthVisible && hub.Enabled,
+            "Closing the app during OAuth must cancel it and keep the window in the tray");
+        owner.Reveal();
+        await WaitFor(hub, "current==='notifications' && !!byId('api-test')", "Settings lost after tray restore");
+        Program.Log("verify-oauth-overlay-icon-hide-restore-cancel");
+    }
+
     static async Task VerifyApiPanel(WebView2 hub)
     {
         Check(Program.TestMode, "API settings must run in test mode");
@@ -173,6 +220,7 @@ internal static class FeatureTests
         await WaitFor(hub, "document.querySelector('[data-setting=testNotification]') && document.querySelector('[data-setting=aboutNotifications]') && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
             "Notification tools or Font Awesome icons missing");
         await VerifyApiPanel(hub);
+        await VerifyOAuthOverlay(hub, session);
         await VerifyInboxSwitches(hub,session);
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=aboutNotifications]').click()");
         await WaitFor(hub, "document.querySelector('#notice').open && document.querySelector('#notice-text').textContent.includes('プライバシーモード')",
@@ -570,6 +618,73 @@ internal static class FeatureTests
         }
     }
 
+    static async Task CheckCelebration(WebView2 view)
+    {
+        await WaitFor(view, @"document.querySelectorAll('[data-awa-celebration]').length===5",
+            "Missing completion characters");
+        string result=await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
+            const group=[...document.querySelectorAll('[data-awa-celebration]')];
+            let last=-1;
+            for (const el of group) {
+                const art=el.shadowRoot?.querySelectorAll('canvas');
+                const bands=el.shadowRoot?.querySelectorAll('svg path');
+                const motion=el.getAnimations()[0]?.effect;
+                if (art?.length!==2 || bands?.length!==6 || !motion ||
+                    !art[1].getAnimations().length || getComputedStyle(el).pointerEvents!=='none' ||
+                    getComputedStyle(el.shadowRoot.querySelector('svg')).maskImage==='none') return 'static';
+                const delay=motion.getTiming().delay;
+                if (delay<=last) return 'timing';
+                last=delay;
+                const frames=motion.getKeyframes();
+                const start=new DOMMatrix(frames[0].transform),end=new DOMMatrix(frames.at(-1).transform);
+                if (start.m41>=0 || end.m41<=innerWidth || end.m42>=start.m42) return 'direction';
+                for (const layer of art) {
+                    const data=layer.getContext('2d').getImageData(0,0,layer.width,layer.height).data;
+                    let solid=0;
+                    for(let i=3;i<data.length;i+=4) if(data[i]>240) solid++;
+                    if(data[3] || solid<1000 || solid>layer.width*layer.height*.7) return 'matte '+el.dataset.awaCelebration+' '+solid+' '+data[3]+' '+(layer===art[0]);
+                }
+            }
+            return group.map(el=>el.dataset.awaCelebration).join(',');
+        })()");
+        Check(result.Trim('"')=="phoenix,narwhal,otter,yeti,unicorn","Invalid artwork or motion: "+result);
+    }
+
+    // Optional visual regression samples of the synthetic test page only.
+    static async Task CaptureCelebrations(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+    {
+        const string setup=@"(()=>{
+            const layer=document.createElement('style');
+            layer.id='fixture-background';
+            document.head.append(layer);
+            const group=document.querySelectorAll('[data-awa-celebration]');
+            const instant=group[0].getAnimations()[0].effect.getTiming().duration*.72;
+            for (const el of group) {
+                for(const a of [...el.getAnimations(),...el.shadowRoot.getAnimations()]) {
+                    a.pause();
+                    a.currentTime=instant;
+                }
+            }
+        })()";
+        await core.ExecuteScriptAsync(setup);
+        foreach (var theme in new[]{"light","dark"}) {
+            string color=theme=="dark" ? "#222634" : "#ffffff";
+            await core.ExecuteScriptAsync("document.getElementById('fixture-background').textContent="+
+                    "'body>*:not([data-awa-celebration]){visibility:hidden!important} :root{background:"+color+"!important;overflow:hidden}'");
+            await Task.Delay(100);
+            var file=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"celebration-"+theme+".png");
+            using (var output=System.IO.File.Create(file))
+                await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,output);
+            using (var frame=new System.Drawing.Bitmap(file))
+                Check(frame.GetPixel(2,2).ToArgb()==System.Drawing.ColorTranslator.FromHtml(color).ToArgb(),
+                    "Wrong background for "+theme+" screenshot");
+        }
+        await core.ExecuteScriptAsync(@"document.getElementById('fixture-background').remove();
+            document.querySelectorAll('[data-awa-celebration]').forEach(el=>{
+                for(const a of [...el.getAnimations(),...el.shadowRoot.getAnimations()]) a.play();
+            })");
+    }
+
     static async Task VerifyEffects(WebView2 view)
     {
         var core=view.CoreWebView2;
@@ -588,20 +703,38 @@ internal static class FeatureTests
         Check(await core.ExecuteScriptAsync("!document.querySelector('[data-awa-rocket]')")=="true","Unexpected default send effect");
         await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,true,true)");
         await WaitFor(view,"document.querySelector('#mockSend [data-awa-rocket]')","Rocket missing");
+        await core.ExecuteScriptAsync(@"(()=>{
+            const task=document.querySelector('#mockTask');
+            const removed=task.cloneNode(true);
+            removed.removeAttribute('id');task.after(removed);
+            removed.onclick=()=>removed.remove();
+            removed.click();
+            task.ariaLabel='未完了にする';
+            task.onclick=()=>task.ariaLabel='完了にする';
+            task.click();
+            task.onclick=()=>task.ariaLabel='未完了にする';
+        })()");
+        await Task.Delay(200);
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-awa-celebration]')")=="true",
+            "Opening a page, removing a control or undoing completion triggered a celebration");
         await core.ExecuteScriptAsync("document.querySelector('#mockSend').click();document.querySelector('#mockTask').click()");
-        await WaitFor(view,"document.querySelectorAll('[data-awa-celebration]').length===3 && document.querySelectorAll('[data-awa-effect]').length>3",
+        await WaitFor(view,"document.querySelectorAll('[data-awa-celebration]').length===5 && document.querySelectorAll('[data-awa-effect]').length>5",
             "Missing rocket smoke or completion effects");
+        await CheckCelebration(view);
+        if (System.Environment.GetEnvironmentVariable("ASANA_WA_FRAME_CHECK")=="1") await CaptureCelebrations(core);
         await Task.Delay(3100);
-        await WaitFor(view,"document.querySelector('[data-awa-effect]') && !document.querySelector('[data-awa-celebration]')","Landing missing");
+        await WaitFor(view,"document.querySelector('[data-awa-effect]:not([data-awa-celebration])')","Landing missing");
         await WaitFor(view,"!document.querySelector('[data-awa-effect]') && !document.querySelector('[data-awa-rocket]').style.opacity",
             "Rocket did not return");
-        await core.ExecuteScriptAsync(@"document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click()");
+        await core.ExecuteScriptAsync(@"document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click();
+            document.querySelector('#mockTask').ariaLabel='完了にする';document.querySelector('#mockTask').click()");
         await WaitFor(view,"document.querySelector('[data-awa-effect]')","Repeated launch missing");
+        await CheckCelebration(view);
         await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(false,true,true)");
         Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-awa-rocket],[data-awa-effect]') &&
             !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
         await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,false,false)");
-        Program.Log("verify-rocket-smoke-landing-interrupt-triple-celebration");
+        Program.Log("verify-rocket-smoke-landing-interrupt-five-celebrations");
     }
 
     static async Task VerifyInsertions(BrowserForm form, AppSession session, BrowserTab tab)

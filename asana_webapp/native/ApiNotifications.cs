@@ -36,13 +36,13 @@ internal sealed class ApiNotifications : IDisposable
         timer.Tick += async delegate { await Poll(); };
     }
 
-    internal static ApiNotifications Create(CoreWebView2Environment env, Action<ApiNotice> send)
+    internal static ApiNotifications Create(CoreWebView2Environment env, Action<ApiNotice> send, Func<BrowserForm> owner)
     {
         // The Add-Type executable has no targetFramework app.config.
         System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
         var store = new OAuthStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Asana-WA", "OAuth"));
-        var api = new AsanaApi(store, (flow, token) => OAuthWindow.Prompt(env, flow, token),
+        var api = new AsanaApi(store, (flow, token) => OAuthWindow.Prompt(owner(), env, flow, token),
             new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         return new ApiNotifications(store, api, send);
     }
@@ -97,7 +97,7 @@ internal sealed class ApiNotifications : IDisposable
         if (disposed) return false;
         bool prompting = false;
         try {
-            if (!connected) Status = "認証中・必要な場合は専用画面でログイン、許可してください";
+            if (!connected) Status = "認証中・必要な場合はポップアップでログインし、アクセスを許可してください";
             try {
                 await api.Connect(false, lifetime.Token);
             } catch (ApiFailure failure) {
@@ -108,7 +108,7 @@ internal sealed class ApiNotifications : IDisposable
                 connected = false;
                 ResetPolling();
                 if (api.GrantRejected || NeedsReconnect) {
-                    Status = "Asana APIに再接続中です。専用画面でアクセスを許可してください";
+                    Status = "Asana APIに再接続中です。ポップアップでアクセスを許可してください";
                     ShowReconnect(true, true);
                 }
                 await api.Connect(true, lifetime.Token);

@@ -46,6 +46,7 @@ internal sealed class NotificationBridge : IDisposable
     readonly string option, storiesOption;
     readonly StoragePaths paths;
     CoreWebView2Environment apiEnvironment;
+    Func<BrowserForm> apiOwner;
     Action<string> openNotice;
     ApiNotifications api;
     bool disconnected;
@@ -54,10 +55,11 @@ internal sealed class NotificationBridge : IDisposable
     internal bool Reconnecting { get { return api != null && api.Reconnecting; } }
     internal string ApiStatus { get { return api == null ? (Program.TestMode ? "試験モード・外部通信なし" : "準備中") : api.Status; } }
 
-    internal void StartApi(CoreWebView2Environment environment, Action<string> open)
+    internal void StartApi(CoreWebView2Environment environment, Action<string> open, Func<BrowserForm> owner)
     {
         if (Program.TestMode || api != null) return;
         apiEnvironment = environment;
+        apiOwner = owner;
         openNotice = open;
         ConnectApi(false);
     }
@@ -66,7 +68,7 @@ internal sealed class NotificationBridge : IDisposable
     {
         if (api == null || disconnected) {
             if (apiEnvironment == null) return;
-            AttachApi(ApiNotifications.Create(apiEnvironment, DeliverApi));
+            AttachApi(ApiNotifications.Create(apiEnvironment, DeliverApi, apiOwner));
         }
         if (api.RateLimited || api.Reconnecting) return;
         api.Start(storiesEnabled, manual);

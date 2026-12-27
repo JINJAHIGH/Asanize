@@ -20,7 +20,10 @@ internal sealed partial class BrowserForm
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
     static readonly string Mark = "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("app.notification-color.png"));
-    static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js")).Replace("__ICON__", Mark)
+    static readonly Lazy<string> CelebrationSheet = new Lazy<string>(() =>
+        "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("celebrations.png")));
+    static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js"))
+        .Replace("__ICON__", Mark)
         .Replace("__ORIGIN__", Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com");
     static byte[] ResourceBytes(string name)
     {
@@ -39,7 +42,7 @@ internal sealed partial class BrowserForm
         Activated += delegate {
             if (closing || IsDisposed) return;
             BeginInvoke(new Action(delegate {
-                if (closing || IsDisposed || !Visible || hubView != null) return;
+                if (closing || IsDisposed || !Visible || hubView != null || OAuthVisible) return;
                 if (selected != null) RecordVisit(selected);
                 CheckClipboard();
             }));
@@ -78,7 +81,7 @@ internal sealed partial class BrowserForm
         bool pending = notifications.Reconnecting;
         apiBanner.BackColor = UiTheme.Dark ? Color.FromArgb(68, 50, 28) : Color.FromArgb(255, 244, 212);
         apiMessage.ForeColor = UiTheme.Dark ? Color.FromArgb(255, 227, 166) : Color.FromArgb(99, 57, 6);
-        apiMessage.Text = pending ? "専用ウィンドウでAsanaへのアクセスを許可してください。" :
+        apiMessage.Text = pending ? "ポップアップでAsanaへのアクセスを許可してください。" :
             "Asana APIの認証が必要です。";
         reconnect.Text = pending ? "接続中…" : "再接続";
         reconnect.Enabled = !pending;
@@ -145,6 +148,11 @@ internal sealed partial class BrowserForm
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
                 if (signal == "\"awa.task\"") { ReadTask(tab); return; }
+                // Only send the sprite sheet when a task is first completed in this document.
+                if (signal == "\"awa.celebrations\"") {
+                    await core.ExecuteScriptAsync("window.__asanaWaPageTools?.loadCelebrations('" + CelebrationSheet.Value + "')");
+                    return;
+                }
                 var owner = tab.Owner;
                 if (owner.selected != tab || !owner.Visible || owner.hubView != null) return;
                 if (signal == "\"awa.dismissTemplateMenu\"") { owner.DismissTemplateMenu(); return; }

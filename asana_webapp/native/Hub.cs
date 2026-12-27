@@ -46,7 +46,7 @@ internal sealed partial class BrowserForm
 
     internal async void ShowHub(string page, BrowserTab target = null)
     {
-        if (hubView != null || closing || session.Exiting || environment == null) return;
+        if (OAuthVisible || hubView != null || closing || session.Exiting || environment == null) return;
         hubPage = page;
         hubTarget = target;
         var view = hubView = new WebView2 { Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
@@ -111,7 +111,9 @@ internal sealed partial class BrowserForm
                         header.Enabled = content.Enabled = false;
                         if (clipboardBar != null) clipboardBar.Enabled = false;
                         view.Bounds = ClientRectangle;
-                        view.Visible = true; view.BringToFront(); view.Focus();
+                        view.Visible = true;
+                        if (OAuthVisible) { view.Enabled = false; oauth.BringToFront(); }
+                        else { view.BringToFront(); view.Focus(); }
                         break;
                     case "startup": session.Startup.Set(request.enabled); break;
                     case "check": CheckRelease(view); return;
@@ -389,7 +391,7 @@ internal sealed partial class BrowserForm
         var current = hubView;
         if (current == null) return;
         hubView = null; hubTarget = null; backdrop = null; pendingHistory = null;
-        if (!closing && !IsDisposed) {
+        if (!closing && !IsDisposed && !OAuthVisible) {
             header.Enabled = content.Enabled = true;
             if (clipboardBar != null) clipboardBar.Enabled = true;
         }

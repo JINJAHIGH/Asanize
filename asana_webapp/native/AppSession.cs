@@ -159,9 +159,14 @@ internal sealed partial class AppSession : ApplicationContext
 
     internal BrowserForm Reveal()
     {
-        var window = recent != null && !recent.IsDisposed ? recent : Windows.LastOrDefault();
+        var window = CurrentWindow();
         if (window != null) window.Reveal();
         return window;
+    }
+
+    internal BrowserForm CurrentWindow()
+    {
+        return recent != null && !recent.IsDisposed ? recent : Windows.LastOrDefault();
     }
 
     internal async void OpenNotice(string url)

@@ -427,21 +427,9 @@ internal static class TransferTests
         Program.Log("verify-synthetic-inbox-stories-and-linkless-compact-feed");
     }
 
-    static async Task VerifyOAuth(CoreWebView2 core, Icon appIcon)
+    static async Task VerifyOAuth(CoreWebView2 core)
     {
         var flow = new OAuthRequest("123");
-        // Construct the actual popup without starting authorization or loading a remote page.
-        using (var popup = new OAuthWindow(flow)) {
-            Check(popup.ShowIcon && popup.Icon != null, "OAuth popup icon hidden");
-            using (var expected = appIcon.ToBitmap())
-            using (var actual = popup.Icon.ToBitmap()) {
-                Check(actual.Size == expected.Size, "OAuth popup icon size");
-                for (int y = 0; y < expected.Height; y++)
-                    for (int x = 0; x < expected.Width; x++)
-                        Check(actual.GetPixel(x, y) == expected.GetPixel(x, y), "OAuth popup icon differs from EXE");
-            }
-        }
-        Program.Log("verify-oauth-popup-icon");
         var args = System.Web.HttpUtility.ParseQueryString(new Uri(flow.Url).Query);
         using (var sha = System.Security.Cryptography.SHA256.Create()) {
             var challenge = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(flow.Verifier)))
@@ -490,7 +478,7 @@ internal static class TransferTests
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
         await AsanaApiTests.Run(session);
-        await VerifyOAuth(Tabs(first)[0].View.CoreWebView2, session.Icon);
+        await VerifyOAuth(Tabs(first)[0].View.CoreWebView2);
         LocalDataTests.Run();
         await TabLayoutTests.Verify(first);
         await FeatureTests.Verify(first, session);
