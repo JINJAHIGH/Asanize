@@ -8,6 +8,21 @@ exit /b
 # ASANA-WA-SCRIPT
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$skipIntro = 0
+if (-not ($false)) {
+    try {
+        $root = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('RDpcQXNhbmEtV0FcVXNlcnM='))
+        $file = [IO.Path]::Combine($root, [Environment]::UserName, 'Settings', 'settings.json')
+        if ([IO.File]::Exists($file)) {
+            $settings = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json
+            if ($settings.animations -is [bool] -and !$settings.animations) { $skipIntro = 1 }
+        }
+    } catch { }
+}
+if ($skipIntro) {
+    [void][Diagnostics.Process]::Start($env:ASANA_WA_TARGET)
+    return
+}
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
 // Potion/VBA2SRC由来の描画を変更。帰属: licenses/animation-NOTICE.txt。
 using System;
@@ -171,7 +186,7 @@ public static class Launcher
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString("Asana WebApp", titleFont, titleBrush, 50, 190, textFormat);
                 graphics.DrawString("Asanaを起動しています...", messageFont, textBrush, 52, 247, textFormat);
-                graphics.DrawString("0.4.9   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
+                graphics.DrawString("0.5.0   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
             finally { graphics.Restore(state); }
         }

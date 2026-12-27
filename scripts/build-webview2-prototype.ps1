@@ -39,7 +39,7 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
 $options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asana_webapp/native/inbox.js'))
-foreach ($name in @('hub.html', 'features.js')) {
+foreach ($name in @('hub.html', 'features.js', 'effects.js')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $root "asana_webapp/native/$name"), $name)
 }
 foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
@@ -58,7 +58,7 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
-foreach ($name in @('TabLayout.cs','TabMotion.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
+foreach ($name in @('UiTheme.cs','SessionPages.cs','TabLayout.cs','TabMotion.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Preferences.cs','DesktopSettings.cs','Features.cs','Hub.cs')) {
     $sources += (Join-Path $root "asana_webapp/native/$name")
 }
 if ($TransferTests) {

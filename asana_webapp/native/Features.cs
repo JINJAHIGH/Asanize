@@ -20,7 +20,7 @@ internal sealed partial class BrowserForm
 {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
     static readonly string Mark = "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("app.notification-color.png"));
-    static readonly string FeatureScript = ResourceText("features.js").Replace("__ICON__", Mark)
+    static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js")).Replace("__ICON__", Mark)
         .Replace("__ORIGIN__", Program.TestMode ? "https://tests.asana-wa.invalid" : "https://app.asana.com");
     static byte[] ResourceBytes(string name)
     {
@@ -58,12 +58,16 @@ internal sealed partial class BrowserForm
 
     void SaveSettings(Options options)
     {
+        var previous = session.Data.Settings;
         session.Data.Update(options);
+        if (options.dashIcon && !previous.dashIcon) session.Data.SaveTemplateIcon(false,DateTime.MinValue);
+        if (options.commentIcon && !previous.commentIcon) session.Data.SaveTemplateIcon(true,DateTime.MinValue);
         ApplySettings(options);
     }
 
     void ApplySettings(Options options)
     {
+        session.SettingsChanged();
         session.Updates.Enable(options.autoUpdate);
         session.Notifications.Privacy = options.privacy;
         foreach (var form in session.Windows.ToArray()) {
@@ -71,7 +75,10 @@ internal sealed partial class BrowserForm
             if (form.verticalTabs != options.vertical || form.autoCollapse != (options.compact && options.vertical))
                 form.ApplyTabLayout(options.vertical, options.compact);
             if (!options.clipboard) form.HideClipboard();
-            foreach (var tab in form.tabs) form.RefreshTabName(tab);
+            foreach (var tab in form.tabs) {
+                form.RefreshTabName(tab);
+                InstallPageTools(tab);
+            }
         }
     }
 
@@ -144,7 +151,10 @@ internal sealed partial class BrowserForm
             if (!NotificationBridge.Trusted(core.Source)) return;
             var session = tab.Owner.session;
             await core.ExecuteScriptAsync(FeatureScript.Replace("__SHOW_COMMENTS__", session.CommentIconVisible ? "true" : "false")
-                .Replace("__SHOW_DASH__", session.DashIconVisible ? "true" : "false"));
+                .Replace("__SHOW_DASH__", session.DashIconVisible ? "true" : "false")
+                .Replace("__ANIMATIONS__", session.Data.Settings.animations ? "true" : "false")
+                .Replace("__TRIPLE__", session.Data.Settings.tripleCelebration ? "true" : "false")
+                .Replace("__ROCKET__", session.Data.Settings.rocket ? "true" : "false"));
         } catch (Exception e) { Program.Log("page-setup " + e.GetType().Name); }
     }
 
@@ -193,6 +203,7 @@ internal sealed partial class BrowserForm
             session.Data.Settings.autoName && NotificationBridge.Trusted(core.Source));
         if (String.IsNullOrWhiteSpace(text)) return;
         tab.Header.Text = text;
+        if (!UiTheme.Tabs && tab == selected) tabCount.Text = text;
         tab.Header.AccessibleName = text;
         titles.SetToolTip(tab.Header, text);
     }
@@ -268,14 +279,15 @@ internal sealed partial class BrowserForm
     {
         HideClipboard();
         if ((offered = AsanaLink(link)) == null) return;
-        var bar = clipboardBar = new Panel { Dock = DockStyle.Top, Height = TabPx(45), BackColor = Color.FromArgb(239,244,255),
+        var bar = clipboardBar = new Panel { Dock = DockStyle.Top, Height = TabPx(45), BackColor = UiTheme.ClipboardBackground,
             Padding = new Padding(TabPx(12),TabPx(6),TabPx(8),TabPx(6)) };
         var prompt = new Label { Dock = DockStyle.Fill, Font = new Font("Yu Gothic UI", 10), AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(28,58,112), Text = "クリップボードの Asana リンクを開きますか？" };
+            TextAlign = ContentAlignment.MiddleLeft, ForeColor = UiTheme.ClipboardText, Text = "クリップボードの Asana リンクを開きますか？" };
         var open = new Button { Text = "開く", Dock = DockStyle.Right, Width = TabPx(76), FlatStyle = FlatStyle.Flat,
             ForeColor = Color.White, BackColor = Color.FromArgb(42,102,218), Font = new Font("Yu Gothic UI", 10) };
         var dismiss = new Button { Text = "×", AccessibleName = "リンクの提案を閉じる", Dock = DockStyle.Right,
             Width = TabPx(36), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 13) };
+        dismiss.ForeColor = UiTheme.ClipboardText;
         open.FlatAppearance.BorderSize = dismiss.FlatAppearance.BorderSize = 0;
         open.Click += async delegate { string url = offered; HideClipboard(); await OpenLink(url); };
         dismiss.Click += delegate { HideClipboard(); };
@@ -297,7 +309,7 @@ internal sealed partial class BrowserForm
     {
         if (url == null || closing || windowClosePending || session.Exiting || environment == null) return;
         try {
-            var tab = await CreateTab(true);
+            var tab = await NavigationTarget();
             if (tab != null && Live(tab)) tab.View.CoreWebView2.Navigate(url);
         } catch (Exception) {
             if (!IsDisposed && !closing) MessageBox.Show(this, "リンクを開けませんでした。", "Asana WebApp");

@@ -50,7 +50,7 @@ internal sealed partial class BrowserForm
         hubPage = page;
         hubTarget = target;
         var view = hubView = new WebView2 { Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
-            AnchorStyles.Left | AnchorStyles.Right, Bounds = ClientRectangle, DefaultBackgroundColor = Color.FromArgb(235,238,244) };
+            AnchorStyles.Left | AnchorStyles.Right, Bounds = ClientRectangle, DefaultBackgroundColor = UiTheme.Dark ? Color.FromArgb(31,32,36) : Color.FromArgb(235,238,244) };
         try {
             var image = await BackgroundAsync();
             if (hubView != view || closing || IsDisposed) return;
@@ -96,8 +96,8 @@ internal sealed partial class BrowserForm
         if (closing || view == null || view.IsDisposed || view.CoreWebView2 != sender ||
             e.Source != "about:blank" || view.CoreWebView2.Source != "about:blank") return;
         var raw = e.WebMessageAsJson;
-        if (raw.Length > 100000) return;
-        BeginInvoke(new Action(delegate {
+        if (raw.Length > 1024 * 1024) return;
+        BeginInvoke(new Action(async delegate {
             if (hubView != view || view.IsDisposed || closing || inserting) return;
             try {
                 var request = Json.Deserialize<Request>(raw);
@@ -134,7 +134,8 @@ internal sealed partial class BrowserForm
                             : session.Notifications.Status();
                         break;
                     case "aboutNotifications":
-                        notice = session.Notifications.Status();
+                        notice = await session.Notifications.StatusAsync(view.CoreWebView2.Profile);
+                        if (hubView != view || view.IsDisposed || closing) return;
                         break;
                     case "clear": data.Clear(); historyWarning = null; break;
                     case "open":

@@ -16,7 +16,7 @@ internal sealed partial class BrowserForm
     bool shrinking;
 
     bool CanAnimateTabs {
-        get { return Visible && !closing && !windowClosePending && !session.Exiting &&
+        get { return UiTheme.Tabs && UiTheme.Animations && Visible && !closing && !windowClosePending && !session.Exiting &&
             WindowState != FormWindowState.Minimized && SystemInformation.IsMenuAnimationEnabled &&
             !SystemInformation.HighContrast; }
     }

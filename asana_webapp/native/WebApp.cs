@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Asana WebApp")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
-[assembly: AssemblyVersion("0.4.9.0")]
-[assembly: AssemblyFileVersion("0.4.9.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 internal static class Program
 {
@@ -163,7 +163,7 @@ internal sealed partial class BrowserForm : Form
     bool dragMoved;
     int insertion = -1;
     bool exitRequested;
-    string home;
+    string testHome;
 
     internal BrowserForm(AppSession session, bool detached)
     {
@@ -181,13 +181,13 @@ internal sealed partial class BrowserForm : Form
             {
                 environment = await session.EnvironmentAsync();
                 if (closing) return;
-                home = Program.TestMode ? "https://tests.asana-wa.invalid/tabs.html" : "https://app.asana.com";
+                testHome = "https://tests.asana-wa.invalid/tabs.html";
                 if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("ASANA_WA_TEST_NOTIFICATIONS") == "1")
                 {
                     session.Notifications.TestWindowsNotification();
-                    home += "#notifications";
+                    testHome += "#notifications";
                 }
-                if (!detached) await OpenHome();
+                if (!detached) await OpenStartupPages();
                 if (!closing) { plus.Enabled = true; Program.Signal(false); }
             }
             catch (Exception e) { StartupFailure(e); }
@@ -226,6 +226,7 @@ internal sealed partial class BrowserForm : Form
     void HideToTray()
     {
         Hide();
+        if (!session.Exiting && !session.Restoring) session.SavePages(true);
         // Keep the loaded page and its network connections. Never suspend the notification source.
         Program.Log("window-hidden count=" + tabs.Count);
     }
@@ -241,17 +242,27 @@ internal sealed partial class BrowserForm : Form
         closing = true; Environment.ExitCode = 1; Close();
     }
 
-    internal async Task OpenHome()
+    internal Task OpenHome()
+    {
+        string page = session.Data.Settings.homepage;
+        return OpenPage(Program.TestMode && !IsFixturePage(page) ? testHome : page, true);
+    }
+
+    Task<BrowserTab> NavigationTarget()
+    {
+        if (UiTheme.Tabs || selected == null) return CreateTab(true);
+        return Task.FromResult(selected.Closed || selected.ClosePending || selected.View.CoreWebView2 == null ? null : selected);
+    }
+
+    async Task OpenPage(string address, bool activate)
     {
         if (closing || windowClosePending || session.Exiting || environment == null) return;
         try
         {
-            BrowserTab tab = await CreateTab(true);
+            BrowserTab tab = activate ? await NavigationTarget() : await CreateTab(false);
             if (tab == null) return;
             var core = tab.View.CoreWebView2;
-            if (!Program.TestMode && tab.Id == 1)
-                await CheckNotificationPermission(core.Profile);
-            if (!tab.Closed && !closing && !session.Exiting) core.Navigate(home);
+            if (!tab.Closed && !closing && !session.Exiting) core.Navigate(address);
         }
         catch (Exception e) { StartupFailure(e); }
     }
@@ -286,12 +297,12 @@ internal sealed partial class BrowserForm : Form
                 if (!InboxReader.ValidStory(url, story)) return;
                 url = new Uri(url).GetLeftPart(UriPartial.Authority) + story;
             }
-            foreach (var window in session.Windows) {
+            if (UiTheme.Tabs) foreach (var window in session.Windows) {
                 var existing = window.tabs.FirstOrDefault(t => !t.Closed && !t.Crashed && !t.ClosePending &&
                     t.View.CoreWebView2 != null && t.View.CoreWebView2.Source == url);
                 if (existing != null) { window.Reveal(); window.SelectTab(existing); return; }
             }
-            child = await CreateTab(true);
+            child = await NavigationTarget();
             if (child != null && !child.Closed && !closing && !session.Exiting) child.View.CoreWebView2.Navigate(url);
         } catch (Exception) {
             // The originating tab is already visible if the page changed or closed.
@@ -308,6 +319,7 @@ internal sealed partial class BrowserForm : Form
             var settings = await profile.GetNonDefaultPermissionSettingsAsync();
             if (closing || session.Exiting || settings.Any(setting => setting.PermissionKind == kind &&
                 setting.PermissionOrigin.TrimEnd('/') == origin)) return;
+            Program.Signal(false);
             var answer = MessageBox.Show(this, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？",
                 "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (answer == DialogResult.Yes)
@@ -350,7 +362,7 @@ internal sealed partial class BrowserForm : Form
         var tabMenu = MakeTabMenu(tab);
         tab.Header.ContextMenuStrip = tabMenu;
         tab.Header.Disposed += delegate { tabMenu.Dispose(); };
-        tab.Error = new Label { Dock = DockStyle.Top, Height = 32, BackColor = Color.MistyRose, Visible = false, Text = "ページを読み込めませんでした。接続を確認してF5で再試行してください。" };
+        tab.Error = new Label { Dock = DockStyle.Top, Height = 32, BackColor = UiTheme.ErrorBackground, ForeColor = UiTheme.ErrorText, Visible = false, Text = "ページを読み込めませんでした。接続を確認してF5で再試行してください。" };
         tab.View.Controls.Add(tab.Error);
         tab.View.Dock = DockStyle.Fill; tab.View.Visible = false;
         tab.View.KeyDown += delegate(object sender, KeyEventArgs e)
@@ -425,15 +437,29 @@ internal sealed partial class BrowserForm : Form
             try
             {
                 tab.Owner.Trace("new-window-request", tab);
+                if (!UiTheme.Tabs) {
+                    string url = e.Uri;
+                    if (Options.ValidPage(url) && !tab.Closed && tab.Owner.selected == tab)
+                        tab.Owner.BeginInvoke(new Action(delegate {
+                            if (Live(tab) && tab.Owner.selected == tab) core.Navigate(url);
+                        }));
+                    return;
+                }
                 BrowserTab child = await tab.Owner.CreateTab(foreground);
                 if (child != null && !child.Closed && !child.Owner.closing) e.NewWindow = child.View.CoreWebView2;
             }
             catch (Exception error) { tab.Owner.StartupFailure(error); }
             finally { try { deferral.Complete(); } catch (InvalidOperationException) { } }
         };
-        core.WindowCloseRequested += delegate { if (!tab.Closed) tab.Owner.BeginInvoke(new Action(async delegate { await tab.Owner.CloseTab(tab); })); };
+        core.WindowCloseRequested += delegate {
+            if (!tab.Closed) tab.Owner.BeginInvoke(new Action(async delegate {
+                if (UiTheme.Tabs || tab.Owner.selected == tab) await tab.Owner.CloseTab(tab);
+            }));
+        };
         core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { session.Notifications.Forget(tab); tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
         AttachFeatures(tab);
+        ApplyWebTheme(core);
+        if (!Program.TestMode && tab.Id == 1) await CheckNotificationPermission(core.Profile);
         return tab;
     }
 
@@ -443,6 +469,7 @@ internal sealed partial class BrowserForm : Form
         bool switching = selected != tab;
         RectangleF origin = switching ? SelectionBounds() : RectangleF.Empty;
         selected = tab;
+        if (!UiTheme.Tabs) tabCount.Text = tab.Header.Text;
         foreach (var item in tabs)
         {
             item.View.Visible = item == tab;
@@ -451,7 +478,7 @@ internal sealed partial class BrowserForm : Form
             item.Header.Divider = tabs.IndexOf(item) + 1 != tabs.IndexOf(tab);
             item.Header.Invalidate(); item.CloseButton.Invalidate();
         }
-        strip.ScrollControlIntoView(tab.Header);
+        if (UiTheme.Tabs) strip.ScrollControlIntoView(tab.Header);
         if (switching) AnimateSelection(origin);
         tab.View.BringToFront(); if (focus) tab.View.Focus(); Trace("tab-selected", tab);
         tab.Owner.OnTabSelected(tab);
@@ -471,7 +498,7 @@ internal sealed partial class BrowserForm : Form
     {
         if (tab.Closed) return true;
         if (closing || tab.ClosePending || tab.Owner != this) return false;
-        if (tabs.Count == 1 && !exitRequested) { HideToTray(); return true; }
+        if ((tabs.Count == 1 || !UiTheme.Tabs) && !exitRequested && !windowClosePending) { HideToTray(); return true; }
         tab.ClosePending = true;
         try { if (!await LeavePage(tab)) return false; }
         catch (Exception e) {
@@ -564,6 +591,7 @@ internal sealed partial class BrowserForm : Form
 
     void StartTabDrag(BrowserTab tab, MouseEventArgs e)
     {
+        if (!UiTheme.Tabs) return;
         if (session.Exiting || groupClosing || tab.ClosePending) return;
         if (e.Button == MouseButtons.Middle) { BeginInvoke(new Action(async delegate { await CloseTab(tab); })); return; }
         if (e.Button != MouseButtons.Left) return;
@@ -609,6 +637,7 @@ internal sealed partial class BrowserForm : Form
 
     internal int DropIndex(Point screenPoint)
     {
+        if (!UiTheme.Tabs) return -1;
         if (closing || windowClosePending || groupClosing || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
         if (!header.ClientRectangle.Contains(header.PointToClient(screenPoint))) return -1;
         Point point = strip.PointToClient(screenPoint);
@@ -626,12 +655,13 @@ internal sealed partial class BrowserForm : Form
 
     void DetachTab(BrowserTab tab, Point point)
     {
+        if (!UiTheme.Tabs) return;
         if (closing || windowClosePending || groupClosing || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
         CancelTabDrag();
         // Keep the WebView control and its HWND alive. Moving the control does not navigate,
         // copy cookies, or create a new controller; its child browser remains attached to it.
         var target = session.CreateWindow(true);
-        target.environment = environment; target.home = home;
+        target.environment = environment; target.testHome = testHome;
         target.StartPosition = FormStartPosition.Manual;
         Rectangle area = Screen.FromPoint(point).WorkingArea;
         target.Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
@@ -643,6 +673,7 @@ internal sealed partial class BrowserForm : Form
 
     void MoveTabTo(BrowserTab tab, BrowserForm target, int destinationIndex)
     {
+        if (!UiTheme.Tabs) return;
         if (target == this || closing || windowClosePending || groupClosing || session.Exiting || tab.Closed || tab.ClosePending ||
             tab.Owner != this || target.closing || target.windowClosePending || target.groupClosing || target.IsDisposed ||
             target.environment != environment || tab.View.CoreWebView2 == null) return;
@@ -667,6 +698,7 @@ internal sealed partial class BrowserForm : Form
         if (hubView != null) return false;
         Keys key = keys & Keys.KeyCode;
         bool ctrl = (keys & Keys.Control) != 0, shift = (keys & Keys.Shift) != 0;
+        if (!UiTheme.Tabs && ctrl && (key == Keys.Tab || (key >= Keys.D1 && key <= Keys.D9))) return true;
         Action action = null;
         if (keys == (Keys.Control | Keys.T) || keys == (Keys.Control | Keys.N)) action = async delegate { await OpenHome(); };
         else if (keys == (Keys.Control | Keys.W)) action = async delegate { if (selected != null) await CloseTab(selected); };

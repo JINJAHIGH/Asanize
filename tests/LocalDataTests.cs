@@ -11,6 +11,44 @@ internal static class LocalDataTests
         if (!ok) throw new Exception("LocalData: " + message);
     }
 
+    static void VerifyStartup(string root)
+    {
+        var paths = new StoragePaths(root,"pages",Path.Combine(root,"templates"),null);
+        var data = new LocalData(paths);
+        var o = data.Settings.Copy();
+        Check(o.theme=="system" && o.animations && o.tabs && o.commentIcon && o.dashIcon &&
+            !o.rocket && !o.tripleCelebration && !o.developer && o.startupMode=="home" &&
+            o.homepage=="https://app.asana.com/","appearance and startup defaults");
+        o.startupMode="pages";
+        Invalid(()=>data.Update(o),"empty startup list");
+        o.startupPages=new[]{"https://example.org/one","https://app.asana.com/1/2/task/3"};
+        foreach (string bad in new[]{"javascript:alert(1)","file:///x","https://user@test.invalid/","http://test.invalid/","https://a\\@b/"}) {
+            o.homepage=bad;
+            Invalid(()=>data.Update(o),"unsafe homepage");
+        }
+        o.homepage=o.startupPages[0];
+        o.theme="dark";
+        data.Update(o);
+        data=new LocalData(paths);
+        Check(data.Settings.startupPages.SequenceEqual(o.startupPages) && data.Settings.homepage==o.homepage &&
+            data.Settings.theme=="dark","startup list reload");
+        string file=Path.Combine(paths.Settings,"open-pages-"+Environment.MachineName+".json");
+        data.StorePages(@"{""pages"":[""https://example.org/"",""https://app.asana.com/""],""active"":1,""prompt"":true}");
+        Check(data.PreviousPages()==null,"restore without opt-in");
+        o.startupMode="restore";
+        data.Update(o);
+        var saved=data.PreviousPages();
+        Check(saved!=null && saved.prompt && saved.active==1 && saved.pages.Length==2,"recovery snapshot");
+        data.StorePages(@"{""pages"":[""https://app.asana.com/?access_token=x""]}");
+        Check(data.PreviousPages()==null,"sign-in tokens");
+        data.StorePages(@"{""pages"":[""https://app.asana.com/""],""active"":5}");
+        Check(data.PreviousPages()==null,"out of bounds session");
+        data.StorePages("broken");
+        Check(data.PreviousPages()==null,"corrupt snapshot");
+        data.StorePages(null);
+        Check(!File.Exists(file) && data.PreviousPages()==null,"missing snapshot");
+    }
+
     static void Invalid(Action action, string message)
     {
         try { action(); }
@@ -186,6 +224,7 @@ internal static class LocalDataTests
         string mine = paths.Settings;
         string file = Path.Combine(defaults, "01-test.md");
         try {
+            VerifyStartup(root);
             VerifyMigration(root);
             VerifyComments(root);
             VerifyPreferences(root);

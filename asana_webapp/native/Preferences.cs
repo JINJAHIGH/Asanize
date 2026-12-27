@@ -31,11 +31,14 @@ internal sealed partial class LocalData
     {
         // Require all fields of the original format. Added fields use their constructor defaults.
         var required = new[] {"vertical","compact","privacy","history","autoName","clipboard"};
-        if (required.Any(k => !values.ContainsKey(k)) || values.Any(p => !(p.Value is bool)))
+        if (required.Any(k => !values.ContainsKey(k)) || values.Any(p =>
+            p.Key == "startupPages" ? !(p.Value is System.Collections.IList) :
+            p.Key == "startupMode" || p.Key == "homepage" || p.Key == "theme" ? !(p.Value is string) : !(p.Value is bool)))
             throw new InvalidOperationException("設定ファイルの形式が正しくありません。");
         var options = json.ConvertToType<Options>(values);
         // Earlier builds saved compact=false even when vertical tabs had never been enabled.
         if (!options.vertical) options.compact = true;
+        options.Validate();
         return options;
     }
 
@@ -52,7 +55,7 @@ internal sealed partial class LocalData
             .Select(t => Create(t.id,t.title,t.category,t.body,false)).ToList();
         if (scope.favorites) bundle.favorites = favorites.ToList();
         string output = Path.GetFullPath(file);
-        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, quickFile, commentIconFile, dashIconFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
+        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, quickFile, commentIconFile, dashIconFile, SessionFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("保存中の設定ファイルと別の名前を指定してください。");
         Write(output, json.Serialize(bundle));
     }
@@ -78,8 +81,10 @@ internal sealed partial class LocalData
             var defaults = new Options();
             foreach (var property in typeof(Options).GetProperties())
                 if (bundle.settings.ContainsKey(property.Name) && (scope.preferFile ||
-                    Equals(property.GetValue(Settings),property.GetValue(defaults))))
+                    (property.Name == "startupPages" ? Settings.startupPages.Length == 0 :
+                     Equals(property.GetValue(Settings),property.GetValue(defaults)))))
                     property.SetValue(next,property.GetValue(incoming));
+            next.Validate();
             writes[preferencesFile] = json.Serialize(next);
         }
 

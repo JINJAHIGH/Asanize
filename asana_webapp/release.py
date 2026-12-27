@@ -1,5 +1,6 @@
 """Potion由来の自己完結CMD。実設定を参照せず描画コードを同梱する。"""
 import base64
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,26 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
 '''
+    config = json.loads((ROOT / 'build-config.json').read_text(encoding='utf-8-sig'))
+    root = base64.b64encode(config['userDataRoot'].encode('utf-8')).decode('ascii')
+    # Preview never opens a settings file. Keep the configured path out of executable code.
+    before = """$skipIntro = 0
+if (-not (__PREVIEW__)) {
+    try {
+        $root = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__ROOT__'))
+        $file = [IO.Path]::Combine($root, [Environment]::UserName, 'Settings', 'settings.json')
+        if ([IO.File]::Exists($file)) {
+            $settings = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json
+            if ($settings.animations -is [bool] -and !$settings.animations) { $skipIntro = 1 }
+        }
+    } catch { }
+}
+if ($skipIntro) {
+    [void][Diagnostics.Process]::Start($env:ASANA_WA_TARGET)
+    return
+}
+""".replace('__PREVIEW__', '$' + str(preview).lower()).replace('__ROOT__', root)
+    header = header.replace('Add-Type -ReferencedAssemblies', before + 'Add-Type -ReferencedAssemblies')
     return (header + source + "\n'@\n" +
             f"[Launcher]::IconBytes=[Convert]::FromBase64String('{ico}')\n" +
             f"[Launcher]::Launch($env:ASANA_WA_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')

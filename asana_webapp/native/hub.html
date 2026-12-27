@@ -78,8 +78,8 @@ body.leaving #veil { pointer-events:none; }
   #panel { animation: reveal .15s ease-out, settle .24s cubic-bezier(.2,.78,.28,1.07); }
 }
 #panel {
-  width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px));
-  display: grid; grid-template-columns: 188px minmax(0,1fr); grid-template-rows: minmax(0,1fr);
+  width:min(960px,calc(100vw - 60px)); height:min(672px,calc(100vh - 54px));
+  display: grid; grid-template-columns: 220px minmax(0,1fr); grid-template-rows: minmax(0,1fr);
   overflow: hidden; border-radius: 21px; border: 1px solid #ffffffcd;
   box-shadow: 0 1px 1px #1520331a, 0 8px 26px #101a3329, 0 26px 76px #101a3345;
   background: #f9fafce6; position: relative; isolation: isolate;
@@ -96,8 +96,7 @@ body.leaving #veil { pointer-events:none; }
 #filters:empty { display:none; }
 #filters:not(:empty) { min-height:0; overflow-y:auto; flex:1; }
 .nav-item:is([data-page=templates],[data-page=comments]) svg:last-child { width:10px; height:10px; margin-left:auto; }
-.nav-item[data-page=templates] svg:first-child { color:#6351ca; }
-.nav-item[data-page=comments] svg:first-child { color:#08786b; }
+
 #panel[data-page=templates] {
   --accent:#6351ca; --accent-hover:#4c3db0; --tint:#efedff; --pad:20px;
   --filter-bg:#e3dffd; --filter-ink:#4937ac; --rail-bg:#f3f4fa;
@@ -140,9 +139,21 @@ body.leaving #veil { pointer-events:none; }
 #panel[data-page=templates] .selected .template-title strong { color:var(--filter-ink); }
 .rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
-.nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
-.nav-item svg { width: 16px; height: 16px; color: #586175; }
-.nav-item[aria-current=page] svg { color: inherit; }
+#nav { position:relative; isolation:isolate; }
+#nav-highlight {
+  position:absolute; inset:0 0 auto; border-radius:9px; background:#106ce5; pointer-events:none;
+  box-shadow:0 2px 4px #075ac521; transition:transform .17s cubic-bezier(.2,.8,.2,1);
+}
+#nav.sliding #nav-highlight { transition:none; opacity:.85; }
+#nav hr { width:calc(100% - 16px); margin:7px auto; border:0; border-top:1px solid var(--edge); }
+.nav-item { position:relative; font-size:13.5px; }
+.nav-item[aria-current=page] { color:white; cursor:grab; background:transparent; touch-action:none; }
+.nav-item svg, .nav-item .app-symbol { width:16px; height:16px; flex:none; color:var(--muted); }
+.nav-item .app-symbol { background:currentColor; mask:center / contain no-repeat var(--app-icon); }
+.nav-item[aria-current=page] :is(svg,.app-symbol) { color:inherit; }
+#nav.sliding .nav-item { cursor:grabbing; background:none; color:var(--ink); }
+#nav.sliding .nav-item.drop, #nav.sliding .nav-item.drop svg { color:white; }
+.nav-item[data-page=info] { white-space:normal; text-align:left; line-height:1.25; }
 
 .filter { font-size: 13px; gap: 7px; padding: 5px 9px; min-height: 31px; }
 .filter svg { width: 14px; height: 14px; color: var(--muted); }
@@ -169,7 +180,6 @@ body.leaving #veil { pointer-events:none; }
 .setting .text { flex: 1; min-width: 0; }
 .setting .text p:first-child { font-weight: 600; }
 .setting .muted { margin-top: 1px; }
-#panel.tall { height:min(692px, calc(100vh - 40px)); }
 #panel[data-page=privacy] .setting { padding-block:8px; min-height:56px; }
 #panel[data-page=privacy] .page-scroll h3:not(:first-child) { margin-top:14px; }
 .notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 12px 44px; }
@@ -205,7 +215,7 @@ body.leaving #veil { pointer-events:none; }
 .search { position: relative; flex: 1; min-width: 0; }
 .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); width: 16px; height: 16px; pointer-events: none; }
 .search input { padding: 7px 10px 7px 34px; font-size: 13px; }
-.visit { min-height: 48px; width: 100%; justify-content: flex-start; text-align: left; gap: 12px; padding: 8px 7px; border-radius: 8px; }
+.visit { min-height:34px; font-size:13px; width:100%; justify-content:flex-start; text-align:left; gap:9px; padding:4px 6px; border-radius: 8px; }
 .visit+.visit { border-top: 1px solid var(--soft); }
 .visit:hover { background: #f2f7ff; }
 .visit .source { margin-left: auto; flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: var(--soft); color: var(--muted); }
@@ -214,7 +224,11 @@ body.leaving #veil { pointer-events:none; }
 .visit svg { color: #778295; width: 14px; }
 .visit svg:last-child { width: 12px; }
 .visit:hover svg { color: var(--accent); }
-.visit-group { padding: 4px 9px; }
+.visit-group { padding:2px 6px; border-radius:10px; }
+#panel[data-page=history] h3 { margin:9px 3px 5px; }
+#page.history-off { filter:grayscale(1); opacity:.56; }
+#page.history-off button:disabled { opacity:1; }
+
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 160px; height: 100%; text-align: center; color: var(--muted); padding: 10px; }
 .empty svg { width: 30px; height: 30px; margin-bottom: 5px; color: #8994a9; }
 .empty strong { color: var(--ink); font-size: 14px; }
@@ -280,7 +294,27 @@ body.leaving #veil { pointer-events:none; }
 .edit-buttons .muted { margin-right: auto; }
 #alert { margin: 0 var(--pad) 8px; border-radius: 8px; padding: 9px 12px; color: #9c2637; background: #ffe8e8; font-size: 13px; }
 .about { display:flex; flex-direction:column; align-items:center; text-align:center; padding-top:clamp(18px,7vh,65px); }
-.about img { width:84px; height:84px; margin-bottom:14px; }
+#about-logo { width:90px; height:90px; margin-bottom:14px; padding:3px; background:none; border-radius:50%; }
+#about-logo img { width:84px; height:84px; animation:revolve 54s linear infinite; }
+.developer :is(#about-logo img,#app-icon) { filter:invert(1); }
+@keyframes revolve { to { transform:rotate(360deg); } }
+.confetti { position:absolute; top:0; left:0; pointer-events:none; border-radius:1px; z-index:4; }
+body.glitch::after {
+  position:fixed; pointer-events:none; content:""; inset:0; z-index:8;
+  background:repeating-linear-gradient(transparent 0 3px,#08f9d927 3px 5px);
+  animation:scan .32s steps(4) both;
+}
+body.glitch #veil { animation:signal .32s steps(1); }
+@keyframes signal {
+  15%,51% { transform:translateX(-3px); filter:drop-shadow(5px 1px #ff007fbb); }
+  34%,70% { transform:translateX(3px); filter:drop-shadow(-5px -1px #00e8ffbb); }
+}
+@keyframes scan {
+  0% { clip-path:inset(0 0 65%); }
+  40% { clip-path:inset(20% 0 24%); }
+  70% { clip-path:inset(70% 0 0); }
+  100% { opacity:0; }
+}
 .about h2 { font-size:24px; letter-spacing:-.4px; }
 .about .version { color:var(--muted); margin:3px 0 27px; font-variant-numeric:tabular-nums; }
 .about button { padding:10px 19px; border-radius:10px; }
@@ -298,9 +332,32 @@ dialog p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wr
 dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 #notice { width: min(528px,90vw); }
 #notice p { white-space: pre-line; line-height: 1.9; user-select: text; }
+.setting select { font:inherit; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--edge); background:var(--base); border-radius:8px; }
+.homepage { padding:0 0 14px 44px; }
+.homepage input,.page-row input { font-size:13px; }
+.start-mode { border:0; padding:5px 0; margin:0; min-width:0; }
+.start-mode label { display:flex; cursor:pointer; gap:12px; align-items:center; padding:10px 6px; border-radius:8px; }
+.start-mode label:hover { background:var(--base); }
+.start-mode input {
+  appearance:none; flex:none; margin:0; padding:0; width:18px; height:18px; border-radius:50%;
+  border:1px solid var(--muted); display:grid; place-items:center; cursor:pointer; transition:border-color .13s;
+}
+.start-mode input:checked { border:2px solid var(--accent); }
+.start-mode input::after {
+  content:""; width:8px; height:8px; background:var(--accent); border-radius:50%;
+  transform:scale(0); transition:transform .16s cubic-bezier(.16,.9,.3,1.16);
+}
+.start-mode input:checked::after { transform:scale(1); }
+.start-mode .muted { display:block; margin-top:1px; }
+#startup-pages { padding:0 0 8px 36px; }
+.page-row { display:flex; align-items:center; gap:6px; padding-bottom:6px; }
+.page-row button { font-size:20px; }
+#add-page { padding-inline:4px; }
+#add-page svg { width:13px; }
+.setting input:invalid,.page-row input:invalid,.homepage input:invalid { border-color:var(--red); }
 @media(max-width:840px),(max-height:550px) {
   :root { --pad: 17px; }
-  #panel[data-page] { width: calc(100vw - 26px); height: calc(100vh - 26px); grid-template-columns: 157px minmax(0,1fr); border-radius: 16px; }
+  #panel[data-page] { width: calc(100vw - 26px); height: calc(100vh - 26px); grid-template-columns: 174px minmax(0,1fr); border-radius: 16px; }
   #rail { padding: 14px 8px; gap: 10px; }
   .brand { gap: 7px; font-size: 14px; }
   .brand img { width: 23px; height: 23px; }
@@ -318,7 +375,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 }
 @media(max-width:720px) {
   :root { --pad: 12px; }
-  #panel[data-page] { grid-template-columns: 138px minmax(0,1fr); }
+  #panel[data-page] { grid-template-columns: 152px minmax(0,1fr); }
   .brand { font-size: 12px; margin-inline: 3px; }
   .brand img { width: 20px; height: 20px; }
   .nav-item, .filter { font-size: 12px; gap: 6px; padding-inline: 6px; }
@@ -328,13 +385,59 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
   .template-title strong { font-size: 12.5px; }
   .catalog { padding: 4px; }
   .tile { width: 26px; height: 26px; }
-  .setting { gap: 9px; }
+  .setting { gap:9px; }
+  .setting:has(select), .setting:has(.segment) { flex-wrap:wrap; }
+  .setting .segment, .setting select { margin-left:auto; }
+  .setting:has(select,.segment) .text { flex:1 0 110px; }
+  .homepage,#startup-pages { padding-left:0; }
   .notification-tools { padding-left: 35px; }
   .editor { gap: 10px; }
   .fields { gap: 8px; }
   .actions button { font-size: 12px; }
 }
-@media(prefers-reduced-motion:reduce) { *, *::before { transition: none !important; } }
+/* The entire hub is local, including the template library, editors and dialogs. */
+:root.dark {
+  color-scheme:dark; --ink:#edf0f7; --muted:#adb6c8; --edge:#393e4a; --surface:#282c35;
+  --base:#1c1f26; --soft:#353b48; --accent:#78b6ff; --accent-hover:#539fff;
+  --tint:#223957; --red:#ff949c; background:#15181e;
+}
+.dark #veil::before { background:#0b0e1666; }
+.dark #panel { border-color:#505867; background:var(--base); }
+.dark #rail { border-color:var(--edge); background:linear-gradient(153deg,#282d38,#212532); }
+.dark #close,.dark button:hover { background:#ffffff0f; }
+.dark #close:hover { background:#ffffff1d; }
+.dark #nav-highlight { background:#2367c5; }
+.dark :is(.setting+.setting,.prompt,.actions) { border-color:var(--edge); }
+.dark :is(input:not([type=radio]),textarea,dialog,.btn,.library,.order-row.dragging,.catalog) { background:var(--surface); border-color:var(--edge); }
+.dark .btn { box-shadow:inset 0 0 0 1px #525968; }
+.dark .btn:hover,.dark .segment,.dark .visit:hover { background:var(--soft); }
+.dark .segment::before { background:#555f70; }
+.dark .segment button:not([aria-pressed=true]),.dark :is(.notification-tools button,.prompt,#back-settings) { color:var(--ink); }
+.dark .toggle { background:#626b7b; }
+.dark .toggle[aria-checked=true] { background:#1477ed; }
+.dark .visit .inbox,.dark #back-settings:hover { color:var(--accent); }
+.dark .primary { background:#176fd7; color:white; }
+.dark .primary:hover { background:#297ce0; }
+.dark .destructive { background:#be3742; }
+.dark #alert { background:#562933; color:#ffd5d9; }
+.dark #panel[data-page=templates] {
+  --accent:#bbabff; --tint:#3d365e; --rail-bg:#252536; --filter-bg:#453962; --filter-ink:#d6cfff;
+  background:var(--base);
+}
+.dark #panel[data-page=templates].comments {
+  --accent:#7adbc6; --tint:#1d4643; --rail-bg:#202e32; --filter-bg:#23504d; --filter-ink:#a3efde;
+}
+.dark #panel[data-page=templates] #header { background:var(--surface); }
+.dark #panel[data-page=templates] .primary { background:#6650c9; }
+.dark #panel[data-page=templates].comments .primary { background:#08786b; }
+.dark #panel[data-page=templates] .primary:hover { filter:brightness(1.15); }
+.dark .tag { background:#42395e; color:#ded4ff; }
+.dark .tag.own { background:#19473c; color:#b2efda; }
+.dark .start-mode input:checked { border-color:var(--accent); }
+.no-motion *, .no-motion *::before, .no-motion *::after { transition:none !important; animation:none !important; }
+@media(prefers-reduced-motion:reduce) {
+  *, *::before, *::after { transition:none !important; animation:none !important; }
+}
 </style>
 </head>
 <body>
@@ -385,7 +488,7 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'情報'};
+const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', notifications:'通知', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Asana WebAppについて', developer:'開発'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
@@ -394,6 +497,20 @@ const libraryIcon = () => comments()?'comment':'templates';
 const libraryItems = () => comments() ? data.comments : data.templates;
 const quickIds = () => comments() ? data.quickComments : data.quickDash;
 const recentIds = () => comments() ? data.recentComments : data.recentDash;
+const darkMode=matchMedia('(prefers-color-scheme:dark)');
+const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+const motion=()=>data?.settings.animations!==false && !reduced.matches;
+function appearance() {
+  if (!data) return;
+  const {theme,developer}=data.settings;
+  const root=document.documentElement.classList;
+  root.toggle('dark',theme==='dark' || (theme==='system' && darkMode.matches));
+  root.toggle('no-motion',!motion());
+  root.toggle('developer',developer);
+  if (!motion()) for (const animation of document.getAnimations()) animation.cancel();
+}
+darkMode.addEventListener('change',appearance);
+reduced.addEventListener('change',appearance);
 
 // All external text, including Markdown, task titles and categories, is plain text.
 function element(tag, cls='', text='') {
@@ -457,7 +574,7 @@ function dismiss() {
   if (document.body.classList.contains('leaving')) return;
   document.body.classList.add('leaving');
   panel.inert = true;
-  setTimeout(()=>send('close'),matchMedia('(prefers-reduced-motion:reduce)').matches?0:500);
+  setTimeout(()=>send('close'),motion()?500:0);
 }
 function closePanel() { if (pending!=='insert') leaveEditor(dismiss); }
 byId('back-settings').prepend(icon('arrow-left'));
@@ -475,6 +592,90 @@ document.addEventListener('keydown', e => {
     if (draft) draft.save(); else if (data.canInsert && selected) send('insert',{id:selected});
   }
 });
+const nav=byId('nav');
+const highlight=element('div');
+highlight.id='nav-highlight';
+highlight.setAttribute('aria-hidden','true');
+function alignHighlight() {
+  const row=nav.querySelector('[aria-current=page]');
+  if (!row || nav.hidden || nav.classList.contains('sliding')) return;
+  highlight.style.height=row.offsetHeight+'px';
+  highlight.style.transform='translateY('+row.offsetTop+'px)';
+}
+new ResizeObserver(alignHighlight).observe(nav);
+function renderNav(library) {
+  nav.hidden=library;
+  if (library) { nav.replaceChildren(); return; }
+  // Reuse the moving selection and buttons so keyboard focus survives page changes.
+  const rebuild=!nav.childElementCount || !!nav.querySelector('[data-page=developer]')!==data.settings.developer;
+  if (rebuild) {
+    nav.classList.add('sliding');
+    nav.replaceChildren(highlight);
+    const symbols={appearance:'vertical',notifications:'notification',comments:'comment',developer:'edit'};
+    for (const [value,title] of Object.entries(headings)) {
+      if (value==='developer' && !data.settings.developer) continue;
+      if (value==='templates' || value==='info') nav.append(element('hr'));
+      const choice=button(title,'nav-item',()=>{
+        if (current!==value) leaveEditor(()=>display(value));
+      },value==='info'?null:symbols[value]||value);
+      if (value==='info') choice.prepend(element('span','app-symbol'));
+      choice.dataset.page=value;
+      if (isLibrary(value)) choice.append(icon('chevron-right'));
+      nav.append(choice);
+    }
+  }
+  for (const item of nav.querySelectorAll('button')) {
+    if (item.dataset.page===current) item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  }
+  if (rebuild) {
+    nav.classList.remove('sliding');
+    highlight.style.transition='none';
+  }
+  alignHighlight();
+  if (rebuild) {
+    highlight.getBoundingClientRect();
+    highlight.style.transition='';
+  }
+}
+let navigationDrag;
+nav.addEventListener('pointerdown',e=>{
+  const row=e.target.closest('.nav-item[aria-current=page]');
+  if (!row || !e.isPrimary || e.button!==0) return;
+  navigationDrag={pointer:e.pointerId,row,y:e.clientY,top:row.offsetTop};
+  if (e.isTrusted) row.setPointerCapture(e.pointerId);
+});
+nav.addEventListener('pointermove',e=>{
+  const drag=navigationDrag;
+  if (!drag || drag.pointer!==e.pointerId) return;
+  const dy=e.clientY-drag.y;
+  if (Math.abs(dy)<4 && !nav.classList.contains('sliding')) return;
+  nav.classList.add('sliding');
+  const y=Math.min(nav.offsetHeight-highlight.offsetHeight,Math.max(0,drag.top+dy));
+  highlight.style.transform='translateY('+y+'px)';
+  drag.target?.classList.remove('drop');
+  drag.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('#nav button');
+  drag.target?.classList.add('drop');
+});
+function finishNavigation(e) {
+  const drag=navigationDrag;
+  if (!drag || e.pointerId!==drag.pointer) return;
+  navigationDrag=null;
+  nav.classList.remove('sliding');
+  drag.target?.classList.remove('drop');
+  if (e.type==='pointerup' && drag.target && drag.target!==drag.row) {
+    const target=drag.target;
+    // Capture sends the eventual click to the original button. Ignore it once.
+    drag.row.addEventListener('click',suppressClick,{capture:true,once:true});
+    function suppressClick(click) { click.stopImmediatePropagation(); }
+    setTimeout(()=>drag.row.removeEventListener('click',suppressClick,true),0);
+    target.focus({preventScroll:true});
+    target.click();
+  } else alignHighlight();
+}
+for (const type of ['pointerup','pointercancel','lostpointercapture'])
+  nav.addEventListener(type,finishNavigation);
+
 function display(key) {
   showError('');
   const library=isLibrary(key);
@@ -489,21 +690,11 @@ function display(key) {
   panel.classList.toggle('comments',comments());
   if (library) byId('template-emblem').replaceChildren(icon(comments()?'comment':'layer-group'));
   panel.dataset.page = library?'templates':current;
-  // Keep the taller privacy dialog when opening a library from that page.
-  panel.classList.toggle('tall',(library ? returnPage : key)==='privacy');
   panel.classList.remove('editing');
   byId('heading').textContent = headings[current];
-  const nav = byId('nav');
-  nav.hidden=library;
   byId('back-settings').hidden=!library || !returnPage;
-  nav.replaceChildren();
-  if (!library) for (const [value,title] of Object.entries(headings)) {
-    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value==='comments'?'comment':value);
-    choice.dataset.page=value;
-    if (isLibrary(value)) choice.append(icon('chevron-right'));
-    if (value === current) choice.setAttribute('aria-current','page');
-    nav.append(choice);
-  }
+  renderNav(library);
+  page.classList.toggle('history-off',key==='history' && !data.settings.history);
   filters.replaceChildren();
   page.replaceChildren();
   byId('note').textContent = {
@@ -511,30 +702,67 @@ function display(key) {
     history:'最近開いたタスクを新しい順に最大200件表示します。',
     templates:'', comments:''
   }[current] ?? '変更は自動で保存されます。';
-  if (['settings','appearance','privacy'].includes(current)) settingsPage();
+  if (['settings','appearance','privacy','notifications'].includes(current)) settingsPage();
+  if (current==='developer') byId('note').textContent='';
   if (current === 'info') aboutPage();
   if (current === 'history') historyPage();
   if (library) templatePage();
+  // The panel stays fixed. Only the new page fades in, even during fast navigation.
+  if (motion() && previous && previous!==key && !panel.getAnimations().length && !page.getAnimations().length)
+    page.animate([{opacity:.72},{opacity:1}],{duration:135,easing:'ease-out'});
   if (switching) {
-    // Keep the dialog's entrance animation intact. Reuse an unfinished fade
-    // on rapid navigation instead of flashing or stacking another one.
-    if (matchMedia('(prefers-reduced-motion:no-preference)').matches &&
-        !panel.getAnimations().length && !page.getAnimations().length)
-      page.animate([{opacity:.72},{opacity:1}],{duration:150,easing:'ease-out'});
     const focus=library?page.querySelector('.search input'):nav.querySelector('[data-page='+previous+']');
     focus?.focus({preventScroll:true});
   }
+}
+let logoClicks=0;
+function celebrateLogo(el) {
+  if (!motion()) return;
+  const r=el.getBoundingClientRect();
+  const x=r.left+r.width/2, y=r.top+r.height/2;
+  const colors=['#ff5370','#ffbd39','#25cba4','#5f95ff','#b27cff'];
+  for (let i=0;i<24;i++) {
+    const piece=element('i','confetti');
+    piece.style.cssText='width:6px;height:10px;background:'+colors[i%colors.length];
+    piece.setAttribute('aria-hidden','true');
+    document.body.append(piece);
+    const vx=(Math.random()-.5)*430, vy=145+Math.random()*280;
+    const spin=350+Math.random()*650;
+    const frames=[];
+    for (let j=0;j<=16;j++) {
+      const t=j/16;
+      frames.push({transform:'translate('+(x+vx*t)+'px,'+(y-vy*t+510*t*t)+'px) rotate('+
+        spin*t+'deg) rotateY('+spin*t*1.4+'deg)',opacity:Math.min(1,(1-t)*4)});
+    }
+    const flight=piece.animate(frames,{duration:740+Math.random()*500});
+    flight.onfinish=flight.oncancel=()=>piece.remove();
+  }
+}
+function unlock() {
+  if (!motion()) return;
+  document.body.classList.add('glitch');
+  setTimeout(()=>document.body.classList.remove('glitch'),340);
 }
 function aboutPage() {
   const body=element('div','page-scroll about');
   const logo=byId('app-icon').cloneNode();
   logo.removeAttribute('id');
+  const trigger=button('','',()=>{
+    celebrateLogo(trigger);
+    if (++logoClicks>=(data.settings.developer?5:10) && !pending) {
+      logoClicks=0;
+      saveOptions({developer:!data.settings.developer});
+    }
+  });
+  trigger.id='about-logo';
+  name(trigger,'Asana WebApp');
+  trigger.append(logo);
   const check=button('アップデートを確認','primary',()=>send('check'),'search');
   check.disabled=pending==='check';
   const status=element('p','',check.disabled?'確認中…':data.result||'リリースフォルダーから最新バージョンを確認できます。');
   status.setAttribute('role','status');
   check.onclick=()=>{ check.disabled=true; status.textContent='確認中…'; };
-  body.append(logo,element('h2','','Asana WebApp'),element('p','version','バージョン '+data.version),check,status);
+  body.append(trigger,element('h2','','Asana WebApp'),element('p','version','バージョン '+data.version),check,status);
   page.append(body);
 }
 function transfer(action) {
@@ -555,7 +783,134 @@ function transfer(action) {
   };
   dialog.showModal();
 }
+// A blurred URL field may still be saving when its neighbouring control is clicked.
+let queuedOptions;
+function saveOptions(changes) {
+  if (pending==='settings') { queuedOptions={...queuedOptions,...changes}; return; }
+  send('settings',{settings:{...data.settings,...changes}});
+}
+function startupSettings(group,row) {
+  const home=group('新しいタブ');
+  const initial='https://app.asana.com/';
+  function urlField(value,title) {
+    const input=name(element('input'),title);
+    input.type='url';
+    input.maxLength=4096;
+    input.placeholder=initial;
+    input.autocomplete='off';
+    input.spellcheck=false;
+    input.value=value;
+    input.oninput=()=>input.setCustomValidity('');
+    input.onkeydown=e=>{
+      if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); input.blur(); }
+    };
+    return input;
+  }
+  function address(input) {
+    try {
+      const value=input.value.trim();
+      const url=new URL(value);
+      if (/^https:\/\//i.test(value) && !/[\s\\]/.test(value) &&
+          !url.username && !url.password && value.length<=4096) {
+        input.setCustomValidity('');
+        return value;
+      }
+    } catch {}
+    input.setCustomValidity('https:// で始まる有効なURLを入力してください。');
+    input.reportValidity();
+    return '';
+  }
+  row(home,'house','blue','ホームページ','新しいタブを開いたときに表示するページ');
+  const homepage=urlField(data.settings.homepage,'ホームページ');
+  homepage.id='homepage';
+  homepage.onchange=()=>{
+    if (!homepage.value.trim()) homepage.value=initial;
+    const value=address(homepage);
+    if (value && value!==data.settings.homepage) saveOptions({homepage:value});
+  };
+  const field=element('div','homepage');
+  field.append(homepage);
+  home.append(field);
+  const startup=group('起動時の動作');
+  const modes=element('fieldset','start-mode');
+  modes.setAttribute('aria-label','起動時の動作');
+  const pages=element('div');
+  pages.id='startup-pages';
+  pages.hidden=data.settings.startupMode!=='pages';
+  for (const [mode,title,hint] of [
+    ['home','新しいタブページを開く','設定したホームページを表示します。'],
+    ['restore','前回開いていたページを開く','開いているページを定期的に保存します。再起動や異常終了の後は、復元するか確認します。'],
+    ['pages','特定のページまたはページセットを開く','']
+  ]) {
+    const label=element('label'), radio=element('input'), text=element('span','',title);
+    radio.type='radio';
+    radio.name='startupMode';
+    radio.value=mode;
+    radio.checked=mode===data.settings.startupMode;
+    radio.onchange=()=>{
+      if (!radio.checked) return;
+      const changes={startupMode:mode};
+      if (mode==='pages' && !data.settings.startupPages.length) {
+        const first=pages.querySelector('input');
+        first.value=homepage.validity.valid && homepage.value || data.settings.homepage;
+        changes.startupPages=[first.value];
+      }
+      saveOptions(changes);
+    };
+    if (hint) text.append(element('small','muted',hint));
+    label.append(radio,text);
+    modes.append(label);
+  }
+  const list=element('div');
+  const add=button('ページを追加','link',()=>{
+    const input=appendPage('');
+    input.focus();
+    if (motion()) input.parentNode.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'none'}],{duration:155});
+  },'add');
+  add.id='add-page';
+  function numberPages() {
+    add.disabled=list.childElementCount>=32;
+    [...list.children].forEach((item,i)=>{
+      name(item.firstChild,'起動時のページ '+(i+1));
+      const remove=name(item.lastChild,'ページ '+(i+1)+' を削除');
+      remove.disabled=list.childElementCount<=1;
+    });
+  }
+  function savePages() {
+    const values=[];
+    for (const input of list.querySelectorAll('input')) {
+      if (!input.value.trim()) continue;
+      const url=address(input);
+      if (!url) return;
+      values.push(url);
+    }
+    if (!values.length) return address(list.querySelector('input'));
+    saveOptions({startupPages:values});
+  }
+  function appendPage(value) {
+    const item=element('div','page-row');
+    const input=urlField(value,'起動時のページ');
+    input.onchange=savePages;
+    const remove=button('−','circle danger',()=>{
+      if (list.childElementCount<=1) return;
+      item.remove();
+      numberPages();
+      savePages();
+      if (motion()) list.animate([{opacity:.55},{opacity:1}],{duration:145});
+    });
+    item.append(input,remove);
+    list.append(item);
+    numberPages();
+    return input;
+  }
+  for (const value of data.settings.startupPages.length ? data.settings.startupPages : [data.settings.homepage])
+    appendPage(value);
+  pages.append(list,add);
+  startup.append(modes,pages);
+}
 function switchValue(key) {
+  if (key==='commentIcon') return data.commentIconVisible;
+  if (key==='dashIcon') return data.dashIconVisible;
   if (key==='startup') return data.startup;
   return Object.hasOwn(data.inbox,key) ? data.inbox[key] : data.settings[key];
 }
@@ -577,12 +932,14 @@ function settingsPage() {
     return item;
   }
   function change(key, value) {
-    if (value !== data.settings[key]) send('settings',{settings:{...data.settings,[key]:value}});
+    if (value !== data.settings[key]) saveOptions({[key]:value});
   }
   function toggle(parent,key,glyph,color,title,description,disabled=false) {
     const el = button('','toggle',()=>{
       const enabled=!switchValue(key);
-      if (key==='startup') send('startup',{enabled});
+      if ((key==='commentIcon' || key==='dashIcon') && enabled && data.settings[key])
+        send('showTemplateIcon',{comments:key==='commentIcon'});
+      else if (key==='startup') send('startup',{enabled});
       else if (Object.hasOwn(data.inbox,key)) send('inbox',{id:key,enabled});
       else change(key,enabled);
     });
@@ -595,8 +952,9 @@ function settingsPage() {
   }
   if(current==='settings') {
     const general=group('起動とアップデート');
-    toggle(general,'autoUpdate','history','blue','アップデートの自動確認','起動時と60分ごとにリリースフォルダーを確認');
+    toggle(general,'autoUpdate','history','blue','アップデートの自動確認','バックグラウンドで定期的にアップデートを確認します。');
     toggle(general,'startup','power-off','green','PC 立ち上げ時に起動','Windows へのサインイン時にランチャーを起動');
+    startupSettings(group,row);
     const prefs=group('個人設定の引き継ぎ');
     row(prefs,'arrow-up','indigo','エクスポート','設定やテンプレートを選んでファイルに保存')
       .append(button('エクスポート…','btn',()=>transfer('export')));
@@ -605,18 +963,44 @@ function settingsPage() {
     return;
   }
   if(current==='appearance') {
+    const displayOptions=group('表示');
+    const theme=name(element('select'),'テーマ');
+    theme.dataset.setting='theme';
+    for (const [value,title] of [['system','システムに合わせる'],['light','ライトモード'],['dark','ダークモード']]) {
+      const option=element('option','',title);
+      option.value=value;
+      theme.append(option);
+    }
+    theme.value=data.settings.theme;
+    theme.onchange=()=>change('theme',theme.value);
+    row(displayOptions,'window-restore','indigo','テーマ','画面の配色を選択').append(theme);
+    toggle(displayOptions,'animations','expand','aqua','アニメーションを有効にする','タブの切り替えや設定画面などの動きを表示');
     const tabs = group('タブ');
+    toggle(tabs,'tabs','layer-group','blue','タブ機能を有効にする','オフにすると同じ画面でリンクを開きます。ほかのタブは非表示になり、再度有効にすると戻ります。');
     const location = row(tabs,'vertical','blue','タブの配置','すべてのウィンドウに適用');
     const layout = element('div','segment');
     location.append(layout);
     for (const vertical of [false,true]) {
-      const control = button(vertical?'縦型':'横型','',()=>{ if (vertical!==data.settings.vertical) send('settings',{settings:{...data.settings,vertical,compact:true}}); },vertical?'vertical':'horizontal');
+      const control = button(vertical?'縦型':'横型','',()=>{ if (vertical!==data.settings.vertical) saveOptions({vertical,compact:true}); },vertical?'vertical':'horizontal');
+      control.disabled=!data.settings.tabs;
       control.dataset.setting = vertical?'vertical':'horizontal';
       control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
       layout.append(control);
     }
-    toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','カーソルを0.3秒合わせると展開し、離れると1秒後に折りたたみます。余白をダブルクリックして固定・解除できます',!data.settings.vertical);
-    toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
+    toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','カーソルを0.3秒合わせると展開し、離れると1秒後に折りたたみます。余白をダブルクリックして固定・解除できます',!data.settings.tabs || !data.settings.vertical);
+    toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示',!data.settings.tabs);
+    const shortcuts=group('入力欄');
+    toggle(shortcuts,'dashIcon','layer-group','indigo','Dash 入力欄にテンプレートアイコンを表示','「@」の横から Dash テンプレートを選択');
+    toggle(shortcuts,'commentIcon','comment','green','コメント入力欄に定型文アイコンを表示','「感謝」の横からコメント定型文を選択');
+    const extras=group('その他');
+    toggle(extras,'tripleCelebration','starFilled','orange','完了時のアニメーションを3倍にする','タスクの完了時に3羽のキャラクターが画面を横切ります',!data.settings.animations);
+    toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
+    return;
+  }
+  if (current==='privacy') {
+    const local = group('履歴とクリップボード');
+    toggle(local,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
+    toggle(local,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
     return;
   }
   const options = group('Windows 通知');
@@ -637,9 +1021,6 @@ function settingsPage() {
   const inbox = group('受信トレイ');
   toggle(inbox,'stories','text','aqua','受信トレイの新着を本文付きで個別通知','背面で受信トレイを開き、投稿ごとに通知。プライバシーモード中は本文を非表示');
   toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知','新着マーク（●）が付いたときだけ、本文なしで通知');
-  const local = group('履歴とクリップボード');
-  toggle(local,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
-  toggle(local,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
 }
 const norm = text => text.normalize('NFKC').trim().toLowerCase();
 function toolbar(placeholder, value, update, action) {
@@ -691,7 +1072,11 @@ function historyPage() {
   };
   toolbar('タスク名で検索',historyTerm,update,clear);
   page.append(list);
-  update(historyTerm);
+  if (!data.settings.history) {
+    const input=page.querySelector('.search input');
+    clear.disabled=input.disabled=true;
+    list.append(blank('history','閲覧履歴の保存はオフです','「プライバシー」で有効にできます。'));
+  } else update(historyTerm);
 }
 function categoryCounts() {
   const counts = new Map();
@@ -988,12 +1373,40 @@ function picture(id,uri,prefix) {
   img.src=uri;
   img.hidden=false;
 }
+function refreshControls() {
+  const options=data.settings;
+  for (const el of page.querySelectorAll('.toggle')) {
+    const key=el.dataset.setting;
+    el.setAttribute('aria-checked',String(switchValue(key)));
+    if (key==='compact') el.disabled=!options.tabs || !options.vertical;
+    if (key==='autoName') el.disabled=!options.tabs;
+    if (key==='backgroundNotifications') el.disabled=!options.windowsNotifications;
+    if (key==='rocket' || key==='tripleCelebration') el.disabled=!options.animations;
+  }
+  const test=page.querySelector('[data-setting=testNotification]');
+  if (test) test.disabled=!options.windowsNotifications;
+  for (const el of page.querySelectorAll('.segment button')) {
+    el.disabled=!options.tabs;
+    el.setAttribute('aria-pressed',String(options.vertical===(el.dataset.setting==='vertical')));
+  }
+  const theme=page.querySelector('[data-setting=theme]');
+  if (theme) theme.value=options.theme;
+  const pages=byId('startup-pages');
+  if (pages) {
+    const visible=options.startupMode==='pages';
+    if (visible && pages.hidden && motion())
+      pages.animate([{opacity:0,transform:'translateY(-7px)'},{opacity:1,transform:'none'}],{duration:175,easing:'ease-out'});
+    pages.hidden=!visible;
+    for (const radio of page.querySelectorAll('[name=startupMode]')) radio.checked=radio.value===options.startupMode;
+  }
+}
 host.addEventListener('message', e=>{
   const next=e.data;
   if (next?.type==='dismiss') { dismiss(); return; }
   if (next?.type==='templateIcons' && data) {
     data.commentIconVisible=next.commentIconVisible;
     data.dashIconVisible=next.dashIconVisible;
+    if (current==='appearance') refreshControls();
     const restore=byId('restore-template-icon');
     if (restore) restore.hidden=comments()?data.commentIconVisible:data.dashIconVisible;
     return;
@@ -1016,7 +1429,12 @@ host.addEventListener('message', e=>{
   picture('backdrop',next.backdrop,'data:image/jpeg;base64,');
   picture('app-icon',next.icon,'data:image/png;base64,');
   const first=!data;
+  const developerChanged=!first && next.settings.developer!==data.settings.developer;
   data=next;
+  appearance();
+  if (first) nav.style.setProperty('--app-icon','url("'+byId('app-icon').src+'")');
+  if (developerChanged && data.settings.developer) unlock();
+  if (!data.settings.developer && current==='developer') current='info';
   if (first) {
     current=Object.hasOwn(headings,data.page)?data.page:'settings';
     panel.hidden=false;
@@ -1030,18 +1448,11 @@ host.addEventListener('message', e=>{
     searchTerm='';
   }
   if (action==='clear') historyTerm='';
-  if (['settings','startup','inbox','testNotification','aboutNotifications'].includes(action) &&
-      ['settings','appearance','privacy'].includes(current)) {
-    for(const el of page.querySelectorAll('.toggle')) {
-      const key=el.dataset.setting;
-      el.setAttribute('aria-checked',String(switchValue(key)));
-      if(key==='compact') el.disabled=!data.settings.vertical;
-      if(key==='backgroundNotifications') el.disabled=!data.settings.windowsNotifications;
-    }
-    const test=page.querySelector('[data-setting=testNotification]');
-    if(test) test.disabled=!data.settings.windowsNotifications;
-    for(const el of page.querySelectorAll('.segment button'))
-      el.setAttribute('aria-pressed',String(data.settings.vertical===(el.dataset.setting==='vertical')));
+  if (['settings','startup','inbox','testNotification','aboutNotifications','showTemplateIcon'].includes(action) &&
+      ['settings','appearance','privacy','notifications'].includes(current)) {
+    refreshControls();
+  } else if (action==='settings' && current==='info') {
+    renderNav(false);
   } else if (action==='quickOrder' && isLibrary(current) && scope==='quick') {
     const scroll=rows.scrollTop;
     quickEditor();
@@ -1054,6 +1465,11 @@ host.addEventListener('message', e=>{
     listBody?.querySelector('.selected .star')?.focus({preventScroll:true});
   } else if (!draft) display(current);
   showError(data.error);
+  if (action==='settings' && queuedOptions) {
+    const changes=queuedOptions;
+    queuedOptions=null;
+    saveOptions(changes);
+  }
   if (data.notice) {
     byId('notice-title').textContent=action==='testNotification'?'Windows通知を試験':action==='aboutNotifications'?'通知について':'個人設定の引き継ぎ';
     byId('notice-text').textContent=data.notice;

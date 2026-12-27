@@ -171,6 +171,7 @@ internal static class TransferTests
         await core.ExecuteScriptAsync("document.title = 'Synthetic inbox'");
         await Task.Delay(150);
         Check(bridge.ActiveCount == 1, "Notification was lost while a peer was marked");
+        Check(bridge.FindTab(NotificationBridge.Workspace(core.Source)) == other, "Inbox reader ignored the marked peer");
         if (bridge.ActiveCount != 0) bridge.Clicked(bridge.LastId);
         Check(other.View.Visible && !tab.View.Visible, "Unread click did not follow the remaining marked tab");
         bridge.UnreadEnabled = false;
@@ -214,6 +215,7 @@ internal static class TransferTests
             };
             Notification.requestPermission().then(value => window.permissionResult = value);");
         await WaitForPage(core, "window.permissionResult === 'granted'", "Synthetic notification permission not granted");
+        Check((await bridge.StatusAsync(core.Profile)).Contains("サイトの通知権限　許可"), "Notification permission diagnostics");
         await VerifyUnread(bridge, tab, other);
         int submitted = bridge.Submitted;
         await core.ExecuteScriptAsync("sendNotice(1)");
@@ -353,7 +355,43 @@ internal static class TransferTests
         int clicks = bridge.Clicks;
         foreach (string id in ids) bridge.Clicked(id); // Direct callbacks, no physical click.
         Check(bridge.Clicks == clicks + ids.Count && bridge.ActiveCount == active, "Story click routing failed");
-        Program.Log("verify-synthetic-inbox-stories");
+        // Compact Asana feeds use DIVs and expose no story URL. Never navigate to a
+        // synthesized story or send a notification for a pre-existing row.
+        await core.ExecuteScriptAsync(@"(()=>{
+            const feed=document.querySelector('.InboxFeed');
+            feed.replaceChildren();
+            window.addCompact=(summary)=>{
+                const row=document.createElement('div');
+                row.className='InboxCompactThreadBase';
+                row.innerHTML='<span class=InboxCompactThreadBase-title>Compact test</span>'+
+                  '<div class=InboxCompactThreadBase-activityName>Comment</div>'+
+                  '<div class=InboxCompactThreadBase-story></div>'+
+                  '<div class=InboxCompactThreadBase-timestamp>just now</div>';
+                row.querySelector('.InboxCompactThreadBase-story').textContent=summary;
+                feed.prepend(row);
+            };
+            addCompact('previous');
+        })()");
+        var compact=new InboxDelta();
+        var oldRows=await InboxReader.ReadAsync(core,inbox);
+        Check(oldRows.Count==1 && oldRows[0].Path==null && oldRows[0].Key!=null &&
+            compact.Observe(oldRows.Select(m=>m.Key).ToList()).Count==0,"Compact baseline");
+        await core.ExecuteScriptAsync("document.querySelector('.InboxCompactThreadBase-timestamp').textContent='1 min ago';addCompact('new arrival')");
+        var arrivals=await InboxReader.ReadAsync(core,inbox);
+        Check(arrivals.Count==2 && arrivals[0].Body.Contains("new arrival") && arrivals[0].Recent &&
+            compact.Observe(arrivals.Select(m=>m.Key).ToList()).SequenceEqual(new[]{arrivals[0].Key}) &&
+            compact.Observe(arrivals.Select(m=>m.Key).ToList()).Count==0,"Compact delta and timestamp changes");
+        int prior=bridge.StorySubmitted;
+        bridge.DeliverStory(tab,inbox.Replace("/456","/457"),arrivals[0]);
+        Check(bridge.StorySubmitted==prior,"Compact notification from wrong feed");
+        bridge.DeliverStory(tab,inbox,arrivals[0]);
+        bridge.DeliverStory(tab,inbox,arrivals[0]);
+        Check(bridge.StorySubmitted==prior+1,"Missing or duplicate compact notification");
+        bridge.Clicked(bridge.LastId);
+        await core.ExecuteScriptAsync(@"document.querySelector('.InboxCompactThreadBase-title').innerHTML=
+            '<a href=""https://other.invalid/1/123/inbox/456/item/17/story/123"">Invalid</a>'");
+        Check((await InboxReader.ReadAsync(core,inbox)).Count==1,"Bad link treated as compact row");
+        Program.Log("verify-synthetic-inbox-stories-and-linkless-compact-feed");
     }
 
     static async Task Verify(AppSession session)

@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
 // One UI thread, environment, tray icon and message loop for every detached window.
-internal sealed class AppSession : ApplicationContext
+internal sealed partial class AppSession : ApplicationContext
 {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
@@ -36,18 +36,21 @@ internal sealed class AppSession : ApplicationContext
     {
         var paths = StoragePaths.Open();
         Data = new LocalData(paths);
+        UiTheme.Apply(Data.Settings);
+        restoreEnabled = Data.Settings.startupMode == "restore";
         RefreshTemplateIcons();
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
         Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();
-            else if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
+            else if (!tab.Closed) { tab.Owner.Reveal(); if (UiTheme.Tabs) tab.Owner.SelectTab(tab); }
         });
         menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         menu.Items.Add("設定…", null, delegate { var w = Reveal(); if (w != null) w.ShowHub("settings"); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
-        menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
+        var newPage = menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
+        menu.Opening += delegate { newPage.Text = UiTheme.Tabs ? "新しいタブ" : "ホームページ"; };
         Notifications.InboxSettingsChanged += delegate {
             foreach (var window in Windows.ToArray()) window.SyncInboxSettings();
         };
@@ -70,11 +73,26 @@ internal sealed class AppSession : ApplicationContext
             if (!CommentIconVisible || !DashIconVisible) RefreshTemplateIcons();
         };
         activation.Start();
+        maintenance.Interval = 1500;
+        maintenance.Tick += delegate {
+            if (Exiting) return;
+            if (Data.Settings.theme == "system") UpdateTheme();
+            if (restoreEnabled && !Restoring && ++saveTick >= 10) {
+                saveTick = 0;
+                SavePages(true);
+            }
+        };
+        maintenance.Start();
         CreateWindow(false).Show();
     }
 
     internal void SetTemplateIcon(bool comments, DateTime until)
     {
+        if (until == DateTime.MinValue && !(comments ? Data.Settings.commentIcon : Data.Settings.dashIcon)) {
+            var next = Data.Settings.Copy();
+            if (comments) next.commentIcon = true; else next.dashIcon = true;
+            Data.Update(next);
+        }
         Data.SaveTemplateIcon(comments, until);
         RefreshTemplateIcons();
     }
@@ -82,8 +100,8 @@ internal sealed class AppSession : ApplicationContext
     void RefreshTemplateIcons()
     {
         var now = DateTime.UtcNow;
-        bool comments = Data.CommentIconHiddenUntil <= now;
-        bool dash = Data.DashIconHiddenUntil <= now;
+        bool comments = Data.Settings.commentIcon && Data.CommentIconHiddenUntil <= now;
+        bool dash = Data.Settings.dashIcon && Data.DashIconHiddenUntil <= now;
         if (comments == CommentIconVisible && dash == DashIconVisible) return;
         CommentIconVisible = comments;
         DashIconVisible = dash;
@@ -157,6 +175,8 @@ internal sealed class AppSession : ApplicationContext
         if (Exiting) return;
         Exiting = true;
         try {
+            if (restoreEnabled && !Restoring) SavePages(restart, true);
+            await pageWrite;
             foreach (var window in Windows.ToArray()) {
                 window.Reveal();
                 if (!await window.ExitWindow()) return;
@@ -169,7 +189,7 @@ internal sealed class AppSession : ApplicationContext
     protected override void Dispose(bool disposing)
     {
         if (disposing) {
-            Updates.Dispose(); activation.Dispose(); Notifications.Dispose();
+            maintenance.Dispose(); Updates.Dispose(); activation.Dispose(); Notifications.Dispose();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); Icon.Dispose();
         }
         base.Dispose(disposing);

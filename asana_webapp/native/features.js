@@ -1,8 +1,12 @@
-((showComments,showDash) => {
+((showComments,showDash,animations,triple,rocket) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
     const key = '__asanaWaPageTools';
-    if (window[key]) { window[key].setTemplateIcons(showComments,showDash); return; }
+    if (window[key]) {
+        window[key].setTemplateIcons(showComments,showDash);
+        window[key].configureEffects(animations,triple,rocket);
+        return;
+    }
 
     let pending = null, last = '', timer;
     const cards = '.CopilotInputObjectiveCard-container';
@@ -139,10 +143,12 @@
         }
         document.querySelectorAll('[data-awa-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
+    /*__EFFECTS__*/
     function inspect() {
         timer = undefined;
         if (showDash) document.querySelectorAll(cards).forEach(decorate);
         decorateComments();
+        decorateSendButtons();
         const state = location.pathname + '|' + taskName();
         if (state !== last) { last = state; window.chrome.webview.postMessage('awa.task'); }
     }
@@ -202,7 +208,7 @@
         pending = null;
         return true;
     }
-    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons};
+    const api = {refresh,taskName,insert,hasTarget,setTemplateIcons,configureEffects};
     Object.defineProperty(window,key,{value:api});
     new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener('focusin',refresh,true);
@@ -210,4 +216,4 @@
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
     inspect();
-})(__SHOW_COMMENTS__,__SHOW_DASH__);
+})(__SHOW_COMMENTS__,__SHOW_DASH__,__ANIMATIONS__,__TRIPLE__,__ROCKET__);

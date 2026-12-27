@@ -103,19 +103,20 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,Dash テンプレート,コメント定型文,情報'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,通知,閲覧履歴,Dash テンプレート,コメント定型文,Asana WebAppについて'", "Navigation order");
+        await VerifyHubPreferences(hub,session);
         await VerifyLibraryMotion(hub,"settings","comments");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
         await WaitFor(hub, "byId('transfer').open && byId('conflicts').hidden", "Export selection");
         await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelectorAll('.group .btn')[1].click()");
         await WaitFor(hub, "byId('transfer').open && !byId('conflicts').hidden && !byId('prefer-file').checked", "Import priority");
-        await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelector('#nav [data-page=info]').click();document.querySelector('.about button').click()");
+        await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelector('#nav [data-page=info]').click();document.querySelector('.about .primary').click()");
         await WaitFor(hub, "data.result && document.querySelector('.about .version').textContent.includes(data.version)", "Version / manual check");
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=appearance]').click();document.querySelector('[data-setting=vertical]').click()");
         await WaitFor(hub, "data.settings.vertical && data.settings.compact && !pending && !document.querySelector('[data-setting=compact]').disabled", "Vertical layout");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=horizontal]').click()");
         await WaitFor(hub, "!data.settings.vertical && !pending", "Horizontal layout");
-        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=privacy]').click();document.querySelector('[data-setting=windowsNotifications]').click()");
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=notifications]').click();document.querySelector('[data-setting=windowsNotifications]').click()");
         await WaitFor(hub, "!pending && document.querySelector('[data-setting=backgroundNotifications]').disabled", "Master switch");
         Check(!session.Notifications.TestWindowsNotification(), "Master switch leaked notification");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=windowsNotifications]').click()");
@@ -134,6 +135,7 @@ internal static class FeatureTests
                 (state ? "true" : "false") + "'", "Privacy switch did not refresh");
             Check(session.Notifications.Privacy == state && session.Data.Settings.privacy == state, "Privacy state mismatch");
         }
+        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=privacy]').click()");
         await VerifyLibraryMotion(hub,"privacy","templates");
         var originalCount = session.Data.Templates.Count;
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=templates]').click()");
@@ -170,6 +172,99 @@ internal static class FeatureTests
         await WaitFor(hub, "!document.querySelector('.visit')", "History clear failed");
         Check(!session.Data.History.Any(),"History remained in test profile");
         Program.Log("verify-hub-privacy-template-save-favorite-edit-cancel-delete");
+    }
+
+    static async Task VerifyHubPreferences(WebView2 hub, AppSession session)
+    {
+        var core=hub.CoreWebView2;
+        await WaitFor(hub,"!pending && !panel.getAnimations().length","Hub did not settle");
+        // A synthetic pointer sequence exercises our handlers, not OS mouse capture.
+        Check(await core.ExecuteScriptAsync(@"(()=>{
+            window.fixtureOptions=data.settings;
+            const size=()=>[panel.offsetWidth,panel.offsetHeight].join(',');
+            const original=size();
+            for(const key of ['privacy','history','notifications','info','settings']) {
+                nav.querySelector('[data-page='+key+']').click();
+                if(current!==key || size()!==original) return false;
+            }
+            const first=nav.querySelector('[aria-current=page]');
+            const target=nav.querySelector('[data-page=appearance]');
+            const point=(type,row)=>{
+                const r=row.getBoundingClientRect();
+                first.dispatchEvent(new PointerEvent(type,{pointerId:31,bubbles:true,isPrimary:true,
+                    clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+            };
+            point('pointerdown',first); point('pointermove',target); point('pointerup',target);
+            return current==='appearance' && size()===original && nav.querySelectorAll('hr').length===2 &&
+                target.getAttribute('aria-current')==='page' && !!byId('nav-highlight');
+        })()")=="true","Settings dimensions or highlight drag");
+        var original=session.Data.Settings.Copy();
+        try {
+            await core.ExecuteScriptAsync(@"nav.querySelector('[data-page=settings]').click();
+                byId('homepage').value='https://tests.asana-wa.invalid/one';
+                byId('homepage').dispatchEvent(new Event('change'));");
+            await WaitFor(hub,"!pending && data.settings.homepage==='https://tests.asana-wa.invalid/one'",
+                "New-tab home address was not saved");
+            await core.ExecuteScriptAsync("document.querySelector('[name=startupMode][value=pages]').click()");
+            await WaitFor(hub,"!pending && data.settings.startupMode==='pages' && !byId('startup-pages').hidden",
+                "Custom startup mode did not show its page list");
+            await core.ExecuteScriptAsync(@"(()=>{
+                byId('add-page').click();
+                const input=document.querySelector('#startup-pages .page-row:last-child input');
+                input.value='https://tests.asana-wa.invalid/two';
+                input.dispatchEvent(new Event('change'));
+            })()");
+            await WaitFor(hub,"!pending && data.settings.startupPages.length===2","Startup page not added");
+            var saved = new LocalData(StoragePaths.Open()).Settings;
+            Check(saved.homepage=="https://tests.asana-wa.invalid/one" && saved.startupMode=="pages" &&
+                saved.startupPages.SequenceEqual(new[]{saved.homepage,"https://tests.asana-wa.invalid/two"}),
+                "Startup page list did not persist in the selected order");
+            await core.ExecuteScriptAsync("document.querySelector('#startup-pages .page-row button').click()");
+            await WaitFor(hub,@"!pending && data.settings.startupPages.length===1 &&
+                data.settings.startupPages[0]==='https://tests.asana-wa.invalid/two' &&
+                document.querySelector('#startup-pages .page-row button').disabled","Wrong startup page removed");
+            await core.ExecuteScriptAsync("document.querySelector('[name=startupMode][value=home]').click()");
+            await WaitFor(hub,"!pending && data.settings.startupMode==='home' && byId('startup-pages').hidden",
+                "Home mode did not hide the startup list");
+            await core.ExecuteScriptAsync("nav.querySelector('[data-page=appearance]').click()");
+            foreach (var theme in new[]{"dark","light"}) {
+                await core.ExecuteScriptAsync("(()=>{const theme=document.querySelector('[data-setting=theme]');"+
+                    "theme.value='"+theme+"';theme.dispatchEvent(new Event('change'));})()");
+                await WaitFor(hub,"!pending && data.settings.theme==='"+theme+"' && "+
+                    "document.documentElement.classList.contains('dark')===(data.settings.theme==='dark')","Hub theme "+theme);
+                Check(UiTheme.Dark==(theme=="dark"),"Native theme "+theme);
+                await WaitFor(hub,"matchMedia('(prefers-color-scheme: "+theme+")').matches",
+                    "WebView profile theme "+theme);
+            }
+            foreach (var key in new[]{"dashIcon","commentIcon","tabs","animations"}) {
+                await core.ExecuteScriptAsync("document.querySelector('[data-setting="+key+"]').click()");
+                await WaitFor(hub,"!pending && !data.settings."+key+" && document.querySelector('[data-setting="+key+
+                    "]').getAttribute('aria-checked')==='false'","Appearance switch "+key);
+                if(key=="dashIcon") Check(!session.DashIconVisible && session.CommentIconVisible,"Dash visibility leaked");
+            }
+            Check(!session.CommentIconVisible && !UiTheme.Tabs && !UiTheme.Animations,"Appearance switches ignored");
+            Check(await core.ExecuteScriptAsync(@"(()=>{
+                nav.querySelector('[data-page=info]').click();
+                for(let i=0;i<9;i++) byId('about-logo').click();
+                return !pending && !nav.querySelector('[data-page=developer]') && !document.querySelector('.confetti') &&
+                    !document.getAnimations().length;
+            })()")=="true","Developer mode entered too early or animations persisted");
+            await core.ExecuteScriptAsync("byId('about-logo').click()");
+            await WaitFor(hub,"!pending && data.settings.developer && nav.querySelector('[data-page=developer]') && "+
+                "getComputedStyle(byId('app-icon')).filter!=='none'","Developer mode not enabled");
+            await core.ExecuteScriptAsync("for(let i=0;i<5;i++) byId('about-logo').click()");
+            await WaitFor(hub,"!pending && !data.settings.developer && !nav.querySelector('[data-page=developer]') && "+
+                "getComputedStyle(byId('app-icon')).filter==='none'","Developer mode not disabled");
+            await core.ExecuteScriptAsync("send('settings',{settings:window.fixtureOptions})");
+            await WaitFor(hub,"!pending && JSON.stringify(data.settings)===JSON.stringify(window.fixtureOptions)",
+                "Fixture preferences did not restore");
+            await core.ExecuteScriptAsync("delete window.fixtureOptions;nav.querySelector('[data-page=settings]').click()");
+        } catch {
+            session.Data.Update(original);
+            session.SettingsChanged();
+            throw;
+        }
+        Program.Log("verify-hub-drag-size-homepage-startup-themes-animations-icons-tabs-and-developer");
     }
 
     static async Task VerifyLibraryMotion(WebView2 hub, string source, string target)
@@ -297,10 +392,10 @@ internal static class FeatureTests
         await WaitFor(hub,"current==='"+page+"' && byId('restore-template-icon').hidden && document.querySelector('.actions .primary')?.textContent==='"+insert+"'","Context menu lost insertion target");
         Check(await hub.CoreWebView2.ExecuteScriptAsync("byId('template-emblem').querySelector('path').getAttribute('d')===icons['"+
             (comments?"comment":"layer-group")+"'].path")=="true",icon+" heading symbol");
-        var tint=ModernMenu.HighlightColor(comments?"コメント定型文":"Dashテンプレート",true);
-        var hex=String.Format("#{0:x2}{1:x2}{2:x2}",tint.R,tint.G,tint.B);
-        Check(await hub.CoreWebView2.ExecuteScriptAsync("getComputedStyle(panel).getPropertyValue('--tint').trim()==='"+hex+"'")=="true",
-            icon+" menu and library colors differ");
+        string darkTint=comments?"#1d4643":"#3d365e", lightTint=comments?"#ddf6f0":"#efedff";
+        Check(await hub.CoreWebView2.ExecuteScriptAsync("getComputedStyle(panel).getPropertyValue('--tint').trim()==="+
+            "(document.documentElement.classList.contains('dark')?'"+darkTint+"':'"+lightTint+"')")=="true",
+            icon+" library colors");
         var expectedOrder=session.Data.QuickTemplates(comments).Select(t=>t.id).ToList();
         var otherBefore=session.Data.QuickTemplates(!comments).Select(t=>t.id).ToList();
         var core=hub.CoreWebView2;
@@ -370,6 +465,93 @@ internal static class FeatureTests
             await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelectorAll('[data-awa-dash]').length===1","Icon not restored");
         }
         Program.Log("verify-"+icon+"-context-hide-restore");
+    }
+
+    static async Task VerifyStartupPages(BrowserForm form, AppSession session)
+    {
+        var original=session.Data.Settings.Copy();
+        var next=original.Copy();
+        var tabs=TransferTests.Tabs(form);
+        var anchor=tabs.Single();
+        var close=typeof(BrowserForm).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance);
+        const string url="https://tests.asana-wa.invalid/tabs.html?";
+        next.startupMode="pages";
+        next.startupPages=new[]{url+"first",url+"second"};
+        next.homepage=url+"fallback";
+        try {
+            session.Data.Update(next);
+            await form.OpenStartupPages();
+            Check(tabs.Count==3 && tabs[1].Header.Selected,"Startup set count and focus");
+            await TransferTests.Ready(tabs[1]);
+            await TransferTests.Ready(tabs[2]);
+            Check(tabs[1].View.CoreWebView2.Source==next.startupPages[0] &&
+                tabs[2].View.CoreWebView2.Source==next.startupPages[1],"Startup set order");
+            foreach (var child in tabs.Skip(1).ToArray()) await (Task<bool>)close.Invoke(form,new object[]{child});
+            next.startupMode="restore";
+            session.Data.Update(next);
+            session.Data.StorePages("broken");
+            await form.OpenStartupPages();
+            await TransferTests.Ready(tabs.Last());
+            Check(tabs.Last().View.CoreWebView2.Source==next.homepage,"Damaged session did not fall back to homepage");
+            await (Task<bool>)close.Invoke(form,new object[]{tabs.Last()});
+            session.Data.StorePages(@"{""pages"":[""https://tests.asana-wa.invalid/tabs.html?recovered""],""active"":0,""prompt"":true}");
+            bool confirmed=false;
+            using(var timer=new System.Windows.Forms.Timer { Interval=120 }) {
+                timer.Tick+=delegate {
+                    var prompt=form.OwnedForms.FirstOrDefault(w=>w.AcceptButton is System.Windows.Forms.Button);
+                    if (prompt==null) return;
+                    timer.Stop();
+                    var button=(System.Windows.Forms.Button)prompt.AcceptButton;
+                    confirmed=button.Text=="再度開く";
+                    button.PerformClick();
+                };
+                timer.Start();
+                await form.OpenStartupPages();
+            }
+            Check(confirmed && tabs.Count==2,"Recovery prompt missing");
+            await TransferTests.Ready(tabs.Last());
+            Check(tabs.Last().View.CoreWebView2.Source==url+"recovered","Restore wrong page");
+            await (Task<bool>)close.Invoke(form,new object[]{tabs.Last()});
+            Check(tabs.Single()==anchor,"Session tests leaked tabs");
+            Program.Log("verify-startup-order-corrupt-fallback-recovery-prompt");
+        } finally {
+            session.Data.Update(original);
+            session.Data.StorePages(null);
+        }
+    }
+
+    static async Task VerifyEffects(WebView2 view)
+    {
+        var core=view.CoreWebView2;
+        await core.ExecuteScriptAsync(@"(()=>{
+            const el=document.querySelector('#reply');
+            const send=document.createElement('button');
+            send.id='mockSend';send.ariaLabel='コメントを送信';
+            send.innerHTML='<svg width=20 height=20></svg>';
+            send.onclick=()=>{el.value='';};
+            el.parentElement.append(send);
+            const task=document.createElement('button');
+            task.id='mockTask';task.ariaLabel='完了にする';
+            task.onclick=()=>task.ariaLabel='未完了にする';
+            document.querySelector('#featuresFixture').append(task);
+        })()");
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-awa-rocket]')")=="true","Unexpected default send effect");
+        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,true,true)");
+        await WaitFor(view,"document.querySelector('#mockSend [data-awa-rocket]')","Rocket missing");
+        await core.ExecuteScriptAsync("document.querySelector('#mockSend').click();document.querySelector('#mockTask').click()");
+        await WaitFor(view,"document.querySelectorAll('[data-awa-celebration]').length===3 && document.querySelectorAll('[data-awa-effect]').length>3",
+            "Missing rocket smoke or completion effects");
+        await Task.Delay(3100);
+        await WaitFor(view,"document.querySelector('[data-awa-effect]') && !document.querySelector('[data-awa-celebration]')","Landing missing");
+        await WaitFor(view,"!document.querySelector('[data-awa-effect]') && !document.querySelector('[data-awa-rocket]').style.opacity",
+            "Rocket did not return");
+        await core.ExecuteScriptAsync(@"document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click()");
+        await WaitFor(view,"document.querySelector('[data-awa-effect]')","Repeated launch missing");
+        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(false,true,true)");
+        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-awa-rocket],[data-awa-effect]') &&
+            !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
+        await core.ExecuteScriptAsync("window.__asanaWaPageTools.configureEffects(true,false,false)");
+        Program.Log("verify-rocket-smoke-landing-interrupt-triple-celebration");
     }
 
     static async Task VerifyInsertions(BrowserForm form, AppSession session, BrowserTab tab)
@@ -513,6 +695,7 @@ internal static class FeatureTests
         Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-awa-dash]').length===1 && !document.querySelector('.CommentComposer [data-awa-dash]')")=="true","Dash not isolated");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("test"))=="false","Insertion without a target was allowed");
         await VerifyInsertions(form,session,tab);
+        await VerifyEffects(tab.View);
         await core.ExecuteScriptAsync("document.querySelector('#featuresFixture').remove(); document.title="+old);
         await Task.Delay(550);
         Check(tab.Header.Text!="タスク A", "Task name not reset");
@@ -520,13 +703,12 @@ internal static class FeatureTests
         var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(BrowserForm)
             .GetField("appMenu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form);
         var commands = appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToList();
-        var blue=ModernMenu.HighlightColor("再起動",true);
-        var yellow=ModernMenu.HighlightColor("接続テスト",true);
-        var teal=ModernMenu.HighlightColor("コメント定型文",true);
+        var yellow=ModernMenu.HighlightColor("再起動",true);
         var purple=ModernMenu.HighlightColor("Dashテンプレート",true);
-        Check(blue.B>blue.G && blue.G>blue.R && yellow.R>yellow.G && yellow.G>yellow.B &&
-            purple.B>purple.R && purple.R>purple.G && teal.G>teal.B && teal.B>teal.R &&
-            blue!=ModernMenu.HighlightColor("再起動",false),"Application menu highlight colors");
+        Check(yellow.R>=yellow.G && yellow.G>yellow.B && yellow==ModernMenu.HighlightColor("コメント定型文",true) &&
+              purple.B>purple.R && purple.B>purple.G && yellow!=purple &&
+              ModernMenu.HighlightColor("接続テスト",true)==ModernMenu.HighlightColor("接続テスト",false),
+              "Application menu highlight colors");
         var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
             .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
         Check(BrowserForm.ConnectivityUrl == "https://connectivity-test.asana.com/" &&
@@ -593,6 +775,7 @@ internal static class FeatureTests
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.edit-buttons .btn').click();byId('close').click()");
         for(int i=0;i<50 && field.GetValue(form)!=null;i++) await Task.Delay(30);
         Check(field.GetValue(form)==null && tab.View.Enabled,"Dash popup did not close");
+        await VerifyStartupPages(form,session);
         Program.Log("verify-links-task-name-dash-settings");
     }
 }

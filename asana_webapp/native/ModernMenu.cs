@@ -8,11 +8,11 @@ using System.Windows.Forms;
 // Preserve WinForms keyboard navigation, accessibility, and submenu placement.
 internal sealed class ModernMenu : ToolStripProfessionalRenderer
 {
-    static readonly Color Ink = Color.FromArgb(31, 34, 42);
-    static readonly Color Accent = Color.FromArgb(192, 45, 57);
-    static readonly Color Line = Color.FromArgb(227, 229, 235);
-    static readonly Color Paper = Color.FromArgb(253, 253, 254);
-    static readonly Color Muted = Color.FromArgb(102, 108, 122);
+    static Color Ink { get { return UiTheme.Ink; } }
+    static Color Accent { get { return UiTheme.Dark ? UiTheme.Alert : Color.FromArgb(192, 45, 57); } }
+    static Color Line { get { return UiTheme.Dark ? Color.FromArgb(63, 66, 76) : Color.FromArgb(227, 229, 235); } }
+    static Color Paper { get { return UiTheme.Dark ? Color.FromArgb(39, 41, 48) : Color.FromArgb(253, 253, 254); } }
+    static Color Muted { get { return UiTheme.Muted; } }
     static readonly Font LabelFont = new Font("Yu Gothic UI", 10F);
     // WinForms shares a renderer between a menu and its generated submenus.
     // Track each surface separately so a child never drives the parent's selection.
@@ -71,7 +71,8 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             menu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
                 if (e.Cancel) return;
                 target = null;
-                animate = SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast;
+                menu.BackColor = Paper;
+                animate = UiTheme.Animations && SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast;
                 entering = animate;
                 if (animate) clock.Restart();
                 menu.Opacity = animate ? .28 : 1;
@@ -167,14 +168,14 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
 
     internal static Color HighlightColor(string label, bool appMenu)
     {
-        if (label == "終了") return Color.FromArgb(255, 233, 235);
+        bool dark = UiTheme.Dark;
+        if (label == "終了") return dark ? Color.FromArgb(84, 43, 52) : Color.FromArgb(255, 233, 235);
         if (appMenu) switch (label) {
-            case "再起動": return Color.FromArgb(222, 237, 255);
-            case "接続テスト": return Color.FromArgb(255, 243, 191);
-            case "コメント定型文": return Color.FromArgb(221, 246, 240);
-            case "Dashテンプレート": return Color.FromArgb(239, 237, 255);
+            case "再起動":
+            case "コメント定型文": return dark ? Color.FromArgb(91, 72, 32) : Color.FromArgb(255, 243, 191);
+            case "Dashテンプレート": return dark ? Color.FromArgb(69, 64, 102) : Color.FromArgb(239, 237, 255);
         }
-        return Color.FromArgb(233, 235, 240);
+        return dark ? Color.FromArgb(65, 68, 78) : Color.FromArgb(233, 235, 240);
     }
 
     static string Symbol(string label)
@@ -198,6 +199,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             case "すべてのウィンドウを表示": return "window-restore";
             case "コメント定型文": return "comment";
             case "設定…": return "settings";
+            case "ホームページ":
             case "Asanaを表示": return "house";
             case "接続テスト": return "connectivity";
             case "再起動": return "restart";
@@ -247,7 +249,8 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
         FontIcons.Draw(e.Graphics, item.Tag as string ?? Symbol(item.Text), rect, Tint(color, progress));
         if (item.Checked) {
             rect.X = e.ToolStrip.ClientSize.Width - size - (int)(12*scale);
-            var tick = item.Enabled ? Color.FromArgb(20, 99, 218) : SystemColors.GrayText;
+            var tick = !item.Enabled ? SystemColors.GrayText :
+                UiTheme.Dark ? Color.FromArgb(137, 188, 255) : Color.FromArgb(20, 99, 218);
             FontIcons.Draw(e.Graphics, "check", rect, Tint(tick, progress));
         }
     }

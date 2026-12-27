@@ -122,6 +122,57 @@ internal static class TabLayoutTests
         TransferTests.Check(previous == end, "Selection missed the destination");
     }
 
+    static async Task VerifySinglePage(BrowserForm form, BrowserTab first, BrowserTab active)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var strip = (TabStrip)active.Header.Parent;
+        var more = (TabCommand)typeof(BrowserForm).GetField("more", flags).GetValue(form);
+        var menu = (ContextMenuStrip)typeof(BrowserForm).GetField("appMenu", flags).GetValue(form);
+        var session = (AppSession)typeof(BrowserForm).GetField("session", flags).GetValue(form);
+        var saved = session.Data.Settings.Copy();
+        var single = saved.Copy();
+        single.tabs = single.animations = false;
+        single.theme = "dark";
+        var core = active.View.CoreWebView2;
+        try {
+            TransferTests.Call(form, "SaveSettings", single);
+            TransferTests.Check(!UiTheme.Animations && UiTheme.Dark && !strip.Visible && more.Visible &&
+                strip.Parent.BackColor.GetBrightness() < .5f, "Single page must retain the dark app menu button");
+            more.PerformClick();
+            TransferTests.Check(menu.Visible && menu.Items[0].Text == "ホームページ" &&
+                !menu.Items.Cast<ToolStripItem>().Any(i => i.Available && i.Text == "縦型タブ"), "Tab commands still visible");
+            more.PerformClick();
+            TransferTests.Check(!menu.Visible, "Pressing more again did not dismiss the menu");
+            TransferTests.Call(form, "QueueShortcut", Keys.Control | Keys.Tab);
+            await Task.Yield();
+            TransferTests.Check(active.View.Visible && !first.View.Visible, "Ctrl+Tab selected a hidden page");
+            await core.ExecuteScriptAsync("history.replaceState(null,'','?single=1')");
+            for (int i=0; i<80 && !core.Source.EndsWith("?single=1"); i++) await Task.Delay(20);
+            TransferTests.Check(core.Source.EndsWith("?single=1"), "Failed to prepare single-page navigation");
+            TransferTests.Call(form, "QueueShortcut", Keys.Control | Keys.T);
+            for (int i=0; i<100 && core.Source.EndsWith("?single=1"); i++) await Task.Delay(20);
+            TransferTests.Check(!core.Source.EndsWith("?single=1") && active.View.CoreWebView2 == core &&
+                TransferTests.Tabs(form).SequenceEqual(new[]{first,active}), "Ctrl+T must reuse the selected WebView");
+            await TransferTests.Ready(active);
+        } finally {
+            if (menu.Visible) menu.Close();
+            TransferTests.Call(form, "SaveSettings", saved);
+        }
+        TransferTests.Check(strip.Visible && active.CloseButton.Visible && active.Header.Selected, "Tab controls not restored");
+        // Use a tab outside the actual pointer so the synthetic leave cannot
+        // represent a transfer from the header to its close button.
+        var inactive = first.Header.ClientRectangle.Contains(first.Header.PointToClient(Cursor.Position)) ? active : first;
+        if (inactive == active) form.SelectTab(first);
+        var enter = typeof(TabButton).GetMethod("OnMouseEnter", flags);
+        var leave = typeof(TabButton).GetMethod("OnMouseLeave", flags);
+        enter.Invoke(inactive.Header, new object[]{ EventArgs.Empty });
+        TransferTests.Check(inactive.CloseButton.Visible, "Inactive hovered tab has no close button");
+        leave.Invoke(inactive.Header, new object[]{ EventArgs.Empty });
+        TransferTests.Check(!inactive.CloseButton.Visible, "Inactive tab retained an invisible close target");
+        if (inactive == active) form.SelectTab(active);
+        Program.Log("verify-single-page-shortcuts-more-toggle-dark-tab-controls-hover-close");
+    }
+
     internal static async Task Verify(BrowserForm form)
     {
         var origin = new RectangleF(0,0,100,32);
@@ -208,6 +259,7 @@ internal static class TabLayoutTests
         await TransferTests.Ready(added);
         await Task.Delay(270);
         TransferTests.Check(added.Header.Reveal==1 && added.Header.Width==first.Width,"Opening did not settle");
+        await VerifySinglePage(form, anchor, added);
         var close = (Task<bool>)typeof(BrowserForm).GetMethod("CloseTab",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(form,new object[]{added});
         TransferTests.Check(await close && added.Closed && anchor.Header.Selected,"Animated close failed");

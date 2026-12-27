@@ -12,7 +12,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 internal sealed class InboxMessage
 {
-    internal string Path, Title, Body;
+    internal string Path, Title, Body, CompactInbox, CompactKey;
+    internal string Key { get { return Path ?? CompactKey; } }
     internal bool Recent;
 }
 
@@ -26,7 +27,7 @@ internal sealed class InboxReader : IDisposable
     readonly InboxDelta delta = new InboxDelta();
     sealed class Pending
     {
-        internal string Path;
+        internal string Key;
         internal DateTime Expires;
     }
     readonly Queue<Pending> waiting = new Queue<Pending>();
@@ -64,19 +65,24 @@ internal sealed class InboxReader : IDisposable
         timer.Start();
     }
 
-    internal static bool ValidStory(string inbox, string path)
+    internal static bool ValidInbox(string inbox)
     {
-        if (!NotificationBridge.Trusted(inbox) || String.IsNullOrEmpty(path) || path.Length > 180 ||
-            !Regex.IsMatch(path, @"\A/1/[0-9]+/inbox/[0-9]+/item/[0-9]+/story/[0-9]+\z")) return false;
+        if (!NotificationBridge.Trusted(inbox)) return false;
         var root = new Uri(inbox);
         return root.Query == "" && root.Fragment == "" &&
-            Regex.IsMatch(root.AbsolutePath, @"\A/1/[0-9]+/inbox/[0-9]+/?\z") &&
-            path.StartsWith(root.AbsolutePath.TrimEnd('/') + "/item/", StringComparison.Ordinal);
+            Regex.IsMatch(root.AbsolutePath, @"\A/1/[0-9]+/inbox/[0-9]+/?\z");
+    }
+
+    internal static bool ValidStory(string inbox, string path)
+    {
+        if (!ValidInbox(inbox) || String.IsNullOrEmpty(path) || path.Length > 180 ||
+            !Regex.IsMatch(path, @"\A/1/[0-9]+/inbox/[0-9]+/item/[0-9]+/story/[0-9]+\z")) return false;
+        return path.StartsWith(new Uri(inbox).AbsolutePath.TrimEnd('/') + "/item/", StringComparison.Ordinal);
     }
 
     static bool SamePage(CoreWebView2 core, string inbox)
     {
-        return NotificationBridge.Trusted(inbox) && core.Source.TrimEnd('/') == inbox.TrimEnd('/');
+        return ValidInbox(inbox) && core.Source.TrimEnd('/') == inbox.TrimEnd('/');
     }
 
     internal static async Task<List<InboxMessage>> ReadAsync(CoreWebView2 core, string inbox)
@@ -89,12 +95,25 @@ internal sealed class InboxReader : IDisposable
         if (!SamePage(core, inbox) || result == null || result.Length < 3 || result.Length > 400000 ||
             result[0] != '"' || result[result.Length-1] != '"') return rows;
         var unique = new HashSet<string>();
+        var occurrences = new Dictionary<string,int>();
         foreach (var line in result.Substring(1, result.Length-2).Split(';')) {
             string[] parts = line.Split('|');
-            if (parts.Length != 4 || !ValidStory(inbox, parts[0]) || !unique.Add(parts[0]) ||
+            if (parts.Length != 4 || (parts[0] != "compact" && (!ValidStory(inbox, parts[0]) || !unique.Add(parts[0]))) ||
                 parts[1].Length > 2400 || parts[2].Length > 9600) continue;
-            var message = new InboxMessage { Path = parts[0], Title = Uri.UnescapeDataString(parts[1]),
+            var message = new InboxMessage { Title = Uri.UnescapeDataString(parts[1]),
                 Body = Uri.UnescapeDataString(parts[2]), Recent = parts[3] == "1" };
+            if (parts[0] == "compact") {
+                // Keep only a digest in the long-lived set. Ignore relative timestamp changes.
+                string digest;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    digest = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
+                        inbox + "|" + parts[1] + "|" + parts[2])));
+                int index;
+                occurrences.TryGetValue(digest, out index);
+                occurrences[digest] = index + 1;
+                message.CompactKey = "compact:" + digest + ":" + index;
+                message.CompactInbox = inbox;
+            } else message.Path = parts[0];
             if (!String.IsNullOrWhiteSpace(message.Title) && !String.IsNullOrWhiteSpace(message.Body)) rows.Add(message);
             if (rows.Count >= 30) break;
         }
@@ -184,11 +203,11 @@ internal sealed class InboxReader : IDisposable
         if (disposed || failed || !SamePage(core, inboxUrl)) return;
         var now = DateTime.UtcNow;
         if (!Ready && rows.Count == 0 && (now - opened).TotalSeconds < 12) return;
-        var changes = delta.Observe(rows.Select(r => r.Path).ToList(), rows.Count != 0 && rows.All(r => r.Recent));
+        var changes = delta.Observe(rows.Select(r => r.Key).ToList(), rows.Count != 0 && rows.All(r => r.Recent));
         Ready = true;
         Status = rows.Count == 0 ? "一覧待ち" : "受信中";
         while (waiting.Count > 0 && waiting.Peek().Expires < now) waiting.Dequeue();
-        foreach (var path in changes) waiting.Enqueue(new Pending { Path = path, Expires = now.AddSeconds(12) });
+        foreach (var key in changes) waiting.Enqueue(new Pending { Key = key, Expires = now.AddSeconds(12) });
         if (waiting.Count == 0) {
             if (refreshAt.HasValue && now >= refreshAt.Value) {
                 refreshAt = null;
@@ -208,7 +227,7 @@ internal sealed class InboxReader : IDisposable
         while (waiting.Count > 0) {
             var pending = waiting.Dequeue();
             if (pending.Expires < DateTime.UtcNow) continue;
-            var message = rows.FirstOrDefault(row => row.Path == pending.Path);
+            var message = rows.FirstOrDefault(row => row.Key == pending.Key);
             if (message != null) deliver(tab, verified, message);
         }
     }

@@ -1,4 +1,11 @@
 <!doctype html><meta charset="utf-8"><title>Asana-WA タブ試験</title>
+<style>
+  :root { color-scheme: light dark; background: Canvas; color: CanvasText; }
+  .scroll-test { height:1800px; background:linear-gradient(white,lightblue); }
+  @media (prefers-color-scheme:dark) {
+    .scroll-test { background:linear-gradient(Canvas,#20304a); }
+  }
+</style>
 <h1>Asana-WA タブ試験（業務データなし）</h1>
 <p><a href="tabs.html?second">通常リンク・2番目</a></p>
 <p><a href="tabs.html?third">通常リンク・3番目</a></p>
@@ -76,4 +83,4 @@ addEventListener('beforeunload', e => { if (document.querySelector('#guard').che
     </div>
   </template>
 </details>
-<div style="height:1800px;background:linear-gradient(white,lightblue)">スクロール保持の試験</div>
+<div class="scroll-test">スクロール保持の試験</div>

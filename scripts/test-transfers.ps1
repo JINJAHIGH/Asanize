@@ -5,7 +5,7 @@ $folder = Join-Path $root 'build/transfer-tests'
 $result = Join-Path $folder 'result.txt'
 if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result }
 $hostProcess = Start-Process -FilePath (Join-Path $folder 'Asana-WebApp.exe') -WindowStyle Hidden -PassThru
-if (!$hostProcess.WaitForExit(45000)) {
+if (!$hostProcess.WaitForExit(90000)) {
     throw '統合試験がタイムアウトしました。試験ウィンドウのメニューから終了してください。'
 }
 if (!(Test-Path -LiteralPath $result)) { throw '統合試験の結果がありません。' }

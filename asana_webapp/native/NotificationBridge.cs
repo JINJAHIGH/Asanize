@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
@@ -16,7 +17,7 @@ internal sealed class NotificationBridge : IDisposable
         internal readonly DateTime Created = DateTime.UtcNow;
         internal BrowserTab Tab;
         internal string Workspace;
-        internal string Story;
+        internal string Story, StoryPath;
         internal CoreWebView2Notification Web;
         internal string Tag;
         internal EventHandler<object> CloseHandler;
@@ -47,6 +48,7 @@ internal sealed class NotificationBridge : IDisposable
 
     internal int Received { get; private set; }
     internal int Submitted { get; private set; }
+    internal int QuietUpdates { get; private set; }
     internal int UnreadSubmitted { get; private set; }
     internal int StorySubmitted { get; private set; }
     internal int Failures { get; private set; }
@@ -58,7 +60,7 @@ internal sealed class NotificationBridge : IDisposable
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)
     {
-        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。設定の「情報」をご確認ください。", true, false, false);
+        Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。設定の「Asana WebAppについて」をご確認ください。", true, false, false);
     }
     internal bool UnreadEnabled
     {
@@ -165,10 +167,18 @@ internal sealed class NotificationBridge : IDisposable
             foreach (var item in active.Values.Where(i => i.Story != null).ToArray()) Finish(item.Id, false);
     }
 
-    BrowserTab FindTab(string key)
+    internal BrowserTab FindTab(string key)
     {
-        return workspaces.Where(p => p.Value == key).Select(p => p.Key)
-            .FirstOrDefault(tab => IsLive(tab) && Workspace(tab.View.CoreWebView2.Source) == key);
+        // The first registered tab can lag behind the tab that signalled a new
+        // message. Prefer a live marked peer for the reader's 12-second mute gate.
+        BrowserTab fallback = null;
+        foreach (var pair in workspaces) {
+            var tab = pair.Key;
+            if (pair.Value != key || !IsLive(tab) || Workspace(tab.View.CoreWebView2.Source) != key) continue;
+            if (inboxes[key].Marked.Contains(tab)) return tab;
+            if (fallback == null) fallback = tab;
+        }
+        return fallback;
     }
 
     void StartReader(string key, Inbox inbox)
@@ -180,17 +190,20 @@ internal sealed class NotificationBridge : IDisposable
     internal void DeliverStory(BrowserTab tab, string url, InboxMessage message)
     {
         if ((!storiesEnabled && !Program.TestMode) || !IsLive(tab) ||
-            !InboxReader.ValidStory(url, message.Path) || Workspace(tab.View.CoreWebView2.Source) != Workspace(url)) return;
+            message.Key == null || Workspace(tab.View.CoreWebView2.Source) != Workspace(url)) return;
+        if (message.Path == null) {
+            if (message.CompactInbox != url || !InboxReader.ValidInbox(url)) return;
+        } else if (!InboxReader.ValidStory(url, message.Path)) return;
         string key;
         var inbox = Track(tab, out key);
         CancelUnread(key);
-        if (active.Values.Any(item => item.Story == message.Path)) return;
+        if (active.Values.Any(item => item.Story == message.Key)) return;
         // A different browser notification in the same workspace must not
         // suppress an entire burst of inbox stories.
         if (inbox.RecentWeb && active.Values.Any(item => item.Web != null && item.Workspace == key &&
             (DateTime.UtcNow - item.Created).TotalSeconds < 6 && Matches(item.Web, message))) return;
         inbox.LastStory = DateTime.UtcNow;
-        Submit(new Item { Tab = tab, Story = message.Path, Workspace = key }, message.Title, message.Body, false, false, false);
+        Submit(new Item { Tab = tab, Story = message.Key, StoryPath = message.Path, Workspace = key }, message.Title, message.Body, false, false, false);
     }
 
     static bool Matches(CoreWebView2Notification web, InboxMessage message)
@@ -200,21 +213,39 @@ internal sealed class NotificationBridge : IDisposable
         catch (COMException) { return false; }
     }
 
-    internal string Status()
+    internal async Task<string> StatusAsync(CoreWebView2Profile profile)
+    {
+        string permission = "取得できませんでした";
+        try {
+            var settings = await profile.GetNonDefaultPermissionSettingsAsync();
+            var site = settings.FirstOrDefault(s => s.PermissionKind == CoreWebView2PermissionKind.Notifications &&
+                Trusted(s.PermissionOrigin));
+            permission = site == null ? "未設定" :
+                site.PermissionState == CoreWebView2PermissionState.Allow ? "許可" :
+                site.PermissionState == CoreWebView2PermissionState.Deny ? "ブロック" : "未設定";
+        } catch (NotImplementedException) { }
+          catch (COMException) { }
+          catch (InvalidOperationException) { }
+        return Status(permission);
+    }
+
+    internal string Status(string permission = null)
     {
         string setting = windows.Setting;
         string readers = String.Join("、", inboxes.Values.Where(i => i.Reader != null).Select(i => i.Reader.Status));
         return "Windows 通知　" + (AllowDelivery != null && !AllowDelivery() ? "アプリで停止中" : setting == "Enabled" ? "有効" : setting) +
+            (permission == null ? "" : "\nサイトの通知権限　" + permission) +
             "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
             "\n本文付き個別通知　" + (!storiesEnabled ? "無効" : readers == "" ? "ログイン待ち" : readers) +
             "　Windows 送信 " + StorySubmitted + " 件" +
             "\nWeb 通知　受信 " + Received + " 件　Windows 送信 " + Submitted + " 件" +
+            (QuietUpdates == 0 ? "" : "（うちバナーなしの更新 " + QuietUpdates + " 件）") +
             "\n新着マーク　" + (UnreadEnabled ? "有効" : "無効") + "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
             "\n通知クリック " + Clicks + " 件　送信失敗 " + Failures + " 件（直接試験を含む）" +
             (windows.FailureReason == null ? "" : "\n" + windows.FailureReason) +
             "\n\n送信数は Windows への表示要求です。応答不可などでバナーが出ない場合があります。" +
-            "\nAsana のブラウザー通知にはサイトの許可が必要です。WebView2 は Web Push 非対応です。" +
+            "\nWeb 通知にはサイトの許可と Asana 側のブラウザー通知設定が必要です。WebView2 は Web Push 非対応です。" +
             "\n画面を閉じても常駐します。完全終了中やスリープ中は受信できません。";
     }
 
@@ -345,6 +376,7 @@ internal sealed class NotificationBridge : IDisposable
         LastId = item.Id;
         if (item.Web != null) {
             Submitted++;
+            if (quietUpdate) QuietUpdates++;
             // WinRT accepted the request. The OS may still suppress the banner.
             item.Shown = Report(item.Web.ReportShown);
             Program.Log("web-submitted");
@@ -389,7 +421,7 @@ internal sealed class NotificationBridge : IDisposable
         if (item.Tab == null) reveal(null);
         else if (IsLive(item.Tab) && Workspace(item.Tab.View.CoreWebView2.Source) == item.Workspace) {
             reveal(item.Tab);
-            if (item.Unread || item.Story != null) item.Tab.Owner.OpenInbox(item.Tab, item.Story);
+            if (item.Unread || item.Story != null) item.Tab.Owner.OpenInbox(item.Tab, item.StoryPath);
             if (item.Shown) Report(item.Web.ReportClicked);
         }
         // WebView2 considers the click terminal. Reporting dismissal again is invalid.

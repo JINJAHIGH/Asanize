@@ -20,7 +20,43 @@ internal sealed class Options
     public bool autoUpdate { get; set; }
     public bool windowsNotifications { get; set; }
     public bool backgroundNotifications { get; set; }
-    public Options() { compact = history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true; }
+    public string theme { get; set; }
+    public bool animations { get; set; }
+    public bool tabs { get; set; }
+    public bool dashIcon { get; set; }
+    public bool commentIcon { get; set; }
+    public bool tripleCelebration { get; set; }
+    public bool rocket { get; set; }
+    public bool developer { get; set; }
+    public string homepage { get; set; }
+    public string startupMode { get; set; }
+    public string[] startupPages { get; set; }
+
+    internal const string DefaultHome = "https://app.asana.com/";
+    public Options()
+    {
+        compact = history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
+        animations = tabs = dashIcon = commentIcon = true;
+        theme = "system"; homepage = DefaultHome; startupMode = "home"; startupPages = new string[0];
+    }
+
+    internal static bool ValidPage(string value)
+    {
+        Uri url;
+        return !String.IsNullOrWhiteSpace(value) && value.Length <= 4096 &&
+            value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+            !value.Contains("\\") && !value.Any(c=>Char.IsControl(c) || Char.IsWhiteSpace(c)) &&
+            Uri.TryCreate(value, UriKind.Absolute, out url) && !String.IsNullOrEmpty(url.Host) && url.UserInfo.Length == 0;
+    }
+
+    internal void Validate()
+    {
+        if (!new[]{"system","light","dark"}.Contains(theme) || !new[]{"home","restore","pages"}.Contains(startupMode))
+            throw new InvalidOperationException("テーマと起動時の設定を確認してください。");
+        if (!ValidPage(homepage) || startupPages == null || startupPages.Length > 32 ||
+            (startupMode == "pages" && startupPages.Length == 0) || !startupPages.All(ValidPage))
+            throw new InvalidOperationException("ホームページと起動時のページには有効な HTTPS アドレスを指定してください。");
+    }
     internal Options Copy() { return (Options)MemberwiseClone(); }
 }
 
@@ -158,7 +194,8 @@ internal sealed partial class LocalData
                     break;
                 } catch (IOException io) {
                     int code = io.HResult & 0xffff;
-                    if (attempt >= 3 || (code != 32 && code != 33)) throw;
+                    // ERROR_UNABLE_TO_REMOVE_REPLACED also leaves both names intact.
+                    if (attempt >= 3 || (code != 32 && code != 33 && code != 1175)) throw;
                     System.Threading.Thread.Sleep(10 << attempt);
                 }
             }
@@ -190,6 +227,7 @@ internal sealed partial class LocalData
     internal void Update(Options settings)
     {
         if (settings == null) throw new InvalidOperationException("設定を確認してください。");
+        settings.Validate();
         Write(preferencesFile, json.Serialize(settings));
         Settings = settings;
         preferencesWarning = null;

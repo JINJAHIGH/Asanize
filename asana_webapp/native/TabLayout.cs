@@ -12,9 +12,9 @@ internal sealed partial class BrowserForm
     readonly TabCommand collapse = new TabCommand(TabCommand.Symbol.Collapse);
     readonly TabCommand more = new TabCommand(TabCommand.Symbol.More);
     readonly Label tabCount = new Label { TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(79, 81, 89),
-        Font = new Font("Yu Gothic UI", 9.5F, FontStyle.Bold), AutoEllipsis = true };
+        Font = new Font("Yu Gothic UI", 9.5F, FontStyle.Bold), AutoEllipsis = true, UseMnemonic = false };
     // autoCollapse is the saved mode. compactTabs is only the current visual state.
-    bool verticalTabs, compactTabs, autoCollapse, groupClosing;
+    bool verticalTabs, compactTabs, autoCollapse, groupClosing, tabsShown;
     readonly Timer sidebarWatch = new Timer { Interval = 50 };
     const int HoverDelay = 300, FoldDelay = 1000;
     readonly Stopwatch pointerClock = Stopwatch.StartNew(), blankPress = new Stopwatch();
@@ -88,6 +88,33 @@ internal sealed partial class BrowserForm
 
     int TabPx(int units) { return (int)Math.Round(units * DeviceDpi / 96.0); }
 
+    internal void ApplyChrome()
+    {
+        if (closing || IsDisposed) return;
+        if (IsHandleCreated) UiTheme.ApplyTitleBar(Handle);
+        if (tabsShown != UiTheme.Tabs) ApplyTabLayout(session.Data.Settings.vertical, session.Data.Settings.compact);
+        if (!UiTheme.Animations) {
+            StopTabMotion();
+            if (sidebarClock.IsRunning) FinishSidebarMotion();
+        }
+        BackColor = content.BackColor = UiTheme.Window;
+        tabSpace.BackColor = header.BackColor = strip.BackColor = TabButton.Band;
+        tabCount.ForeColor = UiTheme.Dark ? UiTheme.Muted : Color.FromArgb(79, 81, 89);
+        foreach (var button in new [] { direction, collapse, more, plus }) button.ApplyColors();
+        foreach (var tab in tabs) {
+            tab.Header.ApplyColors();
+            tab.CloseButton.ApplyColors();
+            tab.Error.BackColor = UiTheme.ErrorBackground;
+            tab.Error.ForeColor = UiTheme.ErrorText;
+        }
+        if (clipboardBar != null) {
+            clipboardBar.BackColor = UiTheme.ClipboardBackground;
+            foreach (Control item in clipboardBar.Controls)
+                if (item is Label || item.Dock == DockStyle.Right && item.Text == "×") item.ForeColor = UiTheme.ClipboardText;
+        }
+        header.Invalidate(true);
+    }
+
     void InstallTabBar()
     {
         tabSpace.Dock = DockStyle.Top;
@@ -112,7 +139,21 @@ internal sealed partial class BrowserForm
         plus.Click += async delegate { await OpenHome(); };
         direction.Click += delegate { ChangeLayout(!verticalTabs, true); };
         collapse.Click += delegate { ToggleSidebar(); };
+        // A click outside a ContextMenuStrip can dismiss it before the
+        // underlying Button receives MouseDown. Consume that same press.
+        bool closedByMore = false;
+        appMenu.Closed += delegate(object sender, ToolStripDropDownClosedEventArgs e) {
+            closedByMore = e.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
+                more.ClientRectangle.Contains(more.PointToClient(Cursor.Position));
+        };
+        more.MouseLeave += delegate { closedByMore = false; };
+        more.KeyDown += delegate { closedByMore = false; };
         more.Click += delegate {
+            if (closedByMore || appMenu.Visible) {
+                closedByMore = false;
+                if (appMenu.Visible) appMenu.Close();
+                return;
+            }
             bool left = verticalTabs && !autoCollapse;
             appMenu.Show(more, new Point(left ? 0 : more.Width, autoCollapse ? 0 : more.Height),
                 autoCollapse ? ToolStripDropDownDirection.AboveRight :
@@ -120,17 +161,22 @@ internal sealed partial class BrowserForm
         };
         strip.Controls.Add(plus);
         header.Controls.AddRange(new Control[] { strip, direction, collapse, more, tabCount });
+        HandleCreated += delegate { ApplyChrome(); };
         DpiChanged += delegate { if (!closing) BeginInvoke(new Action(ArrangeHeaders)); };
         ClientSizeChanged += delegate { ArrangeHeaders(); };
         Shown += delegate { ArrangeHeaders(); };
-        appMenu.Items.Add("新しいタブ", null, async delegate { await OpenHome(); });
+        var homeCommand = appMenu.Items.Add("新しいタブ", null, async delegate { await OpenHome(); });
         appMenu.Items.Add("閲覧履歴", null, delegate { ShowHub("history"); });
         appMenu.Items.Add("コメント定型文", null, delegate { ShowHub("comments"); });
         appMenu.Items.Add("Dashテンプレート", null, delegate { ShowHub("templates"); });
         appMenu.Items.Add(new ToolStripSeparator());
         var toggle = new ToolStripMenuItem("縦型タブ", null, delegate { ChangeLayout(!verticalTabs, true); });
         appMenu.Items.Add(toggle);
-        appMenu.Opening += delegate { toggle.Checked = verticalTabs; };
+        appMenu.Opening += delegate {
+            homeCommand.Text = UiTheme.Tabs ? "新しいタブ" : "ホームページ";
+            toggle.Available = UiTheme.Tabs;
+            toggle.Checked = verticalTabs;
+        };
         appMenu.Items.Add("すべてのウィンドウを表示", null, delegate {
             foreach (var window in session.Windows.ToArray()) window.Reveal();
         });
@@ -154,6 +200,8 @@ internal sealed partial class BrowserForm
     {
         if (closing || IsDisposed) return;
         if (dragging != null) CancelTabDrag();
+        tabsShown = UiTheme.Tabs;
+        vertical = tabsShown && vertical;
         sidebarWatch.Stop();
         hoverSince = awaySince = null;
         blankPress.Reset();
@@ -184,17 +232,19 @@ internal sealed partial class BrowserForm
             if (changeAxis) strip.AutoScrollPosition = Point.Empty;
             strip.FlowDirection = vertical ? FlowDirection.TopDown : FlowDirection.LeftToRight;
             tabSpace.Dock = vertical ? DockStyle.Left : DockStyle.Top;
-            direction.Visible = !compactTabs;
+            strip.Visible = tabsShown;
+            direction.Visible = tabsShown && !compactTabs;
             direction.Glyph = vertical ? TabCommand.Symbol.Horizontal : TabCommand.Symbol.Vertical;
             SetCommandTip(direction, vertical ? "横型タブに切り替え" : "縦型タブに切り替え");
             collapse.Visible = vertical;
             collapse.Glyph = autoCollapse ? TabCommand.Symbol.Expand : TabCommand.Symbol.Collapse;
             SetCommandTip(collapse, autoCollapse ? "展開したまま固定" : "自動で折りたたむ");
-            tabCount.Visible = plus.ShowLabel = vertical && !compactTabs;
+            plus.ShowLabel = vertical && !compactTabs;
+            tabCount.Visible = !tabsShown || plus.ShowLabel;
             plus.Invalidate();
         } finally { header.ResumeLayout(); ResumeLayout(); }
         ArrangeHeaders();
-        if (changeAxis && selected != null && !selected.Closed) strip.ScrollControlIntoView(selected.Header);
+        if (tabsShown && changeAxis && selected != null && !selected.Closed) strip.ScrollControlIntoView(selected.Header);
     }
 
     void ArrangeHeaders()
@@ -205,6 +255,14 @@ internal sealed partial class BrowserForm
         strip.SuspendLayout();
         try {
             int row = TabPx(32), outer = TabPx(40), gap = TabPx(4), unit = TabPx(1);
+            if (!tabsShown) {
+                tabSpace.Height = row;
+                header.SetBounds(0, 0, ClientSize.Width, row);
+                more.SetBounds(header.Width-row-gap, 0, row, row);
+                tabCount.SetBounds(3*gap, 0, Math.Max(1, more.Left-4*gap), row);
+                tabCount.Text = selected == null || selected.Closed ? "" : selected.Header.Text;
+                return;
+            }
             int width;
             strip.Padding = new Padding(gap, TabPx(3), gap, TabPx(3));
             var margin = new Padding(unit);
@@ -245,7 +303,7 @@ internal sealed partial class BrowserForm
                 tab.Header.Size = new Size(width, row);
                 tab.Header.Vertical = verticalTabs;
                 tab.Header.CompactNumber = compactTabs ? i+1 : 0;
-                tab.CloseButton.Visible = !compactTabs;
+                tab.Header.UpdateCloseButton();
                 tab.CloseButton.SetBounds(width-TabPx(28), gap, TabPx(24), TabPx(24));
                 tab.Header.Invalidate();
                 strip.Controls.SetChildIndex(tab.Header, i);
@@ -304,7 +362,7 @@ internal sealed partial class BrowserForm
     internal enum TabGroup { After, Others, Duplicates }
     bool CanOrganize(BrowserTab tab)
     {
-        return !closing && !session.Exiting && !windowClosePending && !groupClosing &&
+        return UiTheme.Tabs && !closing && !session.Exiting && !windowClosePending && !groupClosing &&
             !tab.Closed && tab.Owner == this && !tabs.Any(t => t.ClosePending);
     }
 
