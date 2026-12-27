@@ -100,6 +100,9 @@ internal sealed partial class BrowserForm
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
                 if (signal == "\"awa.task\"") { ReadTask(tab); return; }
+                var owner = tab.Owner;
+                if (owner.selected != tab || !owner.Visible || owner.hubView != null) return;
+                if (signal == "\"awa.dismissTemplateMenu\"") { owner.DismissTemplateMenu(); return; }
                 bool comments, context = false, quick = false;
                 switch (signal) {
                     case "\"awa.templates\"": comments = false; break;
@@ -110,13 +113,12 @@ internal sealed partial class BrowserForm
                     case "\"awa.commentMenu\"": comments = true; context = true; break;
                     default: return;
                 }
-                if (tab.Owner.selected != tab || !tab.Owner.Visible || tab.Owner.hubView != null) return;
+                int request = ++owner.templateRequest;
                 var anchor = Cursor.Position;
                 string page = core.Source;
                 string check = comments ? "window.__asanaWaPageTools?.hasTarget(true)" : "window.__asanaWaPageTools?.hasTarget(false)";
                 if (await core.ExecuteScriptAsync(check) != "true" || !Live(tab) || core.Source != page ||
-                    !tab.Owner.Visible || tab.Owner.selected != tab) return;
-                var owner = tab.Owner;
+                    owner != tab.Owner || request != owner.templateRequest || !owner.Visible || owner.selected != tab) return;
                 if (!(comments ? owner.session.CommentIconVisible : owner.session.DashIconVisible)) return;
                 if (context || quick) owner.ShowTemplateMenu(tab, anchor, comments, context);
                 else owner.ShowHub(comments ? "comments" : "templates", tab);
@@ -189,6 +191,7 @@ internal sealed partial class BrowserForm
     internal void OnTabSelected(BrowserTab tab)
     {
         if (visited != tab) {
+            DismissTemplateMenu();
             visited = tab;
             tab.LastVisit = null;
         }

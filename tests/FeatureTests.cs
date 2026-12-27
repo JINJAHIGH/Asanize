@@ -195,12 +195,32 @@ internal static class FeatureTests
         throw new Exception("Quick menu missing");
     }
 
+    static async Task VerifyOutsideClick(BrowserForm form, BrowserTab tab, string icon, bool context)
+    {
+        var core = tab.View.CoreWebView2;
+        var menu = await OpenTemplateMenu(form,tab.View,icon,context);
+        // Mimic a page control handling the press itself. Dismissal must not consume it.
+        Check(await core.ExecuteScriptAsync(@"(() => {
+            const el = document.querySelector('#reply');
+            let received = false;
+            el.addEventListener('pointerdown', e => { received = true; e.stopPropagation(); }, {once:true});
+            return el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true})) && received;
+        })()") == "true", icon+" outside click blocked");
+        for (int i=0; i<40 && menu.Visible; i++) await Task.Delay(25);
+        Check(!menu.Visible,icon+" menu stayed open after outside click");
+        Check(await core.ExecuteScriptAsync(@"document.querySelector('#reply').value==='abcd' &&
+            document.querySelector('.CopilotInputObjectiveCard-input').innerText==='draft'")=="true",
+            icon+" dismissal changed the draft");
+    }
+
     static async Task VerifyTemplateMenu(BrowserForm form, AppSession session, BrowserTab tab, FieldInfo field, bool comments)
     {
         string icon=comments?"comment":"dash";
         string page=comments?"comments":"templates";
         string insert=comments?"コメントに挿入":"Dash に挿入";
         string other=comments?"dash":"comment";
+        await VerifyOutsideClick(form,tab,icon,false);
+        await VerifyOutsideClick(form,tab,icon,true);
         var menu=await OpenTemplateMenu(form,tab.View,icon,true);
         Check(menu.Items.Count==2 && menu.Items[0].Text=="非表示" &&
             menu.Items[1].Text==(comments?"コメント定型文を表示":"Dashテンプレートを表示"),icon+" context menu");

@@ -286,6 +286,15 @@ internal sealed partial class BrowserForm
 
     // Keep titles in a native menu. The page receives only the selected text.
     ContextMenuStrip quickMenu;
+    int templateRequest;
+
+    void DismissTemplateMenu()
+    {
+        // An outside press can arrive while the editor check is still in flight.
+        templateRequest++;
+        if (quickMenu != null) quickMenu.Close();
+    }
+
     void ShowTemplateMenu(BrowserTab target, Point anchor, bool comments, bool context)
     {
         if (quickMenu != null || hubView != null || inserting || closing) return;

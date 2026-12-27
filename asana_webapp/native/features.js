@@ -53,6 +53,12 @@
         }
         return null;
     }
+    // The native menu sits outside the page. Let the next press reach its
+    // original target even when that target stops event propagation.
+    function dismissTemplateMenu() {
+        pending = null;
+        window.chrome.webview.postMessage('awa.dismissTemplateMenu');
+    }
     function begin(button,comments,signal) {
         const target=comments ? commentTarget(button) : null;
         const card = comments ? target?.card : button.closest(cards);
@@ -61,6 +67,9 @@
         const s = window.getSelection();
         const range = s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.getRangeAt(0).cloneRange() : null;
         pending = { editor, card, range, comments, url: location.href, text: contents(editor), start: editor.selectionStart, end: editor.selectionEnd };
+        window.removeEventListener('pointerdown',dismissTemplateMenu,true);
+        if (signal !== 'awa.comments' && signal !== 'awa.templates')
+            window.addEventListener('pointerdown',dismissTemplateMenu,{capture:true,once:true});
         window.chrome.webview.postMessage(signal);
     }
     function decorate(card) {
@@ -146,6 +155,7 @@
             text=expand(text,p.card);
             if (text.missing) return text.missing;
         }
+        window.removeEventListener('pointerdown',dismissTemplateMenu,true);
         const el = p.editor;
         el.focus();
         if (el instanceof HTMLTextAreaElement) {

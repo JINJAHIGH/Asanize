@@ -48,7 +48,7 @@ internal sealed partial class BrowserForm
         double distance = open ? 1-sidebarFrom : sidebarFrom;
         if (open && compactTabs) SetTabDisplay(true, false);
         if (distance < .001 || !CanAnimateTabs) { FinishSidebarMotion(); return; }
-        sidebarDuration = Math.Max(90, (open ? 260 : 220) * Math.Sqrt(distance));
+        sidebarDuration = Math.Max(90, (open ? 190 : 160) * Math.Sqrt(distance));
         sidebarClock.Restart();
         sidebarPulse.Start();
     }
