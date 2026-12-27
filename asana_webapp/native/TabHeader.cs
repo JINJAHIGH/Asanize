@@ -162,7 +162,7 @@ internal sealed class TabButton : Button
 
 internal sealed class TabCommand : Button
 {
-    internal enum Symbol { Vertical, Horizontal, More, Collapse, Expand, New }
+    internal enum Symbol { Vertical, Horizontal, AppIcon, Collapse, Expand, New }
     internal Symbol Glyph;
     internal bool ShowLabel;
     bool hover;
@@ -192,12 +192,20 @@ internal sealed class TabCommand : Button
             using (var fill = new SolidBrush(UiTheme.Dark ? TabButton.HoverFill : Color.FromArgb(245, 245, 247))) g.FillPath(fill, path);
         }
         var color = Enabled ? ForeColor : SystemColors.GrayText;
-        string key = Glyph == Symbol.New ? "add" : Glyph == Symbol.Collapse ? "compact" :
-            Glyph == Symbol.Expand ? "expand" : Glyph == Symbol.More ? "more" :
-            Glyph == Symbol.Vertical ? "vertical" : "horizontal";
-        int size = (int)Math.Round((Glyph == Symbol.New ? 14 : 16) * s);
-        int cx = ShowLabel ? (int)(18*s) : Width/2;
-        FontIcons.Draw(g, key, new Rectangle(cx-size/2, (Height-size)/2, size, size), color);
+        if (Glyph == Symbol.AppIcon) {
+            if (Image != null) {
+                int size = (int)Math.Round(22*s);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(Image, new Rectangle((Width-size)/2, (Height-size)/2, size, size));
+            }
+        } else {
+            string key = Glyph == Symbol.New ? "add" : Glyph == Symbol.Collapse ? "compact" :
+                Glyph == Symbol.Expand ? "expand" : Glyph == Symbol.Vertical ? "vertical" : "horizontal";
+            int size = (int)Math.Round((Glyph == Symbol.New ? 14 : 16) * s);
+            int cx = ShowLabel ? (int)(18*s) : Width/2;
+            FontIcons.Draw(g, key, new Rectangle(cx-size/2, (Height-size)/2, size, size), color);
+        }
         if (ShowLabel) TextRenderer.DrawText(g, AccessibleName, Font,
             new Rectangle((int)(34*s), 0, Math.Max(1, Width-(int)(40*s)), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3));

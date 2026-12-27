@@ -10,7 +10,6 @@ internal sealed partial class BrowserForm
 {
     readonly TabCommand direction = new TabCommand(TabCommand.Symbol.Vertical);
     readonly TabCommand collapse = new TabCommand(TabCommand.Symbol.Collapse);
-    readonly TabCommand more = new TabCommand(TabCommand.Symbol.More);
     readonly Label tabCount = new Label { TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(79, 81, 89),
         Font = new Font("Yu Gothic UI", 9.5F, FontStyle.Bold), AutoEllipsis = true, UseMnemonic = false };
     // autoCollapse is the saved mode. compactTabs is only the current visual state.
@@ -99,9 +98,13 @@ internal sealed partial class BrowserForm
         }
         BackColor = content.BackColor = UiTheme.Window;
         SyncApiBanner();
-        tabSpace.BackColor = header.BackColor = strip.BackColor = TabButton.Band;
+        sideCaption.BackColor = tabSpace.BackColor = header.BackColor = strip.BackColor = TabButton.Band;
+        sideCaption.ForeColor = UiTheme.Ink;
+        minimizeButton.Invalidate();
+        maximizeButton.Invalidate();
+        closeWindowButton.Invalidate();
         tabCount.ForeColor = UiTheme.Dark ? UiTheme.Muted : Color.FromArgb(79, 81, 89);
-        foreach (var button in new [] { direction, collapse, more, plus }) button.ApplyColors();
+        foreach (var button in new [] { direction, collapse, appIcon, plus }) button.ApplyColors();
         foreach (var tab in tabs) {
             tab.Header.ApplyColors();
             tab.CloseButton.ApplyColors();
@@ -127,13 +130,13 @@ internal sealed partial class BrowserForm
         strip.Paint += DrawTabInsert;
         sidebarWatch.Tick += delegate { TrackSidebar(); };
         Disposed += delegate { sidebarWatch.Dispose(); };
-        foreach (Control part in new Control[] { header, strip, direction, collapse, more, tabCount, plus }) {
+        foreach (Control part in new Control[] { header, strip, direction, collapse, tabCount, plus }) {
             part.MouseEnter += delegate { TrackSidebar(); };
             part.MouseLeave += delegate { TrackSidebar(); };
         }
         foreach (Control blank in new Control[] { header, strip, tabCount })
             blank.MouseDown += SidebarMouseDown;
-        foreach (Control command in new Control[] { direction, collapse, more, plus })
+        foreach (Control command in new Control[] { direction, collapse, appIcon, plus })
             command.MouseDown += delegate { blankPress.Reset(); };
         Deactivate += delegate { blankPress.Reset(); };
         plus.Enabled = false;
@@ -142,26 +145,23 @@ internal sealed partial class BrowserForm
         collapse.Click += delegate { ToggleSidebar(); };
         // A click outside a ContextMenuStrip can dismiss it before the
         // underlying Button receives MouseDown. Consume that same press.
-        bool closedByMore = false;
+        bool closedByIcon = false;
         appMenu.Closed += delegate(object sender, ToolStripDropDownClosedEventArgs e) {
-            closedByMore = e.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
-                more.ClientRectangle.Contains(more.PointToClient(Cursor.Position));
+            closedByIcon = e.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
+                appIcon.ClientRectangle.Contains(appIcon.PointToClient(Cursor.Position));
         };
-        more.MouseLeave += delegate { closedByMore = false; };
-        more.KeyDown += delegate { closedByMore = false; };
-        more.Click += delegate {
-            if (closedByMore || appMenu.Visible) {
-                closedByMore = false;
+        appIcon.MouseLeave += delegate { closedByIcon = false; };
+        appIcon.KeyDown += delegate { closedByIcon = false; };
+        appIcon.Click += delegate {
+            if (closedByIcon || appMenu.Visible) {
+                closedByIcon = false;
                 if (appMenu.Visible) appMenu.Close();
                 return;
             }
-            bool left = verticalTabs && !autoCollapse;
-            appMenu.Show(more, new Point(left ? 0 : more.Width, autoCollapse ? 0 : more.Height),
-                autoCollapse ? ToolStripDropDownDirection.AboveRight :
-                left ? ToolStripDropDownDirection.BelowRight : ToolStripDropDownDirection.BelowLeft);
+            appMenu.Show(appIcon, new Point(0, appIcon.Height+TabPx(4)), ToolStripDropDownDirection.BelowRight);
         };
         strip.Controls.Add(plus);
-        header.Controls.AddRange(new Control[] { strip, direction, collapse, more, tabCount });
+        header.Controls.AddRange(new Control[] { strip, direction, collapse, tabCount });
         HandleCreated += delegate { ApplyChrome(); };
         DpiChanged += delegate { if (!closing) BeginInvoke(new Action(ArrangeHeaders)); };
         ClientSizeChanged += delegate { ArrangeHeaders(); };
@@ -185,7 +185,7 @@ internal sealed partial class BrowserForm
         appMenu.Items.Add("設定…", null, delegate { ShowHub("settings"); });
         session.AddApplicationCommands(appMenu, this);
         ModernMenu.Apply(appMenu, appMenu: true);
-        SetCommandTip(more, "アプリメニュー");
+        SetCommandTip(appIcon, "アプリメニュー");
         SetCommandTip(plus, "新しいタブ");
         ApplyTabLayout(false, false);
     }
@@ -250,18 +250,17 @@ internal sealed partial class BrowserForm
 
     void ArrangeHeaders()
     {
-        if (arranging || closing || IsDisposed) return;
+        if (arranging || closing || IsDisposed || WindowState == FormWindowState.Minimized) return;
         arranging = true;
         StopTabMotion();
         strip.SuspendLayout();
         try {
             int row = TabPx(32), outer = TabPx(40), gap = TabPx(4), unit = TabPx(1);
+            ArrangeWindowBar();
             if (!tabsShown) {
-                tabSpace.Height = row;
-                header.SetBounds(0, 0, ClientSize.Width, row);
-                more.SetBounds(header.Width-row-gap, 0, row, row);
-                tabCount.SetBounds(3*gap, 0, Math.Max(1, more.Left-4*gap), row);
-                tabCount.Text = selected == null || selected.Closed ? "" : selected.Header.Text;
+                tabSpace.Height = outer;
+                header.SetBounds(0, 0, ClientSize.Width, outer);
+                tabCount.SetBounds(outer+gap, 0, Math.Max(1, minimizeButton.Left-outer-2*gap), outer);
                 return;
             }
             int width;
@@ -269,31 +268,28 @@ internal sealed partial class BrowserForm
             var margin = new Padding(unit);
             if (verticalTabs) {
                 sidebarWide = Math.Min(TabPx(234), Math.Max(TabPx(165), ClientSize.Width - TabPx(454)));
-                int bottom = autoCollapse ? outer : 0;
-                int height = Math.Max(1, ClientSize.Height - outer - bottom);
+                int height = Math.Max(1, ClientSize.Height - outer*2);
                 bool scrolling = (row + margin.Vertical) * (tabs.Count+1) + strip.Padding.Vertical > height;
                 int scrollbar = scrolling ? SystemInformation.VerticalScrollBarWidth : 0;
                 sidebarNarrow = TabPx(52) + scrollbar;
                 tabSpace.Width = autoCollapse ? sidebarNarrow : sidebarWide;
                 int layoutWidth = compactTabs ? sidebarNarrow : sidebarWide;
-                header.SetBounds(0, 0, SidebarWidth(), ClientSize.Height);
+                header.SetBounds(0, outer, SidebarWidth(), Math.Max(1, ClientSize.Height-outer));
                 width = Math.Max(row, layoutWidth - strip.Padding.Horizontal - margin.Horizontal - scrollbar);
-                direction.SetBounds(autoCollapse ? layoutWidth-row-gap : layoutWidth-outer-row, gap, row, row);
-                tabCount.SetBounds(outer+2*gap, 0, Math.Max(1, layoutWidth-3*outer-2*gap), outer);
+                direction.SetBounds(layoutWidth-row-gap, gap, row, row);
+                tabCount.SetBounds(outer+2*gap, 0, Math.Max(1, layoutWidth-2*outer-2*gap), outer);
                 tabCount.Text = "タブ  " + tabs.Count;
                 collapse.SetBounds(TabPx(10), gap, row, row);
-                more.SetBounds(autoCollapse ? TabPx(10) : layoutWidth-row-gap,
-                    autoCollapse ? header.Height-outer+gap : gap, row, row);
                 strip.SetBounds(0, outer, layoutWidth, height);
             } else {
-                int space = Math.Max(1, ClientSize.Width - 2*outer);
+                // Leave room to drag the window even with enough tabs to overflow.
+                direction.SetBounds(minimizeButton.Left-outer, gap, row, row);
+                int space = Math.Max(1, direction.Left - outer - TabPx(44));
                 int available = space - row - strip.Padding.Horizontal - margin.Horizontal;
                 width = Math.Max(TabPx(88), Math.Min(TabPx(210), available/Math.Max(1, tabs.Count) - margin.Horizontal));
                 int scrollbar = (width + margin.Horizontal)*tabs.Count > available ? SystemInformation.HorizontalScrollBarHeight : 0;
                 tabSpace.Height = outer + scrollbar;
                 header.SetBounds(0, 0, ClientSize.Width, tabSpace.Height);
-                direction.SetBounds(gap, gap, row, row);
-                more.SetBounds(header.Width-row-gap, gap, row, row);
                 strip.SetBounds(outer, 0, space, header.Height);
             }
             plus.Size = new Size(verticalTabs ? Math.Min(width, TabPx(132)) : row, row);

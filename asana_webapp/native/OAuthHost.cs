@@ -18,7 +18,7 @@ internal sealed partial class BrowserForm
         oauth = overlay;
         overlay.Visible = false;
         overlay.Dock = DockStyle.None;
-        overlay.Bounds = ClientRectangle;
+        overlay.Bounds = OverlayBounds;
         overlay.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(overlay);
     }
@@ -30,10 +30,10 @@ internal sealed partial class BrowserForm
         if (dragging != null) CancelTabDrag();
         Reveal();
         appMenu.Close();
-        header.Enabled = content.Enabled = apiBanner.Enabled = false;
+        appIcon.Enabled = header.Enabled = content.Enabled = apiBanner.Enabled = false;
         if (clipboardBar != null) clipboardBar.Enabled = false;
         if (hubView != null) hubView.Enabled = false;
-        overlay.Bounds = ClientRectangle;
+        overlay.Bounds = OverlayBounds;
         overlay.BringToFront();
         overlay.Visible = true;
         overlay.Focus();
@@ -68,7 +68,7 @@ internal sealed partial class BrowserForm
         overlay.Visible = false;
         apiBanner.Enabled = true;
         bool settings = hubView != null && !hubView.IsDisposed;
-        header.Enabled = content.Enabled = !settings;
+        appIcon.Enabled = header.Enabled = content.Enabled = !settings;
         if (clipboardBar != null) clipboardBar.Enabled = !settings;
         if (settings) {
             hubView.Enabled = true;

@@ -50,7 +50,7 @@ internal sealed partial class BrowserForm
         hubPage = page;
         hubTarget = target;
         var view = hubView = new WebView2 { Visible = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
-            AnchorStyles.Left | AnchorStyles.Right, Bounds = ClientRectangle, DefaultBackgroundColor = UiTheme.Dark ? Color.FromArgb(31,32,36) : Color.FromArgb(235,238,244) };
+            AnchorStyles.Left | AnchorStyles.Right, Bounds = OverlayBounds, DefaultBackgroundColor = UiTheme.Dark ? Color.FromArgb(31,32,36) : Color.FromArgb(235,238,244) };
         try {
             var image = await BackgroundAsync();
             if (hubView != view || closing || IsDisposed) return;
@@ -108,9 +108,9 @@ internal sealed partial class BrowserForm
                     case "ready":
                         try { data.ReloadTemplates(); } catch (InvalidOperationException ex) { error = ex.Message; }
                         error = error ?? historyWarning ?? session.Startup.Warning ?? data.Warning;
-                        header.Enabled = content.Enabled = false;
+                        appIcon.Enabled = header.Enabled = content.Enabled = false;
                         if (clipboardBar != null) clipboardBar.Enabled = false;
-                        view.Bounds = ClientRectangle;
+                        view.Bounds = OverlayBounds;
                         view.Visible = true;
                         if (OAuthVisible) { view.Enabled = false; oauth.BringToFront(); }
                         else { view.BringToFront(); view.Focus(); }
@@ -392,7 +392,7 @@ internal sealed partial class BrowserForm
         if (current == null) return;
         hubView = null; hubTarget = null; backdrop = null; pendingHistory = null;
         if (!closing && !IsDisposed && !OAuthVisible) {
-            header.Enabled = content.Enabled = true;
+            appIcon.Enabled = header.Enabled = content.Enabled = true;
             if (clipboardBar != null) clipboardBar.Enabled = true;
         }
         if (!current.IsDisposed) current.Dispose();

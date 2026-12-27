@@ -71,6 +71,7 @@ $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
 $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs'))
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
+$sources += (Join-Path $root 'asana_webapp/native/WindowBar.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
 foreach ($name in @('AsanaApi.cs','ApiNotifications.cs','ApiFeed.cs','OAuthWindow.cs','OAuthHost.cs')) {

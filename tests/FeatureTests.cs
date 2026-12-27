@@ -135,8 +135,10 @@ internal static class FeatureTests
         for (int i=0; i<150 && !owner.OAuthVisible && !prompt.IsCompleted; i++) await Task.Delay(40);
         if (prompt.IsCompleted) await prompt;
         var overlay = owner.Controls.OfType<OAuthWindow>().Single();
+        TabLayoutTests.CheckCaption(owner, true);
         Check(owner.OAuthVisible && overlay.Visible && !hub.Enabled && hub.Visible &&
-            owner.Controls.GetChildIndex(overlay)==0 && overlay.Bounds==owner.ClientRectangle &&
+            owner.Controls.GetChildIndex(overlay)<owner.Controls.GetChildIndex(hub) &&
+            overlay.Bounds==owner.OverlayBounds && hub.Bounds==owner.OverlayBounds &&
             forms==System.Windows.Forms.Application.OpenForms.Count, "OAuth must cover settings in the same window");
         Check(Math.Abs(overlay.Card.Left*2+overlay.Card.Width-overlay.Width)<=1 &&
             Math.Abs(overlay.Card.Top*2+overlay.Card.Height-overlay.Height)<=1, "OAuth popup not centered");
@@ -936,10 +938,13 @@ internal static class FeatureTests
                 await hub.CoreWebView2.ExecuteScriptAsync("!!document.querySelector('[data-setting=autoUpdate]')")=="true")break;
         }
         Check(hub!=null && hub.Visible && hub.CoreWebView2.Source=="about:blank","Local settings hub did not open");
+        Check(hub.Bounds == form.OverlayBounds, "Settings cover the caption or miss part of the content");
+        TabLayoutTests.CheckCaption(form, true);
         await VerifyHub(hub, session);
         await hub.CoreWebView2.ExecuteScriptAsync("document.getElementById('close').click()");
         for(int i=0;i<50 && field.GetValue(form)!=null;i++)await Task.Delay(30);
         Check(field.GetValue(form)==null, "Hub failed to close");
+        TabLayoutTests.CheckCaption(form, false);
         Check(tab.View.Enabled, "Closing hub did not re-enable original tab");
         commands.Single(i => i.Text == "Dashテンプレート").PerformClick();
         hub = await WaitForPopup(form, field);

@@ -8,6 +8,92 @@ using System.Windows.Forms;
 // the layout and grouping methods without emulating a mouse or keyboard.
 internal static class TabLayoutTests
 {
+    static T Field<T>(BrowserForm form, string name)
+    {
+        return (T)typeof(BrowserForm).GetField(name, System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic).GetValue(form);
+    }
+
+    internal static void CheckCaption(BrowserForm form, bool popup)
+    {
+        var icon = Field<TabCommand>(form, "appIcon");
+        var minimize = Field<Button>(form, "minimizeButton");
+        var maximize = Field<Button>(form, "maximizeButton");
+        var close = Field<Button>(form, "closeWindowButton");
+        int top = form.OverlayBounds.Top;
+        TransferTests.Check(icon.Parent == form && icon.Visible && icon.Enabled != popup &&
+            icon.Glyph == TabCommand.Symbol.AppIcon && icon.AccessibleName == "アプリメニュー" &&
+            icon.Left >= 0 && icon.Left < icon.Width && icon.Bottom <= top,
+            "Left application icon missing, misplaced or incorrectly enabled");
+        TransferTests.Check(new[] { minimize, maximize, close }.All(b => b.Parent == form && b.Visible &&
+            b.Enabled && b.Width > 0 && b.Height > 0 && b.Top >= 0 && b.Bottom <= top) &&
+            minimize.AccessibleName == "最小化" && close.AccessibleName == "閉じる" &&
+            maximize.AccessibleName == (form.WindowState == FormWindowState.Maximized ? "元に戻す" : "最大化") &&
+            minimize.Right == maximize.Left &&
+            maximize.Right == close.Left && close.Right == form.ClientSize.Width,
+            "Window controls unavailable, overlapping or detached from the right edge");
+    }
+
+    static void VerifyMenu(BrowserForm form, bool vertical)
+    {
+        CheckCaption(form, false);
+        var icon = Field<TabCommand>(form, "appIcon");
+        var menu = Field<ContextMenuStrip>(form, "appMenu");
+        try {
+            icon.PerformClick();
+            TransferTests.Check(menu.Visible && menu.SourceControl == icon &&
+                menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Available && i.Text == "設定…") &&
+                menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Available && i.Text == "縦型タブ" && i.Checked == vertical),
+                "Application icon did not open the tab menu with the current layout");
+            icon.PerformClick();
+            TransferTests.Check(!menu.Visible, "A second application icon click should dismiss the menu");
+        } finally { if (menu.Visible) menu.Close(); }
+    }
+
+    static async Task ClickWindowButton(BrowserForm form, string field, FormWindowState expected)
+    {
+        Field<Button>(form, field).PerformClick();
+        for (int i=0; i<50 && form.WindowState!=expected; i++) await Task.Delay(20);
+        TransferTests.Check(form.Visible && form.WindowState == expected, field + " failed to enter " + expected);
+    }
+
+    static async Task VerifyWindowButtons(BrowserForm form, BrowserTab tab)
+    {
+        var core = tab.View.CoreWebView2;
+        var initial = form.WindowState;
+        var normal = initial == FormWindowState.Normal ? form.Bounds : form.RestoreBounds;
+        try {
+            form.WindowState = FormWindowState.Normal;
+            VerifyMenu(form, false);
+            var before = form.Bounds;
+            for (int i = 0; i < 2; i++) {
+                await ClickWindowButton(form, "maximizeButton", FormWindowState.Maximized);
+                CheckCaption(form, false);
+                await ClickWindowButton(form, "maximizeButton", FormWindowState.Normal);
+                TransferTests.Check(form.Bounds == before,
+                    "Maximize/restore changed window bounds: " + before + " -> " + form.Bounds);
+            }
+            await ClickWindowButton(form, "minimizeButton", FormWindowState.Minimized);
+            form.Reveal();
+            TransferTests.Check(form.WindowState == FormWindowState.Normal && form.Visible && form.Bounds == before,
+                "Minimize/restore changed window bounds: " + before + " -> " + form.Bounds);
+            Field<Button>(form, "closeWindowButton").PerformClick();
+            for (int i=0; i<50 && form.Visible; i++) await Task.Delay(20);
+            TransferTests.Check(!form.IsDisposed && !form.Visible && !tab.Closed, "Window close must hide to tray");
+            form.Reveal();
+            TransferTests.Check(tab.View.Visible && tab.View.CoreWebView2 == core && tab.Header.Selected,
+                "Restoring the window lost the active WebView");
+        } finally {
+            if (!form.IsDisposed) {
+                if (!form.Visible) form.Reveal();
+                form.WindowState = FormWindowState.Normal;
+                if (form.Bounds != normal) form.Bounds = normal;
+                form.WindowState = initial;
+            }
+        }
+        Program.Log("verify-caption-window-controls-maximize-restore-minimize-tray");
+    }
+
     static void Press(Control target, Point screen)
     {
         Point p = target.PointToClient(screen);
@@ -126,9 +212,9 @@ internal static class TabLayoutTests
     {
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var strip = (TabStrip)active.Header.Parent;
-        var more = (TabCommand)typeof(BrowserForm).GetField("more", flags).GetValue(form);
-        var menu = (ContextMenuStrip)typeof(BrowserForm).GetField("appMenu", flags).GetValue(form);
-        var session = (AppSession)typeof(BrowserForm).GetField("session", flags).GetValue(form);
+        var icon = Field<TabCommand>(form, "appIcon");
+        var menu = Field<ContextMenuStrip>(form, "appMenu");
+        var session = Field<AppSession>(form, "session");
         var saved = session.Data.Settings.Copy();
         var single = saved.Copy();
         single.tabs = single.animations = false;
@@ -136,13 +222,14 @@ internal static class TabLayoutTests
         var core = active.View.CoreWebView2;
         try {
             TransferTests.Call(form, "SaveSettings", single);
-            TransferTests.Check(!UiTheme.Animations && UiTheme.Dark && !strip.Visible && more.Visible &&
+            CheckCaption(form, false);
+            TransferTests.Check(!UiTheme.Animations && UiTheme.Dark && !strip.Visible && icon.Visible &&
                 strip.Parent.BackColor.GetBrightness() < .5f, "Single page must retain the dark app menu button");
-            more.PerformClick();
+            icon.PerformClick();
             TransferTests.Check(menu.Visible && menu.Items[0].Text == "ホームページ" &&
                 !menu.Items.Cast<ToolStripItem>().Any(i => i.Available && i.Text == "縦型タブ"), "Tab commands still visible");
-            more.PerformClick();
-            TransferTests.Check(!menu.Visible, "Pressing more again did not dismiss the menu");
+            icon.PerformClick();
+            TransferTests.Check(!menu.Visible, "Pressing the icon again did not dismiss the menu");
             TransferTests.Call(form, "QueueShortcut", Keys.Control | Keys.Tab);
             await Task.Yield();
             TransferTests.Check(active.View.Visible && !first.View.Visible, "Ctrl+Tab selected a hidden page");
@@ -170,7 +257,7 @@ internal static class TabLayoutTests
         leave.Invoke(inactive.Header, new object[]{ EventArgs.Empty });
         TransferTests.Check(!inactive.CloseButton.Visible, "Inactive tab retained an invisible close target");
         if (inactive == active) form.SelectTab(active);
-        Program.Log("verify-single-page-shortcuts-more-toggle-dark-tab-controls-hover-close");
+        Program.Log("verify-single-page-shortcuts-icon-menu-dark-tab-controls-hover-close");
     }
 
     internal static async Task Verify(BrowserForm form)
@@ -182,6 +269,7 @@ internal static class TabLayoutTests
         }
         var tabs = TransferTests.Tabs(form);
         var anchor = tabs.Single();
+        await VerifyWindowButtons(form, anchor);
         await form.OpenHome();
         var other = tabs.Last();
         await TransferTests.Ready(other);
@@ -195,6 +283,9 @@ internal static class TabLayoutTests
         var first = anchor.Header;
         var second = other.Header;
         var strip = (TabStrip)first.Parent;
+        VerifyMenu(form, true);
+        TransferTests.Check(strip.Parent.Top == form.OverlayBounds.Top && other.View.Parent.Top >= strip.Parent.Top,
+            "Vertical sidebar or page overlaps the window controls");
         form.SelectTab(anchor);
         if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast) {
             TransferTests.Check(!strip.Highlight.IsEmpty,"Missing vertical slide");
@@ -224,6 +315,7 @@ internal static class TabLayoutTests
         form.ApplyTabLayout(true, true);
         await Task.Delay(320);
         await VerifySidebar(form, other);
+        VerifyMenu(form, true);
         TransferTests.Check(first.Width < expandedWidth && second.CompactNumber == 2 && !other.CloseButton.Visible &&
             !String.IsNullOrEmpty(second.AccessibleName), "Collapsed tab identity or control visibility failed");
         await form.OpenHome();
@@ -242,6 +334,11 @@ internal static class TabLayoutTests
 
         form.ChangeLayout(false, true);
         await Task.Yield();
+        CheckCaption(form, false);
+        var box = form.RectangleToClient(strip.RectangleToScreen(strip.ClientRectangle));
+        TransferTests.Check(box.Left >= Field<TabCommand>(form, "appIcon").Right &&
+            box.Right <= Field<Button>(form, "minimizeButton").Left && box.Top < form.OverlayBounds.Top &&
+            other.View.Parent.Top >= form.OverlayBounds.Top, "Tabs and window controls do not share one row");
         TransferTests.Check(first.Top == second.Top && first.Right <= second.Left && other.CloseButton.Visible &&
             second.CompactNumber == 0, "Switching back to horizontal tabs failed");
         TransferTests.Check(core == other.View.CoreWebView2 &&

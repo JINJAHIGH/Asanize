@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.3.0")]
-[assembly: AssemblyFileVersion("0.6.3.0")]
+[assembly: AssemblyVersion("0.6.4.0")]
+[assembly: AssemblyFileVersion("0.6.4.0")]
 
 internal static class Program
 {
@@ -177,6 +177,7 @@ internal sealed partial class BrowserForm : Form
         content.Dock = DockStyle.Fill;
         InstallTabBar();
         Controls.Add(header); Controls.Add(content); Controls.Add(apiBanner); Controls.Add(tabSpace);
+        InstallWindowBar();
         InstallApiBanner();
         Shown += async delegate
         {
@@ -229,7 +230,7 @@ internal sealed partial class BrowserForm : Form
     internal void Reveal()
     {
         if (closing) return;
-        Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Show(); if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9); // SW_RESTORE
         Activate();
         if (OAuthVisible) oauth.Focus();
         else if (selected != null && !selected.Closed) selected.View.Focus();
@@ -482,7 +483,7 @@ internal sealed partial class BrowserForm : Form
         bool switching = selected != tab;
         RectangleF origin = switching ? SelectionBounds() : RectangleF.Empty;
         selected = tab;
-        if (!UiTheme.Tabs) tabCount.Text = tab.Header.Text;
+        UpdatePageCaption();
         foreach (var item in tabs)
         {
             item.View.Visible = item == tab;
@@ -650,7 +651,7 @@ internal sealed partial class BrowserForm : Form
 
     internal int DropIndex(Point screenPoint)
     {
-        if (!UiTheme.Tabs || OAuthVisible) return -1;
+        if (!UiTheme.Tabs || OAuthVisible || hubView != null) return -1;
         if (closing || windowClosePending || groupClosing || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
         if (!header.ClientRectangle.Contains(header.PointToClient(screenPoint))) return -1;
         Point point = strip.PointToClient(screenPoint);

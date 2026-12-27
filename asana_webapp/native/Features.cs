@@ -249,7 +249,7 @@ internal sealed partial class BrowserForm
             session.Data.Settings.autoName && NotificationBridge.Trusted(core.Source));
         if (String.IsNullOrWhiteSpace(text)) return;
         tab.Header.Text = text;
-        if (!UiTheme.Tabs && tab == selected) tabCount.Text = text;
+        if (tab == selected) UpdatePageCaption();
         tab.Header.AccessibleName = text;
         titles.SetToolTip(tab.Header, text);
     }
