@@ -31,13 +31,37 @@ internal static class TabLayoutTests
         int pageChanges = 0;
         EventHandler changed = delegate { pageChanges++; };
         page.SizeChanged += changed;
-        TransferTests.Call(form,"MoveSidebar",true);
-        await Task.Delay(300);
+        // Feed the same monotonic times as the pointer handlers, without moving the real cursor.
+        Action<bool,long> hover = (inside,ms) => TransferTests.Call(form,"CheckSidebar",inside,ms);
+        hover(false,0);
+        hover(true,1);
+        hover(true,290);
+        hover(false,299);
+        TransferTests.Check(header.Width==narrow && tab.Header.CompactNumber!=0,
+            "A brief pass over the sidebar opened it");
+        hover(true,310);
+        hover(true,420); // moving between child controls must not restart the clock
+        hover(true,609);
+        TransferTests.Check(header.Width==narrow && tab.Header.CompactNumber!=0,
+            "Separate hovers accumulated or opened before 300ms");
+        hover(true,610);
+        TransferTests.Check(tab.Header.CompactNumber==0,"Continuous 300ms hover did not open the sidebar");
+        await Task.Delay(100);
+        if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
+            TransferTests.Check(header.Width>narrow && header.Width<strip.Width,"Sidebar did not expand smoothly");
+        await Task.Delay(240);
         int wide = header.Width;
         TransferTests.Check(wide>narrow && header.Right>page.Left && page.Bounds==original && tab.CloseButton.Visible,
             "Auto expansion changed the page bounds or failed to overlap it");
-        TransferTests.Call(form,"MoveSidebar",false);
-        await Task.Delay(70);
+        hover(true,1000);
+        hover(false,1100);
+        hover(true,2099);
+        hover(false,2200);
+        hover(false,3199);
+        TransferTests.Check(header.Width==wide && tab.Header.CompactNumber==0,
+            "Re-entry did not cancel the fold deadline");
+        hover(false,3200);
+        await Task.Delay(90);
         int during = header.Width;
         if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast)
             TransferTests.Check(during>narrow && during<wide,"Sidebar did not shrink smoothly");
@@ -47,7 +71,7 @@ internal static class TabLayoutTests
         await Task.Delay(300);
         TransferTests.Check(header.Width==wide,"Reversal did not settle");
         TransferTests.Call(form,"MoveSidebar",false);
-        await Task.Delay(280);
+        await Task.Delay(320);
         page.SizeChanged -= changed;
         TransferTests.Check(header.Width==narrow && pageChanges==0 && page.Bounds==original &&
             await core.ExecuteScriptAsync("innerWidth")==width && await core.ExecuteScriptAsync("window.sidebarResizes")=="0",
@@ -60,15 +84,15 @@ internal static class TabLayoutTests
         Press(strip,point);
         TransferTests.Call(form,"MoveSidebar",true);
         Press(header,point);
-        await Task.Delay(290);
+        await Task.Delay(340);
         TransferTests.Check(header.Width==wide && page.Left==wide && tab.Header.CompactNumber==0,
             "Cross-control double press did not pin the sidebar");
         Press(strip,point);
         Press(strip,point);
-        await Task.Delay(280);
+        await Task.Delay(320);
         TransferTests.Check(header.Width==narrow && page.Left==narrow && tab.Header.CompactNumber!=0,
             "Unpin did not fold immediately");
-        Program.Log("verify-overlay-no-resize-reverse-blank-double-press");
+        Program.Log("verify-hover-300ms-pass-cancel-fold-1s-overlay-no-resize-reverse-blank-double-press");
     }
 
     internal static async Task Verify(BrowserForm form)
@@ -114,7 +138,7 @@ internal static class TabLayoutTests
             .SequenceEqual(new[] { "以降のタブを閉じる", "以外を閉じる", "重複を整理" }), "Incorrect bulk actions");
 
         form.ApplyTabLayout(true, true);
-        await Task.Delay(280);
+        await Task.Delay(320);
         await VerifySidebar(form, other);
         TransferTests.Check(first.Width < expandedWidth && second.CompactNumber == 2 && !other.CloseButton.Visible &&
             !String.IsNullOrEmpty(second.AccessibleName), "Collapsed tab identity or control visibility failed");

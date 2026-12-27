@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Asana WebApp")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
-[assembly: AssemblyVersion("0.4.1.0")]
-[assembly: AssemblyFileVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.4.2.0")]
+[assembly: AssemblyFileVersion("0.4.2.0")]
 
 internal static class Program
 {
@@ -318,8 +318,10 @@ internal sealed partial class BrowserForm : Form
         tab.CloseButton = new TabButton { CloseGlyph = true, Size = new Size(24, 24), Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Location = new Point(181, 4), AccessibleName = "タブを閉じる", TabStop = false };
         tab.Header.Controls.Add(tab.CloseButton);
-        tab.Header.MouseEnter += delegate { tab.Owner.EnterSidebar(); };
-        tab.CloseButton.MouseEnter += delegate { tab.Owner.EnterSidebar(); };
+        foreach (Control part in new Control[] { tab.Header, tab.CloseButton }) {
+            part.MouseEnter += delegate { tab.Owner.TrackSidebar(); };
+            part.MouseLeave += delegate { tab.Owner.TrackSidebar(); };
+        }
         tab.Header.Click += delegate { tab.Owner.SelectTab(tab); };
         tab.Header.MouseDown += delegate(object sender, MouseEventArgs e) {
             tab.Owner.blankPress.Reset();

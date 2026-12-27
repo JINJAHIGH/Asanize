@@ -16,7 +16,9 @@ internal sealed partial class BrowserForm
     // autoCollapse is the saved mode. compactTabs is only the current visual state.
     bool verticalTabs, compactTabs, autoCollapse, groupClosing;
     readonly Timer sidebarWatch = new Timer { Interval = 50 };
-    readonly Stopwatch away = new Stopwatch(), blankPress = new Stopwatch();
+    const int HoverDelay = 300, FoldDelay = 1000;
+    readonly Stopwatch pointerClock = Stopwatch.StartNew(), blankPress = new Stopwatch();
+    long? hoverSince, awaySince;
     Point lastBlank;
     bool waitForExit;
 
@@ -25,31 +27,40 @@ internal sealed partial class BrowserForm
         return Visible && hubView == null && header.ClientRectangle.Contains(header.PointToClient(Cursor.Position));
     }
 
-    void EnterSidebar()
+    void TrackSidebar()
     {
-        if (!autoCollapse || closing || !Visible || hubView != null || dragging != null || waitForExit) return;
-        away.Reset();
-        if (!sidebarOpen) MoveSidebar(true);
-        sidebarWatch.Start();
+        if (!autoCollapse || closing || IsDisposed) return;
+        // Child controls send their own leave/enter pair. Only crossing the
+        // outside edge breaks a continuous hover, even between timer ticks.
+        CheckSidebar(OverSidebar(), pointerClock.ElapsedMilliseconds);
     }
 
-    void CheckSidebar()
+    void CheckSidebar(bool over, long now)
     {
-        if (closing || !autoCollapse) { sidebarWatch.Stop(); return; }
-        if (waitForExit && !OverSidebar()) waitForExit = false;
+        if (!over) waitForExit = false;
+        bool busy = dragging != null || insertion >= 0 || appMenu.Visible ||
+            tabs.Any(t => t.Header.ContextMenuStrip.Visible);
         if (!sidebarOpen) {
-            if (!waitForExit) sidebarWatch.Stop();
-            return;
+            if (!over || waitForExit || busy) {
+                hoverSince = null;
+                if (!over) sidebarWatch.Stop();
+                return;
+            }
+            if (!hoverSince.HasValue) hoverSince = now;
+            sidebarWatch.Interval = 16;
+            sidebarWatch.Start();
+            if (now - hoverSince.Value < HoverDelay) return;
+            hoverSince = null;
+            MoveSidebar(true);
         }
-        if (OverSidebar() || dragging != null || insertion >= 0 || appMenu.Visible ||
-            tabs.Any(t => t.Header.ContextMenuStrip.Visible)) {
-            away.Reset();
-            return;
-        }
-        if (!away.IsRunning) away.Start();
-        if (Visible && away.ElapsedMilliseconds < 1000) return;
+
+        sidebarWatch.Interval = 50;
+        sidebarWatch.Start();
+        if (over || busy) { awaySince = null; return; }
+        if (!awaySince.HasValue) awaySince = now;
+        if (Visible && now - awaySince.Value < FoldDelay) return;
         sidebarWatch.Stop();
-        away.Reset();
+        awaySince = null;
         MoveSidebar(false);
     }
 
@@ -86,10 +97,12 @@ internal sealed partial class BrowserForm
         strip.AutoScroll = true;
         InstallTabMotion();
         strip.Paint += DrawTabInsert;
-        sidebarWatch.Tick += delegate { CheckSidebar(); };
+        sidebarWatch.Tick += delegate { TrackSidebar(); };
         Disposed += delegate { sidebarWatch.Dispose(); };
-        foreach (Control part in new Control[] { header, strip, direction, collapse, more, tabCount, plus })
-            part.MouseEnter += delegate { EnterSidebar(); };
+        foreach (Control part in new Control[] { header, strip, direction, collapse, more, tabCount, plus }) {
+            part.MouseEnter += delegate { TrackSidebar(); };
+            part.MouseLeave += delegate { TrackSidebar(); };
+        }
         foreach (Control blank in new Control[] { header, strip, tabCount })
             blank.MouseDown += SidebarMouseDown;
         foreach (Control command in new Control[] { direction, collapse, more, plus })
@@ -142,7 +155,7 @@ internal sealed partial class BrowserForm
         if (closing || IsDisposed) return;
         if (dragging != null) CancelTabDrag();
         sidebarWatch.Stop();
-        away.Reset();
+        hoverSince = awaySince = null;
         blankPress.Reset();
         bool wasVertical = verticalTabs;
         autoCollapse = vertical && compact;
@@ -165,6 +178,7 @@ internal sealed partial class BrowserForm
         StopTabMotion();
         bool changeAxis = verticalTabs != vertical;
         verticalTabs = vertical; compactTabs = compact;
+        strip.SidebarReveal = (float)sidebarFraction;
         SuspendLayout(); header.SuspendLayout();
         try {
             if (changeAxis) strip.AutoScrollPosition = Point.Empty;

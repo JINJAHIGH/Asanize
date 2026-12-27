@@ -47,7 +47,7 @@ internal sealed partial class BrowserForm
         double distance = open ? 1-sidebarFrom : sidebarFrom;
         if (open && compactTabs) SetTabDisplay(true, false);
         if (distance < .001 || !CanAnimateTabs) { FinishSidebarMotion(); return; }
-        sidebarDuration = Math.Max(80, (open ? 225 : 185) * Math.Sqrt(distance));
+        sidebarDuration = Math.Max(90, (open ? 260 : 220) * Math.Sqrt(distance));
         sidebarClock.Restart();
         sidebarPulse.Start();
     }
@@ -57,9 +57,18 @@ internal sealed partial class BrowserForm
         if (closing || !verticalTabs || IsDisposed) { StopSidebarMotion(); return; }
         double t = sidebarClock.Elapsed.TotalMilliseconds / sidebarDuration;
         if (t >= 1 || !CanAnimateTabs) { FinishSidebarMotion(); return; }
-        double eased = sidebarOpen ? 1 - Math.Pow(1-t, 3) : t*t*(3-2*t);
+        // Both directions start and finish at rest.
+        double eased = t*t*(3-2*t);
         sidebarFraction = sidebarFrom + ((sidebarOpen ? 1 : 0)-sidebarFrom)*eased;
+        PaintSidebarFrame();
+    }
+
+    void PaintSidebarFrame()
+    {
+        strip.SidebarReveal = (float)sidebarFraction;
         header.Width = SidebarWidth();
+        // Paint the exposed edge and its children in the same frame.
+        header.Refresh();
     }
 
     void FinishSidebarMotion()
@@ -67,7 +76,7 @@ internal sealed partial class BrowserForm
         StopSidebarMotion();
         sidebarFraction = sidebarOpen ? 1 : 0;
         if (compactTabs == sidebarOpen) SetTabDisplay(true, !sidebarOpen);
-        else header.Width = SidebarWidth();
+        PaintSidebarFrame();
     }
 
     void InstallTabMotion()

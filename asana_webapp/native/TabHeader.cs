@@ -7,6 +7,7 @@ using System.Windows.Forms;
 internal sealed class TabStrip : FlowLayoutPanel
 {
     internal RectangleF Highlight { get; set; }
+    internal float SidebarReveal = 1;
     internal TabStrip() { DoubleBuffered = true; }
 
     internal void PaintHighlight(Graphics g, int x, int y, float scale)
@@ -64,18 +65,20 @@ internal sealed class TabButton : Button
         if (host == null) return;
         var strip = host.Parent as TabStrip;
         bool moving = strip != null && !strip.Highlight.IsEmpty;
-        var rect = new RectangleF(0, 0, Width - 1, Height - 1);
-        if (CloseGlyph) {
-            if (!moving && host.Selected) g.Clear(Color.White);
-            else if (host.hover) g.Clear(Color.FromArgb(238, 238, 240));
-        } else if (host.hover || (!moving && host.Selected)) {
+        float sidebar = host.Vertical && strip != null ? strip.SidebarReveal : 1;
+        int clipped = sidebar < 1 && strip.Parent != null ? Math.Max(0, strip.Width-strip.Parent.Width) : 0;
+        // Draw a continuous rounded edge, even where it crosses the child × button.
+        var rect = new RectangleF(CloseGlyph ? -Left : 0, CloseGlyph ? -Top : 0,
+            Math.Max(1, host.Width-clipped-1), Math.Max(1, host.Height-1));
+        if (host.hover || (!moving && host.Selected)) {
             using (var path = Rounded(rect, 8 * scale))
             using (var brush = new SolidBrush(!moving && host.Selected ? Color.White : Color.FromArgb(238, 238, 240)))
                 g.FillPath(brush, path);
         }
         if (moving) strip.PaintHighlight(g, host.Left + (CloseGlyph ? Left : 0), host.Top + (CloseGlyph ? Top : 0), scale);
+        if (CloseGlyph && clipped > 3*scale) return;
         if (CloseGlyph && hover) {
-            using (var path = Rounded(rect, 6 * scale))
+            using (var path = Rounded(new RectangleF(0, 0, Width-1, Height-1), 6 * scale))
             using (var brush = new SolidBrush(Color.FromArgb(24, 35, 38, 52))) g.FillPath(brush, path);
         }
         if (host.Reveal < 1) {
@@ -91,11 +94,21 @@ internal sealed class TabButton : Button
                     g.DrawLine(pen, 3 * scale, Height / 2F - 7 * scale, 3 * scale, Height / 2F + 7 * scale);
                 }
             }
-            bool compact = CompactNumber != 0;
-            var area = compact ? ClientRectangle : new Rectangle((int)(12*scale), 0, Math.Max(1, Width-(int)(43*scale)), Height);
-            TextRenderer.DrawText(g, compact ? CompactNumber.ToString() : Text, Font, area,
-                Selected ? Color.FromArgb(28, 29, 35) : ForeColor, TextFormatFlags.VerticalCenter |
-                (compact ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis |
+            // Keep the compact number centered on the rail while the caption fades in.
+            bool number = CompactNumber != 0 || sidebar < .2f;
+            int left = (int)((12 + 8*(1-sidebar))*scale);
+            var area = number ? new Rectangle(0, 0, Math.Min(Width, (int)Math.Round(42*scale)), Height)
+                : new Rectangle(left, 0, Math.Max(1, Width-left-(int)(31*scale)), Height);
+            string label = number ? (CompactNumber != 0 ? CompactNumber : strip.Controls.GetChildIndex(this)+1).ToString() : Text;
+            var ink = Selected ? Color.FromArgb(28, 29, 35) : ForeColor;
+            if (sidebar < 1 && CompactNumber == 0) {
+                float alpha = number ? 1-sidebar/.2f : Math.Min(1, (sidebar-.2f)/.55f);
+                Color paper = Selected ? Color.White : Band;
+                ink = Color.FromArgb((int)(paper.R+(ink.R-paper.R)*alpha), (int)(paper.G+(ink.G-paper.G)*alpha),
+                    (int)(paper.B+(ink.B-paper.B)*alpha));
+            }
+            TextRenderer.DrawText(g, label, Font, area, ink, TextFormatFlags.VerticalCenter |
+                (number ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             if (!Vertical && !Selected && Divider && !hover && !moving)
                 using (var pen = new Pen(Color.FromArgb(201, 202, 205))) g.DrawLine(pen, Width-1, 8*scale, Width-1, Height-8*scale);
