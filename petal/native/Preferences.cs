@@ -109,7 +109,7 @@ internal sealed partial class LocalData
         var stars = new HashSet<string>(favorites,StringComparer.OrdinalIgnoreCase);
         if (scope.favorites) {
             if (scope.preferFile) stars.RemoveWhere(id => merged.ContainsKey(id));
-            stars.UnionWith(bundle.favorites.Where(id => id != null && merged.ContainsKey(id)));
+            stars.UnionWith(bundle.favorites.Where(id => id != null).Select(CurrentTemplateId).Where(merged.ContainsKey));
             writes[favoritesFile] = json.Serialize(stars.ToArray());
         }
         // Validate the entire selection before modifying any destination.

@@ -227,6 +227,7 @@ internal static class FeatureTests
         Check(result=="\"ok\"","Operation confirmation: "+result);
         await core.ExecuteScriptAsync(System.IO.File.ReadAllText(System.IO.Path.Combine(Program.PayloadDirectory,"menu.js")));
         await WaitFor(view,"window.petalMenus?.ready()","Asana settings entry placement or duplicate");
+        Check(await core.ExecuteScriptAsync("petalMenus.labels()")=="true","Asana notification labels or unintended text change");
         foreach (var item in new[]{"account","hacks"}) {
             await core.ExecuteScriptAsync("petalMenus."+item+".click()");
             var hub = await WaitForPopup(form,field);
@@ -258,7 +259,18 @@ internal static class FeatureTests
         await WaitFor(hub,"!pending && data.settings.detailCompletionOnly && page.querySelector('[data-setting=celebrationCount]').closest('.setting').hidden","Detail / count default");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=tripleCelebration]').click()");
         await WaitFor(hub,"!pending && data.settings.tripleCelebration && !page.querySelector('[data-setting=celebrationCount]').closest('.setting').hidden","Count visibility");
-        await core.ExecuteScriptAsync(@"(()=>{const count=page.querySelector('[data-setting=celebrationCount]');count.value='3';count.dispatchEvent(new Event('change'))})()");
+        Check(await core.ExecuteScriptAsync(@"(()=>{
+            const count=page.querySelector('input[type=number][data-setting=celebrationCount]');
+            if (!count || count.disabled || count.valueAsNumber!==5) return false;
+            for (const value of ['', '1', '6', '2.5']) {
+                count.value=value;
+                count.dispatchEvent(new Event('change'));
+                if (pending || count.valueAsNumber!==5) return false;
+            }
+            count.value='3';
+            count.dispatchEvent(new Event('change'));
+            return true;
+        })()")=="true","Count must accept only integers from 2 to 5");
         await WaitFor(hub,"!pending && data.settings.celebrationCount===3","Count change");
         var saved = new LocalData(StoragePaths.Open()).Settings;
         Check(saved.celebrationCount==3 && saved.confirmComplete && saved.detailCompletionOnly,"New settings not persisted");
@@ -309,7 +321,7 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,Dash テンプレート,コメント定型文,Petalについて'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,Dash テンプレート,コメント定型文,Petal について'", "Navigation order");
         Check(await core.ExecuteScriptAsync("!Object.hasOwn(data,'history') && !Object.hasOwn(data.settings,'history')")=="true",
             "Browsing history was sent to the settings view");
         await VerifyNewSettings(hub);
@@ -330,6 +342,8 @@ internal static class FeatureTests
         Check(!session.Notifications.TestWindowsNotification(), "Master switch leaked notification");
         await core.ExecuteScriptAsync("document.querySelector('[data-setting=windowsNotifications]').click()");
         await WaitFor(hub, "!pending && data.settings.windowsNotifications", "Master switch restore");
+        Check(await core.ExecuteScriptAsync("page.querySelector('[data-setting=stories]').closest('.setting').textContent.includes('新着を定期的に確認')")=="true",
+            "Expected periodic notification description");
         await WaitFor(hub, "document.querySelector('[data-setting=testNotification]') && document.querySelector('[data-setting=aboutNotifications]') && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
             "Notification tools or Font Awesome icons missing");
         await VerifyApiPanel(hub);
@@ -458,15 +472,23 @@ internal static class FeatureTests
             Check(await core.ExecuteScriptAsync(@"(()=>{
                 nav.querySelector('[data-page=info]').click();
                 for(let i=0;i<9;i++) byId('about-logo').click();
-                return !pending && !nav.querySelector('[data-page=developer]') && !document.querySelector('.confetti') &&
+                return byId('heading').textContent==='Petal について' && !page.innerText.includes('開発モード') &&
+                    !pending && !nav.querySelector('[data-page=developer]') && !document.querySelector('.confetti') &&
                     !document.getAnimations().length;
             })()")=="true","Developer mode entered too early or animations persisted");
             await core.ExecuteScriptAsync("byId('about-logo').click()");
             await WaitFor(hub,"!pending && data.settings.developer && nav.querySelector('[data-page=developer]') && "+
                 "getComputedStyle(byId('app-icon')).filter!=='none'","Developer mode not enabled");
+            Check(await core.ExecuteScriptAsync(@"(()=>{
+                const badge=page.querySelector('.about h2 + .developer-badge');
+                return badge?.offsetWidth>0 && badge.textContent==='開発モード' &&
+                    getComputedStyle(badge).color==='rgb(255, 255, 255)' &&
+                    getComputedStyle(badge).backgroundColor==='rgb(8, 199, 184)';
+            })()")=="true","Developer mode badge missing or wrong colors");
+            await CaptureSettings(hub,"developer");
             await core.ExecuteScriptAsync("for(let i=0;i<5;i++) byId('about-logo').click()");
             await WaitFor(hub,"!pending && !data.settings.developer && !nav.querySelector('[data-page=developer]') && "+
-                "getComputedStyle(byId('app-icon')).filter==='none'","Developer mode not disabled");
+                "!page.innerText.includes('開発モード') && getComputedStyle(byId('app-icon')).filter==='none'","Developer mode not disabled");
             await core.ExecuteScriptAsync("send('settings',{settings:window.fixtureOptions})");
             await WaitFor(hub,"!pending && JSON.stringify(data.settings)===JSON.stringify(window.fixtureOptions)",
                 "Fixture preferences did not restore");
@@ -510,10 +532,13 @@ internal static class FeatureTests
         Program.Log("verify-library-motion " + source + " " + target + " " + record);
         Check(await core.ExecuteScriptAsync("motionProbe.frames>1 && !motionProbe.resized && !motionProbe.starts.length")=="true",
             "Library switch resized or replayed the panel entrance: " + record);
-        await core.ExecuteScriptAsync(@"for (const key of ['comments','templates','comments']) {
+        Check(await core.ExecuteScriptAsync(@"['comments','templates','comments'].every(key=>{
             document.querySelector('#nav [data-page='+key+']').click();
+            const actions=page.querySelector('.actions');
+            const ok=actions && !actions.textContent.includes('挿入は');
             byId('back-settings').click();
-        }");
+            return ok;
+        })")=="true","Unexpected template insertion hint in settings");
         Check(await core.ExecuteScriptAsync(@"current==='" + source + @"' && document.activeElement.dataset.page==='comments' &&
             !panel.getAnimations().length && page.getAnimations().length<=1")=="true","Quick library switches lost focus or stacked animations");
     }

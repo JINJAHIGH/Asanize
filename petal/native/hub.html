@@ -328,7 +328,11 @@ body.glitch #veil { animation:signal .32s steps(1); }
   70% { clip-path:inset(70% 0 0); }
   100% { opacity:0; }
 }
+.about-name { display:flex; align-items:center; gap:9px; }
 .about h2 { font-size:24px; letter-spacing:-.4px; }
+/* Inverse of the dominant #f73847 in app.notification-color.png. */
+.developer-badge { display:none; padding:3px 8px; border-radius:6px; background:#08c7b8; color:white; font-size:12px; font-weight:700; text-shadow:0 1px 2px #00504899; }
+.developer .developer-badge { display:inline-block; }
 .about .version { color:var(--muted); margin:3px 0 27px; font-variant-numeric:tabular-nums; }
 .about button { padding:10px 19px; border-radius:10px; }
 .about [role=status] { margin:14px 0; font-size:13px; }
@@ -369,6 +373,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 #erase-check { display:block; font-size:13px; margin:0 0 18px; }
 #erase-check input { margin-top:6px; }
 .setting select { font:inherit; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--edge); background:var(--base); border-radius:8px; }
+.setting input[type=number] { width:68px; padding:6px 8px; text-align:center; font-variant-numeric:tabular-nums; }
 .homepage { padding:0 0 14px 44px; }
 .homepage input,.page-row input { font-size:13px; }
 .start-mode { border:0; padding:5px 0; margin:0; min-width:0; }
@@ -530,7 +535,7 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', notifications:'通知', privacy:'プライバシー', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
+const headings = {settings:'基本', appearance:'外観', notifications:'通知', privacy:'プライバシー', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petal について', developer:'開発'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '';
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
@@ -845,12 +850,14 @@ function aboutPage() {
   trigger.id='about-logo';
   name(trigger,'Petal');
   trigger.append(logo);
+  const appName=element('div','about-name');
+  appName.append(element('h2','','Petal'),element('span','developer-badge','開発モード'));
   const check=button('アップデートを確認','primary',()=>send('check'),'search');
   check.disabled=pending==='check';
   const status=element('p','',check.disabled?'確認中…':data.result||'リリースフォルダーから最新バージョンを確認できます。');
   status.setAttribute('role','status');
   check.onclick=()=>{ check.disabled=true; status.textContent='確認中…'; };
-  body.append(trigger,element('h2','','Petal'),element('p','version','バージョン '+data.version),check,status);
+  body.append(trigger,appName,element('p','version','バージョン '+data.version),check,status);
   page.append(body);
 }
 function transfer(action) {
@@ -1177,11 +1184,21 @@ function settingsPage() {
     toggle(shortcuts,'commentIcon','comment','sky','コメント入力欄に定型文アイコンを表示','コメント入力欄からコメント定型文を選択');
     const extras=group('その他');
     toggle(extras,'tripleCelebration','starFilled','orange','タスク完了時に複数のキャラクターを表示する','虹の軌跡を描きながら、左下から右上へ順番に飛びます',!data.settings.animations);
-    const count=name(element('select'),'キャラクターの数');
+    const count=name(element('input'),'キャラクターの数');
+    count.type='number';
+    count.min='2';
+    count.max='5';
+    count.step='1';
+    count.required=true;
     count.dataset.setting='celebrationCount';
-    for (let n=2;n<=5;n++) count.add(new Option(n+' 体',String(n)));
-    count.onchange=()=>change('celebrationCount',Number(count.value));
-    row(extras,'layer-group','orange','キャラクターの数','').append(count);
+    count.onchange=()=>{
+      if (count.validity.valid) change('celebrationCount',count.valueAsNumber);
+      else count.value=String(data.settings.celebrationCount);
+    };
+    count.onkeydown=e=>{
+      if (e.key==='Enter' && !e.isComposing) { e.preventDefault(); count.blur(); }
+    };
+    row(extras,'layer-group','orange','キャラクターの数','2〜5 体').append(count);
     toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
     refreshControls();
     return;
@@ -1193,7 +1210,7 @@ function settingsPage() {
   }
   const inbox = group('受信トレイ');
   toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories);
-  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を 1 秒ごとに確認');
+  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を定期的に確認');
   apiTools(inbox);
   const options = group('Windows 通知');
   toggle(options,'windowsNotifications','notification','blue','Windows 通知を受け取る','バナーと通知センターに新着を表示');
@@ -1440,8 +1457,6 @@ function selectTemplate(item,row) {
     const insert = button(comments()?'コメントに挿入':'Dash に挿入','primary',()=>send('insert',{id:item.id}),'insert');
     insert.title='自動送信せずに挿入 (Ctrl+Enter)';
     actions.append(insert);
-  } else {
-    actions.append(element('span','muted',comments()?'挿入は「感謝」の横から':'挿入は Dash の入力欄から'));
   }
   preview.append(text,actions);
 }

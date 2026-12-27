@@ -218,6 +218,23 @@
         row.insertAdjacentElement('afterend',button);
         return button;
     }
+    function labelPetalNotifications(button) {
+        const scope=settingsDialogs+',.ModalContent';
+        const dialog=button.closest(scope);
+        if (!dialog || !dialog.textContent.includes('ブラウザー')) return;
+        const selected=button.parentElement.querySelector('[role="tab"][aria-selected="true"]');
+        if (selected && (selected.textContent.trim() || selected.ariaLabel)!=='通知') return;
+        // Only change Asana's two labels. Preserve controls and their event handlers.
+        const nodes=document.createTreeWalker(dialog,NodeFilter.SHOW_TEXT);
+        while (nodes.nextNode()) {
+            const node=nodes.currentNode, text=node.data.trim();
+            if (text!=='ブラウザー通知' && !/^ブラウザーで受信する通知のタイプをカスタマイズできます。?$/.test(text)) continue;
+            const parent=node.parentElement;
+            if (parent.closest(scope)!==dialog || !visible(parent) ||
+                parent.closest('[contenteditable],textarea,[role="textbox"],.TaskPane')) continue;
+            node.data=node.data.replace('ブラウザー','Petal');
+        }
+    }
     function decorateSettings() {
         // Match the neighbouring rows too. A project menu or a task can also say "設定".
         const keep=new Set();
@@ -248,6 +265,8 @@
                 keep.add(next?.dataset.petalSettings===kind?next:settingsButton(row,kind));
             }
         }
+        for (const button of keep)
+            if (button.dataset.petalSettings==='hacks') labelPetalNotifications(button);
         document.querySelectorAll('[data-petal-settings]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
     /*__EFFECTS__*/

@@ -57,11 +57,12 @@ $options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'petal/native/inbox.
 foreach ($name in @('hub.html', 'features.js', 'effects.js', 'guards.js', 'oauth.js')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $root "petal/native/$name"), $name)
 }
-foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
-    $options += ('/resource:"{0}",templates.{1}' -f $file.FullName, $file.Name)
-}
-foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates/comments') -File -Filter '*.md')) {
-    $options += ('/resource:"{0}",comments.{1}' -f $file.FullName, $file.Name)
+foreach ($library in @('dash_prompt', 'comments')) {
+    foreach ($category in (Get-ChildItem -LiteralPath (Join-Path $root "templates/$library") -Directory)) {
+        foreach ($file in (Get-ChildItem -LiteralPath $category.FullName -File -Filter '*.md')) {
+            $options += ('/resource:"{0}","{1}/{2}/{3}"' -f $file.FullName, $library, $category.Name, $file.Name)
+        }
+    }
 }
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.CompilerOptions = ($options -join ' ') + ' /target:winexe'

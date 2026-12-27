@@ -275,6 +275,76 @@ internal static class LocalDataTests
         Check(data.Recent(true).Count()==10 && data.Recent(false).Single()==dash.id,"Recent limit");
     }
 
+    static void VerifySharedFolders(string root)
+    {
+        string shared = Path.Combine(root,"共用 テンプレート");
+        var paths = new StoragePaths(root,"reader",shared,null);
+        var embedded = new LocalData(paths);
+        Check(!Directory.Exists(shared) && embedded.Templates.First().category=="状況確認" &&
+            embedded.Comments.First().category=="返信", "Embedded category or folder creation");
+        string dash = Path.Combine(shared,"dash_prompt");
+        string comments = Path.Combine(shared,"comments");
+        Directory.CreateDirectory(dash);
+        Directory.CreateDirectory(comments);
+        File.WriteAllText(Path.Combine(shared,"readme.md"),"ignored");
+        File.WriteAllText(Path.Combine(dash,"loose.md"),"ignored");
+        File.WriteAllText(Path.Combine(comments,"loose.md"),"ignored");
+        var empty = new LocalData(paths);
+        Check(!empty.Comments.Any() && !empty.Templates.Any(),"Empty libraries must not introduce defaults or loose files");
+        string review = Directory.CreateDirectory(Path.Combine(dash,"レビュー")).FullName;
+        string plan = Directory.CreateDirectory(Path.Combine(dash,"計画")).FullName;
+        string reply = Directory.CreateDirectory(Path.Combine(comments,"返信")).FullName;
+        string first = Path.Combine(review,"01.MD");
+        const string markdown = "# 依頼\r\n<!-- category: 旧分類 -->\r\n\r\n## 詳細";
+        File.WriteAllText(first,markdown,Encoding.UTF8);
+        File.WriteAllText(Path.Combine(plan,"01.md"),"別カテゴリ");
+        File.WriteAllText(Path.Combine(reply,"01.md"),"別の種類");
+        File.WriteAllText(Path.Combine(plan,"02.md"),"## 見出し\n\n本文");
+        File.WriteAllText(Path.Combine(reply,"03.md"),"コメント");
+        File.WriteAllText(Path.Combine(reply,"other.txt"),"ignored");
+        Directory.CreateDirectory(Path.Combine(plan,"nested"));
+        File.WriteAllText(Path.Combine(plan,"nested","skip.md"),"ignored");
+        const string oldIds = @"[""shared:02"",""comment:shared:03""]";
+        File.WriteAllText(Path.Combine(paths.Settings,"favorites.json"),oldIds);
+        File.WriteAllText(Path.Combine(paths.Settings,"quick-templates.json"),oldIds);
+        File.WriteAllText(Path.Combine(paths.Settings,"recent-templates.json"),oldIds);
+        LocalData data;
+        using (File.Open(first,FileMode.Open,FileAccess.ReadWrite,FileShare.ReadWrite | FileShare.Delete)) {
+            data = new LocalData(paths);
+            Check(data.Warning=="" && data.Templates.Count==3 && data.Comments.Count==2,
+                "Startup must read files open in an editor, including .MD");
+        }
+        var item = data.Templates.Single(t=>t.category=="レビュー");
+        Check(item.title=="依頼" && item.body=="## 詳細" && data.Comments.First().category=="返信" &&
+            data.Templates.Last().title=="02" && data.Templates.Last().body=="## 見出し\n\n本文",
+            "Folder category should override metadata and plain Markdown should keep its heading");
+        foreach (bool kind in new[]{false,true}) {
+            var last = data.Library(kind).Last();
+            Check(last.favorite && data.QuickTemplates(kind).First()==last && data.Recent(kind).Single()==last.id,
+                "Legacy favorite, recent or quick order lost");
+        }
+        data.Favorite(item.id);
+        data.RecordInsertion(item.id);
+        Invalid(()=>data.Delete(item.id),"deletion of categorized shared template");
+        var copy = data.Save(item.id,"複製","個人","個人用");
+        data.Delete(copy);
+        data = new LocalData(paths);
+        Check(data.Templates.Single(t=>t.id==item.id).favorite && !data.Templates.Single(t=>t.body=="別カテゴリ").favorite &&
+            !data.Comments.First().favorite && data.Recent(false).First()==item.id, "Shared filename collision");
+        Check(File.ReadAllText(first)==markdown && Directory.GetFiles(review).Single()==first, "Shared folder changed");
+        using (File.Open(first,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
+        File.WriteAllText(first,"外部から変更");
+        Directory.Move(shared,shared+"-renamed");
+        Directory.Move(shared+"-renamed",shared);
+        Check(data.Templates.Single(t=>t.id==item.id).body=="## 詳細" &&
+            new LocalData(paths).Templates.Single(t=>t.id==item.id).body=="外部から変更",
+            "Startup snapshot and external edit");
+        File.WriteAllText(Path.Combine(plan,"bad.md"),"");
+        data = new LocalData(paths);
+        Check(data.Warning.Length>0 && data.Comments.Count==2 && data.Templates.Count==3,
+            "Bad Markdown suppressed other files");
+    }
+
     static void VerifyResetTargets(string root)
     {
         var paths = new StoragePaths(root, "reset", Path.Combine(root,"reset-examples"), null);
@@ -341,6 +411,7 @@ internal static class LocalDataTests
             VerifyStartup(root);
             VerifyMigration(root);
             VerifyComments(root);
+            VerifySharedFolders(root);
             VerifyPreferences(root);
             VerifyRetiredHistory(root);
             VerifyResetTargets(root);

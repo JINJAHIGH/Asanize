@@ -87,10 +87,19 @@
     // Asana recycles rows and moves controls between panes. Only touch changed
     // subtrees and retain inline layout values so switching off restores them.
     const hidden = new Map();
+    // The list reserves a separate slot before the completion icon. Return it
+    // to the name only while empty, even when Asana recycles a row in place.
+    const compactNames=document.createElement('style');
+    compactNames.textContent=`
+        .SpreadsheetGridTaskNameAndDetailsCellGroup:has(> [data-petal-hidden-completion])
+        > .SpreadsheetGridTaskNameAndDetailsCellGroup-additionalTaskButtonsContainer:empty {
+            display:none !important;
+        }`;
     function restore(el) {
         const old=hidden.get(el);
         if (!old) return;
         if (el.style.display==='none') el.style.setProperty('display',...old);
+        el.removeAttribute('data-petal-hidden-completion');
         hidden.delete(el);
     }
     function inspect(el) {
@@ -98,6 +107,7 @@
             if (hidden.has(el)) return;
             hidden.set(el,[el.style.display,el.style.getPropertyPriority('display')]);
             el.style.setProperty('display','none','important');
+            el.setAttribute('data-petal-hidden-completion','');
         } else restore(el);
     }
     function scan(root) {
@@ -126,9 +136,11 @@
     function limitCompletion(enabled) {
         observer.disconnect();
         if (!enabled) {
+            compactNames.remove();
             for (const el of hidden.keys()) restore(el);
             return;
         }
+        document.head.append(compactNames);
         scan(document);
         observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,
             attributeFilter:['class','role','aria-label','title','data-tooltip','data-testid']});

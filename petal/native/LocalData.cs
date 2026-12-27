@@ -80,7 +80,7 @@ internal sealed class Options
         if (!ValidHome(homepage))
             throw new InvalidOperationException("ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。");
         if (celebrationCount < 2 || celebrationCount > 5)
-            throw new InvalidOperationException("キャラクターの数は 2～5 体から選んでください。");
+            throw new InvalidOperationException("キャラクターの数は 2～5 の整数で入力してください。");
         if (startupPages == null || startupPages.Length > 32 ||
             (startupMode == "pages" && startupPages.Length == 0) || !startupPages.All(ValidPage))
             throw new InvalidOperationException("起動時のページには有効な HTTPS アドレスを指定してください。");
@@ -262,60 +262,104 @@ internal sealed partial class LocalData
             body = body, shared = shared };
     }
 
-    static PromptTemplate ParseTemplate(string file, string markdown, bool shared, bool comments)
+    static PromptTemplate ParseTemplate(string file, string markdown, bool shared, bool comments, string folderCategory)
     {
         // The two-line header is metadata. Keep Markdown headings and indentation inside the prompt.
         string name = Path.GetFileNameWithoutExtension(file);
         markdown = markdown.Replace("\r\n", "\n").Replace('\r', '\n');
         var header = Regex.Match(markdown, @"\A# ([^\n]+)\n<!-- category: ([^\n]+) -->\n\n?");
         if (!shared && !header.Success) throw new InvalidDataException();
-        return Create((comments ? "comment:" : "") + (shared ? "shared:" : "personal:") + name,
+        string key = folderCategory == null ? name : folderCategory + "/" + name;
+        return Create((comments ? "comment:" : "") + (shared ? "shared:" : "personal:") + key,
             header.Success ? header.Groups[1].Value : name,
-            header.Success ? header.Groups[2].Value : "未分類",
+            folderCategory ?? (header.Success ? header.Groups[2].Value : "未分類"),
             header.Success ? markdown.Substring(header.Length) : markdown, shared);
     }
 
-    void ReadFolder(List<PromptTemplate> result, string folder, bool shared, bool comments, ref int budget)
+    void AddMarkdown(List<PromptTemplate> result, Stream stream, string file, string category,
+                     bool shared, bool comments, ref int budget)
     {
+        if (stream.Length > 65536) throw new InvalidDataException();
+        using (var reader = new StreamReader(stream, Utf8)) {
+            var item = ParseTemplate(file, reader.ReadToEnd(), shared, comments, category);
+            budget -= json.Serialize(item).Length + 1;
+            if (budget < 0) throw new InvalidDataException();
+            result.Add(item);
+        }
+    }
+
+    void ReadFolder(List<PromptTemplate> result, string folder, bool shared, bool comments, ref int budget,
+                    string category = null)
+    {
+        if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
         bool invalid = false;
-        foreach (string file in Directory.EnumerateFiles(folder, "*.md").OrderBy(s => s, StringComparer.OrdinalIgnoreCase)) {
+        foreach (string file in Directory.GetFiles(folder, "*.md").OrderBy(s => s, StringComparer.OrdinalIgnoreCase)) {
+            if (budget < 0) throw new InvalidDataException();
+            if (!file.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) continue;
             if (!shared && !Regex.IsMatch(Path.GetFileName(file), @"\A[a-f0-9]{32}\.md\z")) continue;
             try {
-                var info = new FileInfo(file);
-                if (info.Length > 65536 || (info.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
-                var item = ParseTemplate(info.Name, File.ReadAllText(file, Utf8), shared, comments);
-                budget -= json.Serialize(item).Length + 1;
-                if (budget < 0) { invalid = true; break; }
-                result.Add(item);
+                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+                // Editors can keep the file open for writing or replace it while Petal reads.
+                using (var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    AddMarkdown(result, stream, Path.GetFileName(file), category, shared, comments, ref budget);
             } catch (Exception) { invalid = true; }
+        }
+        if (invalid) throw new InvalidDataException();
+    }
+
+    void ReadShared(List<PromptTemplate> result, bool comments, ref int budget)
+    {
+        string kind = comments ? "comments" : "dash_prompt";
+        if (!Directory.Exists(sharedDir)) {
+            var app = Assembly.GetExecutingAssembly();
+            foreach (var resource in app.GetManifestResourceNames()) {
+                if (!resource.StartsWith(kind + "/", StringComparison.Ordinal) || !resource.EndsWith(".md", StringComparison.Ordinal)) continue;
+                string[] parts = resource.Split('/');
+                using (var stream = app.GetManifestResourceStream(resource))
+                    AddMarkdown(result, stream, parts[2], parts[1], true, comments, ref budget);
+            }
+            return;
+        }
+        string folder = Path.Combine(sharedDir, kind);
+        if (Directory.Exists(folder) && (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException();
+        string[] categories = Directory.Exists(folder) ? Directory.GetDirectories(folder) : new string[0];
+        // Older shares kept Dash at the root and comments directly in comments/.
+        if (!Directory.Exists(Path.Combine(sharedDir, "dash_prompt")) && categories.Length == 0) {
+            string legacy = comments ? folder : sharedDir;
+            if (Directory.Exists(legacy)) ReadFolder(result, legacy, true, comments, ref budget);
+            return;
+        }
+        bool invalid = false;
+        foreach (string category in categories.OrderBy(s => s, StringComparer.OrdinalIgnoreCase)) {
+            if (budget < 0) throw new InvalidDataException();
+            try { ReadFolder(result, category, true, comments, ref budget, Path.GetFileName(category)); }
+            catch (Exception) { invalid = true; }
         }
         if (invalid) throw new InvalidDataException();
     }
 
     void LoadLibrary(List<PromptTemplate> result, bool comments, ref int budget)
     {
-        string shared = comments ? Path.Combine(sharedDir, "comments") : sharedDir;
-        string personal = comments ? commentDir : personalDir;
-        string prefix = comments ? "comments." : "templates.";
         bool invalid = false;
-        try {
-            if (Directory.Exists(shared)) ReadFolder(result, shared, true, comments, ref budget);
-            else {
-                var app = Assembly.GetExecutingAssembly();
-                foreach (var resource in app.GetManifestResourceNames().OrderBy(s => s, StringComparer.Ordinal)) {
-                    if (!resource.StartsWith(prefix, StringComparison.Ordinal) || !resource.EndsWith(".md", StringComparison.Ordinal)) continue;
-                    using (var stream = app.GetManifestResourceStream(resource))
-                    using (var reader = new StreamReader(stream, Utf8)) {
-                        var item = ParseTemplate(resource.Substring(prefix.Length), reader.ReadToEnd(), true, comments);
-                        budget -= json.Serialize(item).Length + 1;
-                        if (budget < 0) throw new InvalidDataException();
-                        result.Add(item);
-                    }
-                }
-            }
-        } catch (Exception) { invalid = true; }
+        try { ReadShared(result, comments, ref budget); }
+        catch (Exception) { invalid = true; }
+        // Preserve the numbered file order across categories and in the embedded copy.
+        result.Sort((a, b) => {
+            int order = StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a.id), Path.GetFileName(b.id));
+            return order != 0 ? order : StringComparer.Ordinal.Compare(a.id, b.id);
+        });
+        string personal = comments ? commentDir : personalDir;
         if (!paths.Unavailable && Directory.Exists(personal)) ReadFolder(result, personal, false, comments, ref budget);
         if (invalid) throw new InvalidDataException();
+    }
+
+    // An old filename-only ID is safe to upgrade only if it names a single template.
+    Dictionary<string, string> legacyIds;
+    string CurrentTemplateId(string id)
+    {
+        string current;
+        return legacyIds.TryGetValue(id, out current) ? current : id;
     }
 
     internal void ReloadTemplates()
@@ -328,6 +372,13 @@ internal sealed partial class LocalData
             try { LoadLibrary(Library(comments), comments, ref budget); }
             catch (Exception) { invalid = true; }
         }
+        legacyIds = AllTemplates.Where(t => t.shared && t.id.Contains("/"))
+            .GroupBy(t => (IsComment(t.id) ? "comment:shared:" : "shared:") + Path.GetFileName(t.id), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().id, StringComparer.OrdinalIgnoreCase);
+        favorites = new HashSet<string>(favorites.Select(CurrentTemplateId), StringComparer.OrdinalIgnoreCase);
+        recent = recent.Select(CurrentTemplateId).Distinct().ToList();
+        quickOrder = quickOrder.Select(CurrentTemplateId).Distinct().ToList();
         foreach (var item in AllTemplates) item.favorite = favorites.Contains(item.id);
         templateWarning = invalid ? "一部のテンプレートを読み込めませんでした。Markdownファイルの形式、容量、アクセス権を確認してください。" : null;
         if (invalid) throw new InvalidOperationException(templateWarning);

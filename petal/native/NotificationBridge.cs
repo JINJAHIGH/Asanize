@@ -135,7 +135,7 @@ internal sealed class NotificationBridge : IDisposable
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)
     {
-        Submit(new Item(), "Petal " + version, "新しいバージョンがあります。設定の「Petalについて」をご確認ください。", true, false, false);
+        Submit(new Item(), "Petal " + version, "新しいバージョンがあります。設定の「Petal について」をご確認ください。", true, false, false);
     }
     // Keep the saved preference intact while API notifications take priority.
     internal bool UnreadActive { get { return unreadEnabled && !storiesEnabled; } }
@@ -216,7 +216,7 @@ internal sealed class NotificationBridge : IDisposable
                   "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。"
                 : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
                   "マークが残っている間の追加通知はありません。";
-            if (!ConfirmEnable(owner, prompt + "\nAsana のブラウザー通知の種類別設定とは独立して動作します。有効にしますか？")) return;
+            if (!ConfirmEnable(owner, prompt + "\nAsana の「Petal通知」の種類別設定とは独立して動作します。有効にしますか？")) return;
         }
         SaveOption(stories ? storiesOption : option, enable);
         if (stories) SetStoriesEnabled(enable);
@@ -355,7 +355,7 @@ internal sealed class NotificationBridge : IDisposable
             (windows.FailureReason == null ? "" : "\n失敗の理由　" + windows.FailureReason) +
             (ReadError == null ? "" : "\n既読の更新　" + ReadError) +
             "\n\n送信数は Windows への表示要求です。応答不可などでバナーが出ない場合があります。" +
-            "\nWeb 通知にはサイトの許可と Asana 側のブラウザー通知設定が必要です。WebView2 は Web Push 非対応です。" +
+            "\nWeb 通知にはサイトの許可と Asana 側の「Petal通知」の設定が必要です。WebView2 は Web Push 非対応です。" +
             "\n画面を閉じても常駐します。完全終了中やスリープ中は受信できません。";
     }
 

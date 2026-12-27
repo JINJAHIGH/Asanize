@@ -126,11 +126,32 @@
         buttons[2].remove();
         answer(true);
         assert(!deleted,'stale target replayed');
+        const cell=document.createElement('div');
+        cell.className='SpreadsheetCell SpreadsheetGridTaskNameAndDetailsCellGroup SpreadsheetTaskRow-nameOrDetailsCell';
+        cell.style.cssText='display:flex;width:340px;padding-left:24px';
+        cell.innerHTML='<span style="flex:none">7</span>'+
+            '<div class="SpreadsheetGridTaskNameAndDetailsCellGroup-additionalTaskButtonsContainer" style="flex:none;width:30px"></div>'+
+            '<svg class="TaskCompletionStatusIndicator" style="width:16px;height:16px;flex:none"></svg>'+
+            '<label class="SpreadsheetTaskName" style="flex:0 auto;min-width:1px;overflow:hidden;white-space:nowrap">'+
+                '長いタスク名'.repeat(15)+'</label><button style="flex:none">詳細</button>';
+        fixture.append(cell);
+        const [number,slot,icon,name,details]=cell.children;
+        const start=name.offsetWidth, numberLeft=number.offsetLeft, detailsLeft=details.offsetLeft;
+        const paneCell=cell.cloneNode(true);
+        fixture.querySelector('.TaskPane').append(paneCell);
         configure({detailCompletionOnly:true});
         assert(buttons[0].style.display==='none' && buttons[10].style.display==='none','list controls visible');
         assert([...buttons].slice(14).every(btn=>btn.style.display==='none'),'list icon variant visible');
         assert(!buttons[8].style.display && !buttons[9].style.display,'task pane or subtask hidden');
+        assert(!icon.getClientRects().length && name.offsetWidth===start+46 && slot.offsetWidth===0 &&
+            number.offsetLeft===numberLeft && details.offsetLeft===detailsLeft,'task name did not fill the empty list slot');
+        assert(paneCell.querySelector('label').offsetWidth===start,'task pane layout changed');
+        slot.append(document.createElement('button'));
+        assert(slot.offsetWidth===30 && name.offsetWidth===start+16,'subtask controls lost their space');
+        slot.replaceChildren();
+        assert(name.offsetWidth===start+46,'recycled list row kept an empty slot');
         configure({});
+        assert(name.offsetWidth===start && !cell.querySelector('[data-petal-hidden-completion]'),'list spacing not restored');
         assert(buttons[0].style.display==='inline-flex' && !buttons[10].style.display,'display not restored');
         return 'ok';
     } catch (error) {
