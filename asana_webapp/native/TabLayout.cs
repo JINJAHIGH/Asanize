@@ -137,7 +137,7 @@ internal sealed partial class BrowserForm
         appMenu.Items.Add(new ToolStripSeparator());
         appMenu.Items.Add("設定…", null, delegate { ShowHub("settings"); });
         session.AddApplicationCommands(appMenu, this);
-        ModernMenu.Apply(appMenu);
+        ModernMenu.Apply(appMenu, appMenu: true);
         SetCommandTip(more, "アプリメニュー");
         SetCommandTip(plus, "新しいタブ");
         ApplyTabLayout(false, false);

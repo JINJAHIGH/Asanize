@@ -96,9 +96,19 @@ body.leaving #veil { pointer-events:none; }
 #filters:empty { display:none; }
 #filters:not(:empty) { min-height:0; overflow-y:auto; flex:1; }
 .nav-item:is([data-page=templates],[data-page=comments]) svg:last-child { width:10px; height:10px; margin-left:auto; }
+.nav-item[data-page=templates] svg:first-child { color:#6351ca; }
+.nav-item[data-page=comments] svg:first-child { color:#08786b; }
 #panel[data-page=templates] {
   --accent:#6351ca; --accent-hover:#4c3db0; --tint:#efedff; --pad:20px;
+  --filter-bg:#e3dffd; --filter-ink:#4937ac; --rail-bg:#f3f4fa;
+  --emblem:linear-gradient(145deg,#9886ef,#5742c3); --emblem-shadow:#5949ba29;
   grid-template-rows:auto auto minmax(0,1fr); background:#fafafe;
+}
+#panel[data-page=templates].comments {
+  --accent:#08786b; --accent-hover:#056257; --tint:#ddf6f0;
+  --filter-bg:#cbefe6; --filter-ink:#075e54; --rail-bg:#f0f7f5;
+  --emblem:linear-gradient(145deg,#34b4a1,#057467); --emblem-shadow:#05746729;
+  background:#f8fcfb;
 }
 #panel[data-page=templates] #main { display:contents; }
 #panel[data-page=templates] #header {
@@ -109,7 +119,7 @@ body.leaving #veil { pointer-events:none; }
 #panel[data-page=templates] #alert { grid-row:2; grid-column:1/-1; margin-top:8px; }
 #panel[data-page=templates] #rail {
   grid-column:1; grid-row:3; padding:17px 11px 10px; gap:10px;
-  background:#f3f4fa; overflow:hidden;
+  background:var(--rail-bg); overflow:hidden;
 }
 #panel[data-page=templates] .brand { display:none; }
 #panel[data-page=templates] #page { grid-column:2; grid-row:3; padding-top:var(--pad); min-width:0; }
@@ -118,16 +128,16 @@ body.leaving #veil { pointer-events:none; }
 #template-emblem { display:none; }
 #panel[data-page=templates] #template-emblem {
   display:grid; place-items:center; width:32px; height:32px; border-radius:10px;
-  color:white; background:linear-gradient(145deg,#9886ef,#5742c3); box-shadow:0 2px 5px #5949ba29;
+  color:white; background:var(--emblem); box-shadow:0 2px 5px var(--emblem-shadow);
 }
 #template-emblem svg { width:17px; height:17px; }
 #back-settings { color:#454962; border-top:1px solid var(--edge); border-radius:0; padding:13px 8px 5px; justify-content:flex-start; font-size:13px; }
 #back-settings:hover { color:var(--accent); background:transparent; }
 #filters .section-label:first-child { margin-top:1px; }
 #filters .filter { min-height:35px; }
-#filters .filter[aria-pressed=true] { color:#4937ac; background:#e3dffd; }
+#filters .filter[aria-pressed=true] { color:var(--filter-ink); background:var(--filter-bg); }
 #filters .filter[aria-pressed=true] small { color:inherit; }
-#panel[data-page=templates] .selected .template-title strong { color:#4734ac; }
+#panel[data-page=templates] .selected .template-title strong { color:var(--filter-ink); }
 .rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
 .nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
@@ -380,6 +390,7 @@ let data, current, pending, draft, selected = '', scope = 'all', searchTerm = ''
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
 const comments = () => current==='comments';
+const libraryIcon = () => comments()?'comment':'templates';
 const libraryItems = () => comments() ? data.comments : data.templates;
 const quickIds = () => comments() ? data.quickComments : data.quickDash;
 const recentIds = () => comments() ? data.recentComments : data.recentDash;
@@ -449,7 +460,6 @@ function dismiss() {
   setTimeout(()=>send('close'),matchMedia('(prefers-reduced-motion:reduce)').matches?0:500);
 }
 function closePanel() { if (pending!=='insert') leaveEditor(dismiss); }
-byId('template-emblem').append(icon('layer-group'));
 byId('back-settings').prepend(icon('arrow-left'));
 byId('back-settings').onclick=()=>leaveEditor(()=>display(returnPage));
 byId('close').append(icon('close'));
@@ -476,6 +486,8 @@ function display(key) {
     searchTerm=selected='';
   }
   current = key;
+  panel.classList.toggle('comments',comments());
+  if (library) byId('template-emblem').replaceChildren(icon(comments()?'comment':'layer-group'));
   panel.dataset.page = library?'templates':current;
   // Keep the taller privacy dialog when opening a library from that page.
   panel.classList.toggle('tall',(library ? returnPage : key)==='privacy');
@@ -486,7 +498,7 @@ function display(key) {
   byId('back-settings').hidden=!library || !returnPage;
   nav.replaceChildren();
   if (!library) for (const [value,title] of Object.entries(headings)) {
-    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value==='comments'?'text':value);
+    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value==='appearance'?'vertical':value==='comments'?'comment':value);
     choice.dataset.page=value;
     if (isLibrary(value)) choice.append(icon('chevron-right'));
     if (value === current) choice.setAttribute('aria-current','page');
@@ -702,7 +714,7 @@ function matches(item, filter) {
 function templateFilters() {
   const counts = categoryCounts();
   const options = [
-    ['all','すべて','templates'],['favorite','お気に入り','star'],
+    ['all','すべて',libraryIcon()],['favorite','お気に入り','star'],
     ['recent','最近使ったもの','history'],
     ['quick','上位5件を編集','layer-group'],
     ['shared','共用','shared'],['personal','個人用','personal'],
@@ -751,7 +763,7 @@ function quickEditor() {
   head.append(element('h2','','上位5件'),element('span','tag',manual?'手動':'自動'),reset);
   const list=element('div','order-list');
   rows.replaceChildren(head,element('p','muted','行をドラッグして並べ替えます。「変更」で別の候補を選べます。変更は自動保存されます。'),list);
-  if (!ids.length) { list.append(blank('templates','候補がありません','「すべて」からテンプレートを作成できます。')); return; }
+  if (!ids.length) { list.append(blank(libraryIcon(),'候補がありません','「すべて」からテンプレートを作成できます。')); return; }
   let drag;
   function move(start,end) {
     if (start<0 || end<0 || end>=ids.length || start===end) return;
@@ -841,7 +853,7 @@ function updateTemplates() {
     selected='';
     const hint = scope==='recent' ? '挿入したテンプレートが新しい順に最大10件表示されます。' : scope==='favorite' ? 'テンプレートの星をクリックすると、ここに表示されます。' : '「新規作成」から個人用のテンプレートを作成できます。';
     rows.append(query ? blank('search','一致するテンプレートはありません','カテゴリやキーワードを変えてみてください。') :
-      blank(scope==='favorite'?'star':'templates','テンプレートがありません',hint));
+      blank(scope==='favorite'?'star':libraryIcon(),'テンプレートがありません',hint));
     return;
   }
   listBody=element('div','catalog');

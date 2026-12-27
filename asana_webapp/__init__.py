@@ -1,2 +1,2 @@
 """Asana Web版向け非公式Windowsクライアント。"""
-__version__ = "0.4.8"
+__version__ = "0.4.9"

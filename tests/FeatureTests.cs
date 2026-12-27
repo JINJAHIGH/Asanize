@@ -291,9 +291,16 @@ internal static class FeatureTests
         var menu=await OpenTemplateMenu(form,tab.View,icon,true);
         Check(menu.Items.Count==2 && menu.Items[0].Text=="非表示" &&
             menu.Items[1].Text==(comments?"コメント定型文を表示":"Dashテンプレートを表示"),icon+" context menu");
+        Check((string)menu.Items[1].Tag==(comments?"comment":"layer-group"),icon+" context symbol");
         menu.Items[1].PerformClick(); menu.Close();
         var hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='"+page+"' && byId('restore-template-icon').hidden && document.querySelector('.actions .primary')?.textContent==='"+insert+"'","Context menu lost insertion target");
+        Check(await hub.CoreWebView2.ExecuteScriptAsync("byId('template-emblem').querySelector('path').getAttribute('d')===icons['"+
+            (comments?"comment":"layer-group")+"'].path")=="true",icon+" heading symbol");
+        var tint=ModernMenu.HighlightColor(comments?"コメント定型文":"Dashテンプレート",true);
+        var hex=String.Format("#{0:x2}{1:x2}{2:x2}",tint.R,tint.G,tint.B);
+        Check(await hub.CoreWebView2.ExecuteScriptAsync("getComputedStyle(panel).getPropertyValue('--tint').trim()==='"+hex+"'")=="true",
+            icon+" menu and library colors differ");
         var expectedOrder=session.Data.QuickTemplates(comments).Select(t=>t.id).ToList();
         var otherBefore=session.Data.QuickTemplates(!comments).Select(t=>t.id).ToList();
         var core=hub.CoreWebView2;
@@ -381,6 +388,9 @@ internal static class FeatureTests
           reply.focus();reply.setSelectionRange(1,3);
         })()");
         await WaitFor(tab.View,"document.querySelectorAll('[data-awa-comment]').length===1 && document.querySelector('#reply+button+[data-awa-comment] img')","Comment button not beside appreciation");
+        await WaitFor(tab.View,@"(img=>img.naturalWidth>0 && img.src.startsWith('data:image/png;base64,') &&
+            img.src===document.querySelector('[data-awa-dash] img')?.src)(document.querySelector('[data-awa-comment] img'))",
+            "Both inline buttons should use the app mark");
         await VerifyTemplateMenu(form,session,tab,field,true);
         await VerifyTemplateMenu(form,session,tab,field,false);
         await core.ExecuteScriptAsync("document.querySelector('#reply').focus();document.querySelector('#reply').setSelectionRange(1,3)");
@@ -391,6 +401,11 @@ internal static class FeatureTests
         await WaitFor(tab.View,"/^a.+d$/.test(document.querySelector('#reply').value) && !document.querySelector('#reply').value.includes('bc')","Selection replacement");
         for(int i=0;i<30 && !session.Data.Recent(true).Any();i++) await Task.Delay(30);
         Check(session.Data.Recent(true).Any(),"Quick insertion not recorded");
+        Check(await core.ExecuteScriptAsync(@"(()=>{
+          const field=document.querySelector('#reply');
+          return document.activeElement===field && document.execCommand('undo') && field.value==='abcd' &&
+            field.selectionStart===1 && field.selectionEnd===3;
+        })()")=="true","Quick comment undo did not restore the selected draft");
         menu=await OpenTemplateMenu(form,tab.View,"comment");
         menu.Items[5].PerformClick(); menu.Close();
         var hub=await WaitForPopup(form,field);
@@ -411,6 +426,7 @@ internal static class FeatureTests
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
         await WaitClosed(form,field);
         await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.asana-wa.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
+        Check(await core.ExecuteScriptAsync("document.execCommand('undo') && document.querySelector('#reply').value==='abcd'")=="true","Expanded comment undo");
         var comment=session.Data.Recent(true).First();
         Check(comment.StartsWith("comment:personal:"),"Comment insertion order");
         await core.ExecuteScriptAsync(ctrl);
@@ -425,6 +441,12 @@ internal static class FeatureTests
         session.Data.Delete(comment);
         await core.ExecuteScriptAsync("history.back()");
         await WaitFor(tab.View,"location.pathname==='/tabs.html'","Unable to restore test URL");
+        await core.ExecuteScriptAsync(@"(()=>{
+          const el=document.querySelector('.CopilotInputObjectiveCard-input [contenteditable]');
+          el.innerHTML='<b>draft</b>'; el.focus(); getSelection().selectAllChildren(el); getSelection().collapseToEnd();
+          document.execCommand('insertText',false,'123');
+          window.draftBefore=el.innerHTML;
+        })()");
         menu=await OpenTemplateMenu(form,tab.View,"dash");
         var dashItems=session.Data.QuickTemplates(false).ToList();
         Check(menu.Items.Count==6 && menu.Items[5].Text=="すべてのテンプレート  ▼" &&
@@ -436,6 +458,14 @@ internal static class FeatureTests
         await WaitFor(tab.View,"document.querySelector('.CopilotInputObjectiveCard-input').innerText.length>10 && document.querySelector('#reply').value==='changed'","Dash quick paste isolation");
         for(int i=0;i<40 && session.Data.Recent(false).FirstOrDefault()!=dashItems[1].id;i++) await Task.Delay(30);
         Check(session.Data.Recent(false).First()==dashItems[1].id && session.Data.Recent(true).SequenceEqual(commentRecent),"Wrong quick history");
+        Check(await core.ExecuteScriptAsync(@"(()=>{
+          const el=document.querySelector('.CopilotInputObjectiveCard-input [contenteditable]');
+          const pasted=el.innerHTML;
+          return el===document.activeElement && document.execCommand('insertText',false,'next') &&
+            document.execCommand('undo') && el.innerHTML===pasted &&
+            document.execCommand('undo') && el.innerHTML===window.draftBefore &&
+            document.execCommand('redo') && el.innerHTML===pasted && document.execCommand('undo');
+        })()")=="true","Dash undo/redo changed earlier typing or formatting");
         menu=await OpenTemplateMenu(form,tab.View,"dash");
         Check(menu.Items[0].AccessibleName==dashItems[1].title,"Dash quick ordering after insertion");
         menu.Items[5].PerformClick(); menu.Close();
@@ -450,6 +480,8 @@ internal static class FeatureTests
         await WaitClosed(form,field);
         Check(session.Data.Recent(false).First()==session.Data.Templates.First().id,"Dash recent order");
         await WaitFor(tab.View,"document.querySelector('.CopilotInputObjectiveCard-input').innerText.length>10 && document.querySelector('#reply').value==='changed'","Dash paste isolation");
+        Check(await core.ExecuteScriptAsync(@"document.execCommand('undo') &&
+            document.querySelector('.CopilotInputObjectiveCard-input [contenteditable]').innerHTML===window.draftBefore")=="true","Dash library undo");
         Program.Log("verify-comment-quick-ctrl-variables-stale-dash-quick-arrow-ctrl-recents");
     }
 
@@ -488,6 +520,13 @@ internal static class FeatureTests
         var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(BrowserForm)
             .GetField("appMenu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form);
         var commands = appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToList();
+        var blue=ModernMenu.HighlightColor("再起動",true);
+        var yellow=ModernMenu.HighlightColor("接続テスト",true);
+        var teal=ModernMenu.HighlightColor("コメント定型文",true);
+        var purple=ModernMenu.HighlightColor("Dashテンプレート",true);
+        Check(blue.B>blue.G && blue.G>blue.R && yellow.R>yellow.G && yellow.G>yellow.B &&
+            purple.B>purple.R && purple.R>purple.G && teal.G>teal.B && teal.B>teal.R &&
+            blue!=ModernMenu.HighlightColor("再起動",false),"Application menu highlight colors");
         var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
             .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
         Check(BrowserForm.ConnectivityUrl == "https://connectivity-test.asana.com/" &&

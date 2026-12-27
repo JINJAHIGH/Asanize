@@ -309,7 +309,7 @@ internal sealed partial class BrowserForm
         string label = comments ? "コメント定型文を表示" : "Dashテンプレートを表示";
         string all = comments ? "すべての定型文  ▼" : "すべてのテンプレート  ▼";
         var more = new ToolStripMenuItem(context ? label : all) {
-            Tag = !context ? "more" : comments ? "text" : "layer-group"
+            Tag = !context ? "more" : comments ? "comment" : "layer-group"
         };
         more.Click += delegate {
             if (target == selected && target.Owner == this && Live(target)) ShowHub(comments ? "comments" : "templates", target);
@@ -343,7 +343,7 @@ internal sealed partial class BrowserForm
     {
         foreach (var item in session.Data.QuickTemplates(comments)) {
             string title = item.title.Length > 32 ? item.title.Substring(0, Char.IsHighSurrogate(item.title[31]) ? 31 : 32) + "…" : item.title;
-            var row = new ToolStripMenuItem(title.Replace("&", "&&")) { Tag = item.favorite ? "starFilled" : comments ? "text" : "layer-group", AccessibleName = item.title };
+            var row = new ToolStripMenuItem(title.Replace("&", "&&")) { Tag = item.favorite ? "starFilled" : comments ? "comment" : "layer-group", AccessibleName = item.title };
             row.Click += async delegate {
                 if (hubView != null || closing || IsDisposed) return;
                 var current = session.Data.Library(comments).FirstOrDefault(t => t.id == item.id && t.body == item.body);

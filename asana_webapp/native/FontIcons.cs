@@ -11,6 +11,11 @@ using System.Web.Script.Serialization;
 // Both the local WebView and the WinForms controls use the same embedded artwork.
 internal static class FontIcons
 {
+    // Original speech bubble shared by the native menus and settings.
+    const string CommentPath =
+        "M 4 1 L 12 1 C 14.2 1 16 2.8 16 5 L 16 9 C 16 11.2 14.2 13 12 13 L 7 13 " +
+        "L 2.5 15.8 L 3 12.9 C 1.2 12.4 0 11 0 9 L 0 5 C 0 2.8 1.8 1 4 1 Z " +
+        "M 3.5 4.7 L 3.5 6.1 L 12.5 6.1 L 12.5 4.7 Z M 3.5 8 L 3.5 9.4 L 10 9.4 L 10 8 Z";
     internal static readonly string Json;
     static readonly Dictionary<string, Glyph> Glyphs;
 
@@ -18,7 +23,10 @@ internal static class FontIcons
     {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("fontawesome-icons.json"))
         using (var reader = new StreamReader(stream)) Json = reader.ReadToEnd();
-        Glyphs = new JavaScriptSerializer().Deserialize<Dictionary<string, Glyph>>(Json);
+        var serializer = new JavaScriptSerializer();
+        Glyphs = serializer.Deserialize<Dictionary<string, Glyph>>(Json);
+        Glyphs["comment"] = new Glyph { width = 16, height = 16, path = CommentPath };
+        Json = serializer.Serialize(Glyphs);
         // Original menu-only symbols, drawn on a 16-unit grid.
         Glyphs["connectivity"] = new Glyph { width = 16, height = 16, path =
             "M 0 5 C 4 1 12 1 16 5 L 14.5 6.5 C 11 3.3 5 3.3 1.5 6.5 Z " +

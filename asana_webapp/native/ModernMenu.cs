@@ -18,15 +18,15 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
     // Track each surface separately so a child never drives the parent's selection.
     readonly Dictionary<ToolStrip, Motion> surfaces = new Dictionary<ToolStrip, Motion>();
 
-    internal static void Apply(ToolStripDropDown menu)
+    internal static void Apply(ToolStripDropDown menu, bool appMenu = false)
     {
         if (SystemInformation.HighContrast) return;
-        new ModernMenu { RoundedEdges = false }.Attach(menu);
+        new ModernMenu { RoundedEdges = false }.Attach(menu, appMenu);
     }
 
-    void Attach(ToolStripDropDown menu)
+    void Attach(ToolStripDropDown menu, bool appMenu = false)
     {
-        surfaces.Add(menu, new Motion(menu));
+        surfaces.Add(menu, new Motion(menu, appMenu));
         menu.Renderer = this;
         menu.BackColor = Paper;
         menu.Font = LabelFont;
@@ -53,6 +53,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
     sealed class Motion
     {
         readonly ToolStripDropDown popup;
+        readonly bool appMenu;
         readonly Stopwatch clock = new Stopwatch();
         Timer pulse;
         ToolStripItem target;
@@ -63,8 +64,9 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
 
         // The native popup keeps its full hit area throughout. Do not delay dismissal,
         // create additional windows or keep any timers running while the menu is idle.
-        internal Motion(ToolStripDropDown menu)
+        internal Motion(ToolStripDropDown menu, bool appMenu)
         {
+            this.appMenu = appMenu;
             popup = menu;
             menu.Opening += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
                 if (e.Cancel) return;
@@ -136,8 +138,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             float scale = g.DpiX / 96F;
             var box = new RectangleF(5*scale, center-target.Height/2F+scale,
                 Math.Max(1, popup.ClientSize.Width-10*scale), Math.Max(1,target.Height-2*scale));
-            bool exit = target.Text == "終了";
-            var fill = exit ? Color.FromArgb(255, 233, 235) : Color.FromArgb(233, 235, 240);
+            var fill = HighlightColor(target.Text, appMenu);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var path = TabButton.Rounded(box, 8*scale))
             using (var brush = new SolidBrush(newHighlight ? Tint(fill, progress) : fill)) g.FillPath(brush, path);
@@ -164,6 +165,18 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             (int)(Paper.G + (ink.G - Paper.G) * opacity), (int)(Paper.B + (ink.B - Paper.B) * opacity));
     }
 
+    internal static Color HighlightColor(string label, bool appMenu)
+    {
+        if (label == "終了") return Color.FromArgb(255, 233, 235);
+        if (appMenu) switch (label) {
+            case "再起動": return Color.FromArgb(222, 237, 255);
+            case "接続テスト": return Color.FromArgb(255, 243, 191);
+            case "コメント定型文": return Color.FromArgb(221, 246, 240);
+            case "Dashテンプレート": return Color.FromArgb(239, 237, 255);
+        }
+        return Color.FromArgb(233, 235, 240);
+    }
+
     static string Symbol(string label)
     {
         switch (label) {
@@ -183,7 +196,7 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
             case "タブを閉じて常駐": return "close";
             case "縦型タブ": return "vertical";
             case "すべてのウィンドウを表示": return "window-restore";
-            case "コメント定型文": return "text";
+            case "コメント定型文": return "comment";
             case "設定…": return "settings";
             case "Asanaを表示": return "house";
             case "接続テスト": return "connectivity";

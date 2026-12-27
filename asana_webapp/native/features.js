@@ -162,28 +162,45 @@
         window.removeEventListener('pointerdown',dismissTemplateMenu,true);
         const el = p.editor;
         el.focus();
-        if (el instanceof HTMLTextAreaElement) {
-            el.setSelectionRange(p.start,p.end);
-        } else {
-            const sel = getSelection();
-            let range = p.range;
+        const plain = el instanceof HTMLTextAreaElement;
+        const sel = getSelection();
+        function restore(range,start,end) {
+            if (plain) return el.setSelectionRange(start,end);
             if (!range || !el.contains(range.commonAncestorContainer)) {
                 range = document.createRange();
                 range.selectNodeContents(el);
                 range.collapse(false);
             }
-            sel.removeAllRanges();sel.addRange(range);
+            sel.removeAllRanges();
+            sel.addRange(range);
         }
-        const old = el instanceof HTMLTextAreaElement ? el.value : el.innerText;
-        // Give ProseMirror a plain text paste so it owns the edit and its undo step.
-        const transfer = new DataTransfer();
-        transfer.setData('text/plain',text);
-        const paste = new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true});
-        if (el.dispatchEvent(paste) && (el instanceof HTMLTextAreaElement ? el.value : el.innerText) === old)
-            document.execCommand('insertText', false, text);
-        const changed = (el instanceof HTMLTextAreaElement ? el.value : el.innerText) !== old;
-        if (changed) pending = null;
-        return changed;
+        restore(p.range,p.start,p.end);
+        // Rich editors such as ProseMirror own their paste transaction and history.
+        if (!plain) {
+            const transfer = new DataTransfer();
+            transfer.setData('text/plain',text);
+            const paste = new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true});
+            if (!el.dispatchEvent(paste) || contents(el)!==p.text) {
+                if (contents(el)===p.text) return false;
+                pending = null;
+                return true;
+            }
+        }
+        // Chromium coalesces insertText with adjacent typing. A selection command
+        // closes that typing group. Restore the selection synchronously on both sides.
+        if (document.activeElement!==el) return false;
+        document.execCommand('selectAll');
+        restore(p.range,p.start,p.end);
+        document.execCommand('insertText',false,text);
+        if (contents(el)===p.text) return false;
+        if (document.activeElement===el) {
+            const after = !plain && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+            const start = el.selectionStart, end = el.selectionEnd;
+            document.execCommand('selectAll');
+            restore(after,start,end);
+        }
+        pending = null;
+        return true;
     }
     const api = {refresh,taskName,insert,hasTarget,setTemplateIcons};
     Object.defineProperty(window,key,{value:api});
