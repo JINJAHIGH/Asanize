@@ -12,6 +12,10 @@
 <output id="result"></output>
 <script>
 document.title += location.search;
+if (location.search === '?connectivity-test') {
+    document.title = '接続テスト（試験用）';
+    document.querySelector('h1').textContent = '接続テストの新規タブ試験（外部通信なし）';
+}
 const result = document.querySelector('#result');
 async function notify(delay) {
     try {

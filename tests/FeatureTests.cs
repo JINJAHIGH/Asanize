@@ -449,6 +449,29 @@ internal static class FeatureTests
         var commands = appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToList();
         var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
             .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
+        Check(BrowserForm.ConnectivityUrl == "https://connectivity-test.asana.com/" &&
+            BrowserForm.AsanaLink(BrowserForm.ConnectivityUrl) == null &&
+            !NotificationBridge.Trusted(BrowserForm.ConnectivityUrl), "Connectivity site should not gain Asana page privileges");
+        foreach (var menu in new[] {appMenu, tray}) {
+            var items = menu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToArray();
+            Check(items.Skip(items.Length-3).Select(i=>i.Text).SequenceEqual(new[] {"接続テスト","再起動","終了"}),
+                "Wrong application menu command order");
+            if (menu == tray) form.Hide();
+            items[items.Length-3].PerformClick();
+            var tabs = TransferTests.Tabs(form);
+            Check(form.Visible && tabs.Count==2 && tabs[0]==tab && tabs[1].Header.Selected,
+                "Connectivity test did not select a new tab");
+            await TransferTests.Ready(tabs[1]);
+            Check(tabs[1].View.CoreWebView2.Source=="https://tests.asana-wa.invalid/tabs.html?connectivity-test",
+                "Unexpected connectivity fixture URL");
+            await form.CloseGroup(tab,BrowserForm.TabGroup.After);
+            Check(tabs.Single()==tab && tab.Header.Selected, "Original tab not preserved");
+            // Simulate a tab refusing to close. No restart should be left armed.
+            tab.ClosePending = true;
+            try { items[items.Length-2].PerformClick(); }
+            finally { tab.ClosePending = false; }
+            Check(!session.Exiting && !session.RestartRequested && !tab.Closed, "Cancelled restart was armed");
+        }
         foreach (var label in new[] { "受信トレイの新着を本文付きで個別通知", "受信トレイの新着マークを通知",
                                       "Windows通知を試験", "通知について" }) {
             Check(!commands.Any(i => i.Text == label), "Notification command left on the tab bar");

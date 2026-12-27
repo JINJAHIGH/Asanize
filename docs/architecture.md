@@ -10,9 +10,13 @@ WinFormsとMicrosoft WebView2を使い、タブごとにWebView2を保持して�
 
 PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホストを起動して待機する。ホストにはWebView2のCore/WinForms/Loader DLLがリソースとして含まれる。管理DLLはメモリから解決し、ネイティブLoaderはPythonが管理する一時フォルダへ展開する。ホスト終了後に起動部が片付けて終了する。
 
-最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」だけが各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
+最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
+
+「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。配布版ではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了と一時フォルダーの片付けを待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けて配布EXEを独立したプロセスとして起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
+
+「接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
 
 名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。非表示のタブもWebViewをサスペンドせず保持する。
 

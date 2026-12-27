@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Asana WebApp")]
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
-[assembly: AssemblyVersion("0.4.6.0")]
-[assembly: AssemblyFileVersion("0.4.6.0")]
+[assembly: AssemblyVersion("0.4.7.0")]
+[assembly: AssemblyFileVersion("0.4.7.0")]
 
 internal static class Program
 {
@@ -33,7 +33,7 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         TestMode = Array.IndexOf(args, "--test-mode") >= 0;
         if (TestMode) TestLog = Environment.GetEnvironmentVariable("ASANA_WA_TEST_LOG");
-        bool first;
+        bool first, restart = false;
         string scope = TestMode ? "Test" : "Main";
         using (var instance = new Mutex(true, "Local\\AsanaWA-" + scope, out first))
         using (ShowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\AsanaWA-Show-" + scope))
@@ -55,7 +55,7 @@ internal static class Program
                 using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name + ".dll"))
                 using (var buffer = new MemoryStream()) { stream.CopyTo(buffer); return Assembly.Load(buffer.ToArray()); }
             };
-            Run();
+            restart = Run();
         }
         catch (Exception e)
         {
@@ -70,6 +70,12 @@ internal static class Program
             // Never remove browser-owned profiles or terminate browser processes.
             instance.ReleaseMutex();
         }
+        }
+        if (restart) {
+            if (Environment.GetEnvironmentVariable("ASANA_WA_PAYLOAD_DIR") == null)
+                Application.Restart(); // Standalone development host.
+            else
+                Environment.ExitCode = 0x415741; // RESTART_EXIT_CODE in runtime.py
         }
     }
 
@@ -91,14 +97,17 @@ internal static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static void Run()
+    static bool Run()
     {
         CoreWebView2Environment.SetLoaderDllFolderPath(PayloadDirectory);
         string version = CoreWebView2Environment.GetAvailableBrowserVersionString();
         Version parsed;
         if (!Version.TryParse(version, out parsed)) throw new InvalidOperationException("WebView2 Runtimeが必要です");
         Log("runtime " + version);
-        using (var app = new AppSession()) Application.Run(app);
+        using (var app = new AppSession()) {
+            Application.Run(app);
+            return app.RestartRequested;
+        }
     }
 
     internal static void Signal(bool failed)

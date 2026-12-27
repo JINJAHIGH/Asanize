@@ -283,9 +283,18 @@ internal sealed partial class BrowserForm
         Controls.Add(bar); Controls.SetChildIndex(bar, Controls.GetChildIndex(content) + 1);
     }
 
-    async Task OpenLink(string url)
+    internal const string ConnectivityUrl = "https://connectivity-test.asana.com/";
+
+    internal Task OpenConnectivityTest()
     {
-        url = AsanaLink(url);
+        // Only this fixed destination bypasses the app.asana.com link validator.
+        return OpenNewTab(Program.TestMode ? "https://tests.asana-wa.invalid/tabs.html?connectivity-test" : ConnectivityUrl);
+    }
+
+    Task OpenLink(string url) { return OpenNewTab(AsanaLink(url)); }
+
+    async Task OpenNewTab(string url)
+    {
         if (url == null || closing || windowClosePending || session.Exiting || environment == null) return;
         try {
             var tab = await CreateTab(true);

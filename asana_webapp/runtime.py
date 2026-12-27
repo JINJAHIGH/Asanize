@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 
+RESTART_EXIT_CODE = 0x415741  # Explicitly requested by the native host after a clean exit.
+
+
 def host_path():
     if getattr(sys, 'frozen', False):
         return Path(sys._MEIPASS) / 'native/Asana-WebApp.exe'
@@ -36,7 +39,17 @@ def main():
             # No shell, no Edge detection/termination, no global settings or profile copying.
             with subprocess.Popen([str(host_path()), *sys.argv[1:]], env=environment,
                                   creationflags=subprocess.CREATE_NO_WINDOW) as process:
-                return process.wait()
+                status = process.wait()
+        if status != RESTART_EXIT_CODE:
+            return status
+
+        # Start the installed executable with its own onefile extraction directory.
+        # The old host has released its mutex and the old payload is gone.
+        args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
+        restart_env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
+        restart_env.pop('ASANA_WA_READY_EVENT', None)
+        subprocess.Popen([sys.executable, *args], env=restart_env, creationflags=subprocess.CREATE_NO_WINDOW)
+        return 0
     except OSError:
         failure()
         return 1

@@ -24,6 +24,7 @@ internal sealed class AppSession : ApplicationContext
     internal bool CommentIconVisible { get; private set; }
     internal uint ClipboardSequence;
     internal bool Exiting;
+    internal bool RestartRequested { get; private set; }
     readonly NotifyIcon tray;
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly Timer activation = new Timer();
@@ -51,7 +52,7 @@ internal sealed class AppSession : ApplicationContext
             foreach (var window in Windows.ToArray()) window.SyncInboxSettings();
         };
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
+        AddApplicationCommands(menu, null);
         Notifications.Privacy = Data.Settings.privacy;
         Notifications.AllowDelivery = () => Data.Settings.windowsNotifications &&
             (Data.Settings.backgroundNotifications || Windows.Any(w => w.Visible && w.WindowState != FormWindowState.Minimized));
@@ -140,7 +141,18 @@ internal sealed class AppSession : ApplicationContext
         return window;
     }
 
-    internal async Task ExitApplication()
+    internal void AddApplicationCommands(ContextMenuStrip target, BrowserForm source)
+    {
+        target.Items.Add("接続テスト", null, async delegate {
+            if (Exiting) return;
+            var window = source ?? Reveal();
+            if (window != null) await window.OpenConnectivityTest();
+        });
+        target.Items.Add("再起動", null, async delegate { await ExitApplication(true); });
+        target.Items.Add("終了", null, async delegate { await ExitApplication(); });
+    }
+
+    internal async Task ExitApplication(bool restart = false)
     {
         if (Exiting) return;
         Exiting = true;
@@ -149,6 +161,8 @@ internal sealed class AppSession : ApplicationContext
                 window.Reveal();
                 if (!await window.ExitWindow()) return;
             }
+            // A cancelled beforeunload must never arm a later ordinary exit.
+            RestartRequested = restart && Windows.Count == 0;
         } finally { Exiting = false; }
     }
 

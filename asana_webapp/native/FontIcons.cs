@@ -19,6 +19,15 @@ internal static class FontIcons
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("fontawesome-icons.json"))
         using (var reader = new StreamReader(stream)) Json = reader.ReadToEnd();
         Glyphs = new JavaScriptSerializer().Deserialize<Dictionary<string, Glyph>>(Json);
+        // Original menu-only symbols, drawn on a 16-unit grid.
+        Glyphs["connectivity"] = new Glyph { width = 16, height = 16, path =
+            "M 0 5 C 4 1 12 1 16 5 L 14.5 6.5 C 11 3.3 5 3.3 1.5 6.5 Z " +
+            "M 3 8 C 6 5.5 10 5.5 13 8 L 11.5 9.5 C 9.5 7.8 6.5 7.8 4.5 9.5 Z " +
+            "M 5.8 11.2 C 7 10 9 10 10.2 11.2 L 8 14 Z" };
+        Glyphs["restart"] = new Glyph { width = 16, height = 16, path =
+            "M 15 1 L 15 7 L 9 7 L 11.3 4.7 C 8.4 1.8 3.2 3.7 3.2 8 " +
+            "C 3.2 13.8 11.4 14.6 12.7 9.1 L 14.9 9.6 C 13 17.8 1 16.4 1 8 " +
+            "C 1 1.8 8.5 -1.3 12.9 3.1 Z" };
     }
 
     sealed class Glyph

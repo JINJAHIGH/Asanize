@@ -27,6 +27,24 @@ class RuntimeTests(unittest.TestCase):
         child.wait.assert_called_once()
         self.assertFalse(payloads[0].exists())
 
+    def test_restart_runs_fresh_executable_only_after_host_exit(self):
+        child = MagicMock()
+        child.__enter__.return_value = child
+        child.wait.return_value = runtime.RESTART_EXIT_CODE
+        with patch.object(runtime.sys, 'frozen', True, create=True), \
+             patch.object(runtime.sys, 'argv', ['Asana-WebApp.exe', '--test-mode']), \
+             patch.object(runtime, 'host_path', return_value=Path('own-host.exe')), \
+             patch.dict(os.environ, ASANA_WA_READY_EVENT='old-ready'), \
+             patch.object(runtime.subprocess, 'Popen', side_effect=[child, MagicMock()]) as spawn:
+            self.assertEqual(runtime.main(), 0)
+        child.wait.assert_called_once()
+        host, restart = spawn.call_args_list
+        self.assertFalse(Path(host.kwargs['env']['ASANA_WA_PAYLOAD_DIR']).exists())
+        self.assertEqual(restart.args[0], [runtime.sys.executable, '--test-mode'])
+        self.assertEqual(restart.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'], '1')
+        self.assertNotIn('ASANA_WA_READY_EVENT', restart.kwargs['env'])
+        self.assertNotIn('shell', restart.kwargs)
+
     def test_start_failure_reports_error_and_returns_failure(self):
         with patch.object(runtime.subprocess, 'Popen', side_effect=OSError), patch.object(runtime, 'failure') as notify:
             self.assertEqual(runtime.main(), 1)
