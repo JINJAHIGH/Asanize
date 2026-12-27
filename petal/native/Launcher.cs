@@ -160,7 +160,7 @@ public static class Launcher
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString("Petal", titleFont, titleBrush, 50, 190, textFormat);
                 graphics.DrawString("Petalを起動しています...", messageFont, textBrush, 52, 247, textFormat);
-                graphics.DrawString("0.6.7   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
+                graphics.DrawString("0.6.8   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
             finally { graphics.Restore(state); }
         }

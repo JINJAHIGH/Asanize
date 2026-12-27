@@ -103,8 +103,10 @@ internal static class LocalDataTests
               data.Templates.Any(t => !t.shared && t.body == "## 本文"), "custom shared folder and migration");
         Check(File.Exists(Path.Combine(personal, "unrelated.md")) && !File.Exists(Path.Combine(personal, file)) &&
             File.Exists(Path.Combine(paths.Personal, file)), "non-app files or migrated files");
-        foreach (var f in new[]{"notify-stories.enabled","notify-unread.enabled","task-history.json","favorites.json"})
+        foreach (var f in new[]{"notify-stories.enabled","notify-unread.enabled","favorites.json"})
             Check(File.Exists(Path.Combine(paths.Settings,f)) && !File.Exists(Path.Combine(legacy,f)), "option migration");
+        Check(File.ReadAllText(Path.Combine(legacy, "task-history.json")) == "[]" &&
+              !File.Exists(Path.Combine(paths.Settings, "task-history.json")), "retired history migrated");
         data.Update(new Options { privacy = true });
         File.WriteAllText(Path.Combine(legacy, "settings.json"), "{}");
         var again = new StoragePaths(root, name, shared, legacy);
@@ -114,7 +116,7 @@ internal static class LocalDataTests
         Check(!other.Settings.privacy && other.Templates.Single().shared, "accounts not isolated");
         var blocked = new StoragePaths(Path.Combine(legacy, "settings.json"), "blocked", shared, null);
         var offline = new LocalData(blocked);
-        Check(blocked.Unavailable && !offline.Settings.history && offline.Settings.privacy &&
+        Check(blocked.Unavailable && !offline.Settings.clipboard && offline.Settings.privacy &&
             offline.Templates.Single().shared, "unavailable profile did not fail closed");
         Invalid(()=>offline.Update(new Options()),"fallback settings write");
     }
@@ -131,12 +133,11 @@ internal static class LocalDataTests
             a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
         var id = a.Save(null,"タイトル","カテゴリ","## Body");
         a.Favorite(id);
-        a.Record("PRIVATE","https://app.asana.com/1/1/task/2");
         var file = Path.Combine(root,"prefs.json");
         var scope = new TransferScope { settings=true, templates=true, favorites=true };
         a.Export(file,scope);
         Check(File.ReadAllText(file).Contains("Petal/preferences/1"), "Petal export format");
-        Check(!File.ReadAllText(file).Contains("PRIVATE"),"History leaked");
+        Check(!File.ReadAllText(file).Contains("\"history\""), "Retired option exported");
         var target = new StoragePaths(root,"to",shared,null);
         var b = new LocalData(target);
         b.Update(new Options { privacy=true, windowsNotifications=false, autoUpdate=false });
@@ -148,9 +149,14 @@ internal static class LocalDataTests
         b.Import(file,scope);
         Check(b.Templates.Single().body=="local","Local edit lost");
         scope.preferFile=true;
-        File.WriteAllText(file, File.ReadAllText(file).Replace("Petal/preferences/1","Asana-WA/preferences/1"));
+        File.WriteAllText(file, File.ReadAllText(file).Replace("Petal/preferences/1","Asana-WA/preferences/1")
+            .Replace("\"settings\":{", "\"settings\":{\"history\":false,"));
+        Check(File.ReadAllText(file).Contains("\"history\":false"), "Missing old option in import fixture");
         b.Import(file,scope);
+        b = new LocalData(target);
         Check(!b.Settings.privacy && b.Settings.windowsNotifications && b.Settings.autoUpdate && b.Templates.Single().body=="## Body","Prefer import");
+        Check(!File.ReadAllText(Path.Combine(target.Settings,"settings.json")).Contains("\"history\"") &&
+            !File.Exists(Path.Combine(target.Settings,"task-history.json")), "Retired data restored on import");
         File.WriteAllText(file,File.ReadAllText(file).Replace(id,"../bad"));
         Invalid(()=>b.Import(file,scope),"Unsafe template ID");
         a.Export(file,new TransferScope { settings=true });
@@ -190,6 +196,27 @@ internal static class LocalDataTests
         File.WriteAllText(Path.Combine(folder,"Petal_v0.10.0.exe"),"");
         File.WriteAllText(Path.Combine(folder,"other-7.0.0.exe"),"");
         Check(ReleaseChecks.Latest(folder)==new Version(0,10,0),"Numerical version order");
+    }
+
+    static void VerifyRetiredHistory(string root)
+    {
+        var paths = new StoragePaths(root, "upgrade", Path.Combine(root, "examples"), null);
+        string old = Path.Combine(paths.Settings, "task-history.json");
+        string export = Path.Combine(root, "upgrade.json");
+        var scope = new TransferScope { settings = true };
+        File.WriteAllText(old, "PRIVATE");
+        LocalData data;
+        using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None)) {
+            data = new LocalData(paths);
+            Check(String.IsNullOrEmpty(data.Warning), "Inaccessible retired history affected startup");
+            data.ResetSettings("all");
+            data.Export(export, scope);
+        }
+        Invalid(() => data.Export(old, scope), "export over legacy data");
+        Check(File.ReadAllText(old) == "PRIVATE" && !File.ReadAllText(export).Contains("PRIVATE"),
+            "Retired data changed or exported");
+        data.EraseUserData(Path.Combine(root, "upgrade-profile"), Path.Combine(root, "upgrade-oauth"));
+        Check(!File.Exists(old), "Explicit full erasure left retired data");
     }
 
     static void VerifyComments(string root)
@@ -260,7 +287,7 @@ internal static class LocalDataTests
             autoUpdate=false, tabs=false, vertical=true, compact=false, autoName=false,
             theme="dark", animations=false, detailCompletionOnly=true, rocket=true, tripleCelebration=true, celebrationCount=2,
             dashIcon=false, commentIcon=false, privacy=true, windowsNotifications=false, backgroundNotifications=false,
-            markReadOnClick=false, clipboard=false, history=false, developer=true,
+            markReadOnClick=false, clipboard=false, developer=true,
             confirmComplete=true, confirmComment=true, confirmDeleteTask=true, confirmCreateTask=true, confirmRemoveMember=true,
             confirmRename=true, confirmInvite=true, confirmDash=true, confirmDeleteComment=true
         };
@@ -271,7 +298,7 @@ internal static class LocalDataTests
             "tabs tabs vertical compact autoName",
             "dash dashIcon", "comments commentIcon",
             "notifications privacy windowsNotifications backgroundNotifications markReadOnClick",
-            "privacy clipboard history", "all"
+            "privacy clipboard", "all"
         };
         var defaults = new Options();
         var json = new System.Web.Script.Serialization.JavaScriptSerializer();
@@ -315,12 +342,13 @@ internal static class LocalDataTests
             VerifyMigration(root);
             VerifyComments(root);
             VerifyPreferences(root);
+            VerifyRetiredHistory(root);
             VerifyResetTargets(root);
             Directory.CreateDirectory(tool);
             var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&
                 data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "embedded fallback");
-            Check(data.Settings.autoUpdate && data.Settings.history && data.Settings.clipboard && data.Settings.autoName &&
+            Check(data.Settings.autoUpdate && data.Settings.clipboard && data.Settings.autoName &&
                   !data.Settings.vertical && data.Settings.compact && !data.Settings.privacy, "defaults");
             Directory.CreateDirectory(defaults);
             data.ReloadTemplates();
@@ -346,7 +374,7 @@ internal static class LocalDataTests
             Check(data.Templates.Single(t => t.id == blankCategory).category == "未分類", "create");
             data.Delete(blankCategory);
             data.Update(new Options { vertical = true, compact = true, privacy = true,
-                autoName = false, clipboard = false, history = true });
+                autoName = false, clipboard = false });
             data = new LocalData(paths);
             Check(data.Settings.vertical && data.Settings.compact && data.Settings.privacy &&
                 !data.Settings.clipboard && !data.Settings.autoName, "settings after restart");
@@ -369,44 +397,14 @@ internal static class LocalDataTests
             Invalid(data.ReloadTemplates, "empty shared template");
             Check(data.Templates.Count == 1, "bad file did not hide other prompts");
 
-            const string url = "https://app.asana.com/1/1/project/2/task/";
-            data.Record("不正", "https://app.asana.com.evil.invalid/1/1/task/3");
-            data.Record("不正", "https://user@app.asana.com/1/1/task/3");
-            Check(data.History.Count == 0, "untrusted URL");
-            data.Record("例", url + "1");
-            data.Record("更新", "https://app.asana.com/1/1/project/4/task/1");
-            Check(data.History.Count == 1 && data.History[0].title == "更新", "same task in another project");
-            const string inbox = "https://app.asana.com/1/1/inbox/2/item/3/story/";
-            data.Record("コメント", inbox + "4");
-            data.Record("返信", inbox + "5");
-            Check(data.History.Count == 2 && data.History[0].url == inbox + "5", "latest story in one thread");
-            data.Clear();
-            for (int i = 1; i <= 202; ++i) data.Record("例 " + i, url + i);
-            data.Record("再訪問", url + "100?extra=1#comment");
-            data = new LocalData(paths);
-            Check(data.History.Count == 200 && data.History.Last().url == url + "3" &&
-                data.History.First().title == "再訪問" && data.History.First().url == url + "100" &&
-                data.History[1].url == url + "202" && data.History.First().time.Length == 16, "history cap and order");
-            data.Update(new Options { history = false });
-            data.Record("記録停止", url + "203");
-            Check(data.History.First().url == url + "100", "history opt out");
-            data.Clear();
-            Check(new LocalData(paths).History.Count == 0, "clear history");
+            Check(!File.Exists(Path.Combine(mine, "task-history.json")), "Created a history file");
             File.WriteAllText(Path.Combine(mine, "settings.json"), "{invalid");
             data = new LocalData(paths);
-            Check(data.Warning.Length > 0 && data.Settings.privacy && !data.Settings.history &&
+            Check(data.Warning.Length > 0 && data.Settings.privacy &&
                 !data.Settings.clipboard, "safe damaged settings");
             File.WriteAllText(Path.Combine(mine, "settings.json"), "{}");
             data = new LocalData(paths);
-            Check(data.Settings.privacy && !data.Settings.history && !data.Settings.clipboard, "safe missing keys");
-            File.WriteAllText(Path.Combine(mine, "task-history.json"), "broken");
-            data = new LocalData(paths);
-            data.Update(new Options());
-            data.Record("未保存", url + "1");
-            Check(File.ReadAllText(Path.Combine(mine, "task-history.json")) == "broken", "corrupt history not overwritten");
-            data.Clear();
-            data.Record("再開", url + "1");
-            Check(data.History.Count == 1, "history recording after clear");
+            Check(data.Settings.privacy && !data.Settings.clipboard, "safe missing keys");
         } finally {
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }

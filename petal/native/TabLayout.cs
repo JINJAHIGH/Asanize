@@ -167,7 +167,6 @@ internal sealed partial class BrowserForm
         ClientSizeChanged += delegate { ArrangeHeaders(); };
         Shown += delegate { ArrangeHeaders(); };
         var homeCommand = appMenu.Items.Add("新しいタブ", null, async delegate { await OpenHome(); });
-        appMenu.Items.Add("閲覧履歴", null, delegate { ShowHub("history"); });
         appMenu.Items.Add("コメント定型文", null, delegate { ShowHub("comments"); });
         appMenu.Items.Add("Dashテンプレート", null, delegate { ShowHub("templates"); });
         appMenu.Items.Add(new ToolStripSeparator());

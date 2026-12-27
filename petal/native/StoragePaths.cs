@@ -82,7 +82,7 @@ internal sealed class StoragePaths
         // a disabled or deleted item after the initial migration.
         var marker = Path.Combine(Settings, ".migrated-v1");
         if (File.Exists(marker)) return;
-        foreach (var file in new[] { "settings.json", "favorites.json", "task-history.json",
+        foreach (var file in new[] { "settings.json", "favorites.json",
                                     "notify-stories.enabled", "notify-unread.enabled" })
             Import(Path.Combine(legacy, file), Settings);
         string old = Path.Combine(legacy, "personal-templates");

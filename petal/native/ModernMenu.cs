@@ -182,7 +182,6 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
     {
         switch (label) {
             case "新しいタブ": return "add";
-            case "閲覧履歴": return "history";
             case "Dashテンプレート": return "layer-group";
             case "別ウィンドウに移動": return "open";
             case "左へ移動": return "arrow-left";

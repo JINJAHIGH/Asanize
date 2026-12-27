@@ -14,7 +14,6 @@ internal sealed class Options
     public bool vertical { get; set; }
     public bool compact { get; set; }
     public bool privacy { get; set; }
-    public bool history { get; set; }
     public bool clipboard { get; set; }
     public bool autoName { get; set; }
     public bool autoUpdate { get; set; }
@@ -47,7 +46,7 @@ internal sealed class Options
     internal const string DefaultHome = "https://app.asana.com/";
     public Options()
     {
-        compact = history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
+        compact = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
         animations = tabs = dashIcon = commentIcon = true;
         markReadOnClick = true;
         celebrationCount = 5;
@@ -89,13 +88,6 @@ internal sealed class Options
     internal Options Copy() { return (Options)MemberwiseClone(); }
 }
 
-internal sealed class HistoryEntry
-{
-    public string title { get; set; }
-    public string url { get; set; }
-    public string time { get; set; }
-}
-
 internal sealed class PromptTemplate
 {
     public string id { get; set; }
@@ -109,12 +101,10 @@ internal sealed class PromptTemplate
 // Accessed on the app's UI thread. The shared directory is always read-only.
 internal sealed partial class LocalData
 {
-    const string Timestamp = "yyyy/MM/dd HH:mm";
-    const int HistoryLimit = 200;
-    // Leave space for the settings, history, and JSON envelope in the hub snapshot.
+    // Leave space for the settings and JSON envelope in the hub snapshot.
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
-    readonly string sharedDir, personalDir, commentDir, preferencesFile, historyFile, favoritesFile, recentFile;
+    readonly string sharedDir, personalDir, commentDir, preferencesFile, favoritesFile, recentFile;
     readonly string commentIconFile, dashIconFile, quickFile;
     const int QuickLimit = 5;
     List<string> quickOrder = new List<string>();
@@ -126,25 +116,22 @@ internal sealed partial class LocalData
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = JsonLimit };
     static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     HashSet<string> favorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    string preferencesWarning, historyWarning, favoriteWarning, templateWarning;
+    string preferencesWarning, favoriteWarning, templateWarning;
     internal Options Settings { get; private set; }
-    internal List<HistoryEntry> History { get; private set; }
     internal List<PromptTemplate> Templates { get; private set; }
     internal List<PromptTemplate> Comments { get; private set; }
     internal List<PromptTemplate> Library(bool comments) { return comments ? Comments : Templates; }
     IEnumerable<PromptTemplate> AllTemplates { get { return Templates.Concat(Comments); } }
     static bool IsComment(string id) { return id != null && id.StartsWith("comment:", StringComparison.Ordinal); }
-    internal string Warning { get { return paths.Warning + preferencesWarning + historyWarning + favoriteWarning + templateWarning; } }
+    internal string Warning { get { return paths.Warning + preferencesWarning + favoriteWarning + templateWarning; } }
 
     internal LocalData(StoragePaths paths)
     {
         this.paths = paths;
         var dataDirectory = paths.Settings;
         Settings = new Options();
-        History = new List<HistoryEntry>();
         Templates = new List<PromptTemplate>();
         preferencesFile = Path.Combine(dataDirectory, "settings.json");
-        historyFile = Path.Combine(dataDirectory, "task-history.json");
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
         dashIconFile = Path.Combine(dataDirectory, "dash-icon.json");
         commentIconFile = Path.Combine(dataDirectory, "comment-icon.json");
@@ -154,7 +141,7 @@ internal sealed partial class LocalData
         commentDir = Path.Combine(Path.GetDirectoryName(personalDir), "CommentTemplate");
         sharedDir = paths.Shared;
         if (paths.Unavailable) {
-            Settings = new Options { history = false, clipboard = false, privacy = true };
+            Settings = new Options { clipboard = false, privacy = true };
             try { ReloadTemplates(); } catch (InvalidOperationException ex) { templateWarning = ex.Message; }
             return;
         }
@@ -172,16 +159,9 @@ internal sealed partial class LocalData
             }
         }
         catch (Exception) {
-            // Avoid exposing notifications or collecting more history after a damaged settings file.
-            Settings = new Options { history = false, clipboard = false, privacy = true };
+            // Protect notifications and clipboard contents after a damaged settings file.
+            Settings = new Options { clipboard = false, privacy = true };
             preferencesWarning = "設定を読み込めませんでした。保護のため通知内容を非表示にしています。";
-        }
-        try {
-            var entries = Read<List<HistoryEntry>>(historyFile);
-            if (entries != null)
-                History = entries.Where(ValidEntry).Take(HistoryLimit).ToList();
-        } catch (Exception) {
-            historyWarning = "閲覧履歴を読み込めませんでした。記録を再開するには履歴を消去してください。";
         }
         try {
             var ids = Read<List<string>>(favoritesFile);
@@ -267,57 +247,6 @@ internal sealed partial class LocalData
         Write(preferencesFile, json.Serialize(settings));
         Settings = settings;
         preferencesWarning = null;
-    }
-
-    static string HistoryUrl(string url)
-    {
-        Uri uri;
-        if (String.IsNullOrEmpty(url) || url.Length > 2048 ||
-            !Uri.TryCreate(url, UriKind.Absolute, out uri) || uri.Scheme != "https" ||
-            !uri.IsDefaultPort || uri.Host != "app.asana.com" || uri.UserInfo != "" ||
-            !Regex.IsMatch(uri.AbsolutePath, @"\A/[01]/[0-9]+/")) return null;
-        return uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
-    }
-
-    static bool ValidEntry(HistoryEntry entry)
-    {
-        DateTime time;
-        return entry != null && !String.IsNullOrWhiteSpace(entry.title) && entry.title.Length <= 512 &&
-            !String.IsNullOrEmpty(entry.url) && HistoryUrl(entry.url) == entry.url &&
-            DateTime.TryParseExact(entry.time, Timestamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
-    }
-
-    static string HistoryKey(string url)
-    {
-        // A task can appear under several projects, a thread can contain many stories.
-        var task = Regex.Match(url, @"/1/([0-9]+)/(?:.*/)?task/([0-9]+)(?:/|$)");
-        if (task.Success) return task.Groups[1].Value + "/task/" + task.Groups[2].Value;
-        return Regex.Replace(url, @"(/inbox/[0-9]+/item/[0-9]+)/story/[0-9]+\z", "$1");
-    }
-
-    internal void Record(string title, string url)
-    {
-        if (!Settings.history || historyWarning != null || String.IsNullOrWhiteSpace(title)) return;
-        url = HistoryUrl(url);
-        if (url == null) return;
-        title = title.Trim();
-        if (title.Length > 512) title = title.Substring(0, Char.IsHighSurrogate(title[511]) ? 511 : 512);
-        string now = DateTime.Now.ToString(Timestamp, CultureInfo.InvariantCulture);
-        if (History.Count > 0 && History[0].url == url && History[0].title == title && History[0].time == now) return;
-        string key = HistoryKey(url);
-        var next = History.Where(h => HistoryKey(h.url) != key).Take(HistoryLimit - 1).ToList();
-        next.Insert(0, new HistoryEntry { title = title, url = url, time = now });
-        Write(historyFile, json.Serialize(next));
-        History = next;
-    }
-
-    internal void Clear()
-    {
-        RequireStorage();
-        try { if (File.Exists(historyFile)) File.Delete(historyFile); }
-        catch (Exception) { throw new InvalidOperationException("閲覧履歴を消去できませんでした。"); }
-        History.Clear();
-        historyWarning = null;
     }
 
     static PromptTemplate Create(string id, string title, string category, string body, bool shared)
@@ -455,7 +384,7 @@ internal sealed partial class LocalData
 
     void SaveRecent()
     {
-        // A failed history write must never invite a second paste.
+        // Failing to save recent templates must never invite a second paste.
         try { Write(recentFile, json.Serialize(recent)); }
         catch (InvalidOperationException) { Program.Log("template-recents-save-failed"); }
     }

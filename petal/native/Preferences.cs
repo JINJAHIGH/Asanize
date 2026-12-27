@@ -29,8 +29,8 @@ internal sealed partial class LocalData
     const string Format = "Petal/preferences/1";
     Options ParseSettings(Dictionary<string,object> values)
     {
-        // Require all fields of the original format. Added fields use their constructor defaults.
-        var required = new[] {"vertical","compact","privacy","history","autoName","clipboard"};
+        // Older files may include retired boolean options. Only active properties are imported.
+        var required = new[] {"vertical","compact","privacy","autoName","clipboard"};
         if (required.Any(k => !values.ContainsKey(k)) || values.Any(p =>
             p.Key == "startupPages" ? !(p.Value is System.Collections.IList) :
             p.Key == "celebrationCount" ? !(p.Value is int) :
@@ -56,7 +56,8 @@ internal sealed partial class LocalData
             .Select(t => Create(t.id,t.title,t.category,t.body,false)).ToList();
         if (scope.favorites) bundle.favorites = favorites.ToList();
         string output = Path.GetFullPath(file);
-        if (new[]{preferencesFile, favoritesFile, historyFile, recentFile, quickFile, commentIconFile, dashIconFile, SessionFile}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
+        if (new[]{preferencesFile, favoritesFile, recentFile, quickFile, commentIconFile, dashIconFile, SessionFile,
+                  Path.Combine(paths.Settings, LegacyHistoryFile)}.Any(f => String.Equals(f,output,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("保存中の設定ファイルと別の名前を指定してください。");
         Write(output, json.Serialize(bundle));
     }

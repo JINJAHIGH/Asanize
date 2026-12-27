@@ -241,7 +241,7 @@ internal static class FeatureTests
         Program.Log("verify-guards-and-asana-settings-entries");
     }
 
-    static async Task VerifyNewSettings(WebView2 hub, AppSession session)
+    static async Task VerifyNewSettings(WebView2 hub)
     {
         var core=hub.CoreWebView2;
         Check(await core.ExecuteScriptAsync(@"(()=>{
@@ -266,7 +266,6 @@ internal static class FeatureTests
         await CaptureSettings(hub,"appearance");
         await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click();page.querySelector('[data-setting=stories]').click()");
         await WaitFor(hub,"!pending && !data.inbox.stories","Disable API before selective reset");
-        var history = session.Data.History.Count;
         Check(await core.ExecuteScriptAsync(@"(()=>{
             nav.querySelector('[data-page=settings]').click();
             byId('erase-data').click();
@@ -301,9 +300,8 @@ internal static class FeatureTests
         await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && data.settings.detailCompletionOnly && data.settings.celebrationCount===3","Reset only notifications");
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=all]').click();byId('proceed').click()");
         await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && data.settings.celebrationCount===5 && data.inbox.stories","Reset all settings");
-        Check(history>0 && session.Data.History.Count==history,"Reset erased browsing history");
         await core.ExecuteScriptAsync("byId('dismiss-notice').click()");
-        Program.Log("verify-confirmation-settings-appearance-reset-preserves-history");
+        Program.Log("verify-confirmation-settings-appearance-reset");
     }
 
     static async Task VerifyHub(WebView2 hub, AppSession session)
@@ -311,8 +309,10 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,閲覧履歴,Dash テンプレート,コメント定型文,Petalについて'", "Navigation order");
-        await VerifyNewSettings(hub, session);
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,Dash テンプレート,コメント定型文,Petalについて'", "Navigation order");
+        Check(await core.ExecuteScriptAsync("!Object.hasOwn(data,'history') && !Object.hasOwn(data.settings,'history')")=="true",
+            "Browsing history was sent to the settings view");
+        await VerifyNewSettings(hub);
         await VerifyHubPreferences(hub,session);
         await VerifyLibraryMotion(hub,"settings","comments");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
@@ -375,14 +375,14 @@ internal static class FeatureTests
         Check(session.Data.Templates.Count==originalCount && session.Data.Templates.All(t=>t.id!=id), "Template delete failed");
         await core.ExecuteScriptAsync("byId('back-settings').click()");
         await WaitFor(hub,"current==='privacy' && !byId('nav').hidden && !byId('filters').childElementCount && byId('back-settings').hidden", "Back to original page");
-        await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=history]').click()");
-        await WaitFor(hub, "document.querySelectorAll('.visit').length===2 && document.querySelector('.visit .source').textContent==='受信トレイ' && document.querySelectorAll('.source')[1].textContent==='直接リンク'", "History source badges");
-        await core.ExecuteScriptAsync(@"const search=document.querySelector('.toolbar input');
-            search.value='Direct';search.dispatchEvent(new Event('input'))");
-        await WaitFor(hub, "document.querySelectorAll('.visit').length===1 && !document.querySelector('.visit .inbox')", "History search failed");
-        await core.ExecuteScriptAsync("document.querySelector('.toolbar .danger').click();document.querySelector('#proceed').click()");
-        await WaitFor(hub, "!document.querySelector('.visit')", "History clear failed");
-        Check(!session.Data.History.Any(),"History remained in test profile");
+        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-page=history],[data-setting=history]') &&
+            !panel.textContent.includes('閲覧履歴') && !Object.hasOwn(data,'history') && !Object.hasOwn(data.settings,'history')")=="true",
+            "Browsing history returned after settings or template changes");
+        const string toggleClipboard = "page.querySelector('[data-setting=clipboard]').click()";
+        await core.ExecuteScriptAsync(toggleClipboard);
+        await WaitFor(hub, "!pending && data.settings.clipboard===false", "Clipboard suggestions did not turn off");
+        await core.ExecuteScriptAsync(toggleClipboard);
+        await WaitFor(hub, "!pending && data.settings.clipboard===true", "Clipboard suggestions did not turn on");
         Program.Log("verify-hub-privacy-template-save-favorite-edit-cancel-delete");
     }
 
@@ -395,7 +395,7 @@ internal static class FeatureTests
             window.fixtureOptions=data.settings;
             const size=()=>[panel.offsetWidth,panel.offsetHeight].join(',');
             const original=size();
-            for(const key of ['privacy','history','notifications','info','settings']) {
+            for(const key of ['privacy','notifications','info','settings']) {
                 nav.querySelector('[data-page='+key+']').click();
                 if(current!==key || size()!==original) return false;
             }
@@ -989,9 +989,6 @@ internal static class FeatureTests
     internal static async Task Verify(BrowserForm form, AppSession session)
     {
         const string story = "https://app.asana.com/1/123/inbox/345/item/67/story/89";
-        Check(BrowserForm.IsTaskPage(story) && BrowserForm.IsTaskPage("https://app.asana.com/1/123/project/45/task/67") &&
-            BrowserForm.IsTaskPage("https://app.asana.com/0/1/2/f") && !BrowserForm.IsTaskPage("https://app.asana.com/1/123/inbox/345"),
-            "History routing");
         Check(BrowserForm.AsanaLink("  " + story + "  ") == story, "Valid clipboard link rejected");
         foreach (var bad in new[]{"http://app.asana.com/0/1/2", "https://app.asana.com.evil.invalid/",
             "https://app.asana.com@evil.invalid/","https://app.asana.com:9443/",story+"\nmore","javascript:void(0)", "https://bad@ app.asana.com/"})
@@ -1037,6 +1034,7 @@ internal static class FeatureTests
             !NotificationBridge.Trusted(BrowserForm.ConnectivityUrl), "Connectivity site should not gain Asana page privileges");
         foreach (var menu in new[] {appMenu, tray}) {
             var items = menu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToArray();
+            Check(!items.Any(i => i.Text == "閲覧履歴"), "Browsing history command still present");
             Check(items.Skip(items.Length-3).Select(i=>i.Text).SequenceEqual(new[] {"接続テスト","再起動","終了"}),
                 "Wrong application menu command order");
             if (menu == tray) form.Hide();
@@ -1063,8 +1061,6 @@ internal static class FeatureTests
         }
         var field = typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         Check(Program.TestMode, "Expected isolated settings");
-        session.Data.Record("Direct", "https://app.asana.com/1/123/project/45/task/67");
-        session.Data.Record("Inbox", story);
         form.ShowHub("settings");
         WebView2 hub = null;
         for(int i=0;i<100;i++){

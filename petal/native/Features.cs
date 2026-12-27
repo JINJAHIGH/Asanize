@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.Core;
 
 internal sealed partial class BrowserTab
 {
-    internal string TaskCaption, TaskPage, LastVisit;
+    internal string TaskCaption, TaskPage;
     internal int ReadVersion;
 }
 
@@ -44,7 +44,6 @@ internal sealed partial class BrowserForm
             if (closing || IsDisposed) return;
             BeginInvoke(new Action(delegate {
                 if (closing || IsDisposed || !Visible || hubView != null || OAuthVisible) return;
-                if (selected != null) RecordVisit(selected);
                 CheckClipboard();
             }));
         };
@@ -241,7 +240,6 @@ internal sealed partial class BrowserForm
             tab.TaskCaption = String.IsNullOrWhiteSpace(text) ? null : text.Trim();
             tab.TaskPage = page;
             tab.Owner.RefreshTabName(tab);
-            tab.Owner.RecordVisit(tab);
         } catch (Exception e) { Program.Log("task-read " + e.GetType().Name); }
     }
 
@@ -268,37 +266,6 @@ internal sealed partial class BrowserForm
         if (tab == selected) UpdatePageCaption();
         tab.Header.AccessibleName = text;
         titles.SetToolTip(tab.Header, text);
-    }
-
-    BrowserTab visited;
-    internal void OnTabSelected(BrowserTab tab)
-    {
-        if (visited != tab) {
-            DismissTemplateMenu();
-            visited = tab;
-            tab.LastVisit = null;
-        }
-        RecordVisit(tab);
-    }
-
-    void RecordVisit(BrowserTab tab)
-    {
-        if (!session.Data.Settings.history || tab != selected || !Visible || !Live(tab) || String.IsNullOrEmpty(tab.TaskCaption)) return;
-        if (tab.TaskPage != tab.View.CoreWebView2.Source || !IsTaskPage(tab.TaskPage)) return;
-        string key = tab.TaskPage + "\n" + tab.TaskCaption;
-        if (tab.LastVisit == key) return;
-        try {
-            session.Data.Record(tab.TaskCaption, tab.TaskPage);
-            tab.LastVisit = key;
-        } catch (InvalidOperationException e) { historyWarning = e.Message; }
-    }
-
-    internal static bool IsTaskPage(string page)
-    {
-        string url = AsanaLink(page);
-        if (url == null) return false;
-        string path = new Uri(url).AbsolutePath;
-        return Regex.IsMatch(path, @"\A/1/[0-9]+/(?:[^/]+/)*(?:task|item)/[0-9]+(?:/|$)|\A/0/[0-9]+/[0-9]+(?:/|$)");
     }
 
     internal static string AsanaLink(string value)

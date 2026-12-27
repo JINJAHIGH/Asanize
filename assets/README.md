@@ -18,7 +18,7 @@
 
 ## 操作用アイコン
 
-設定、閲覧履歴、テンプレート、メニュー、タブ操作のアイコンには、[Font Awesome Free 6.7.2](https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs) by [@fontawesome](https://fontawesome.com/) のSVGを使用しています。Copyright 2024 Fonticons, Inc. アイコンは [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) で提供されています。[配布元の利用条件](https://fontawesome.com/license/free) と [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照してください。
+設定、テンプレート、メニュー、タブ操作のアイコンには、[Font Awesome Free 6.7.2](https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs) by [@fontawesome](https://fontawesome.com/) のSVGを使用しています。Copyright 2024 Fonticons, Inc. アイコンは [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) で提供されています。[配布元の利用条件](https://fontawesome.com/license/free) と [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照してください。
 
 - `assets/fontawesome-icons.json` の各 `source` は元の `svgs/` 以下のパスです。星の輪郭は regular、その他は solid から抽出しました。
 - 元の輪郭を絶対座標の M、L、C、Z に統一し、円弧を3次ベジェ曲線に変換しました。`horizontal` と `insert` は時計回りに90度回転しています。表示時に各ボタンのサイズと色を適用します。

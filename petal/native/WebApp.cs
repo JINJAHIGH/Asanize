@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.7.0")]
-[assembly: AssemblyFileVersion("0.6.7.0")]
+[assembly: AssemblyVersion("0.6.8.0")]
+[assembly: AssemblyFileVersion("0.6.8.0")]
 
 internal static class Program
 {
@@ -494,9 +494,11 @@ internal sealed partial class BrowserForm : Form
             item.Header.Invalidate(); item.CloseButton.Invalidate();
         }
         if (UiTheme.Tabs) strip.ScrollControlIntoView(tab.Header);
-        if (switching) AnimateSelection(origin);
+        if (switching) {
+            DismissTemplateMenu();
+            AnimateSelection(origin);
+        }
         tab.View.BringToFront(); if (focus) tab.View.Focus(); Trace("tab-selected", tab);
-        tab.Owner.OnTabSelected(tab);
     }
 
     void DisposeTab(BrowserTab tab)

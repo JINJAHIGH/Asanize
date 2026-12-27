@@ -11,11 +11,11 @@ internal sealed partial class BrowserForm
 {
     WebView2 hubView;
     BrowserTab hubTarget;
-    string hubPage, backdrop, historyWarning;
+    string hubPage, backdrop;
     bool inserting;
 
     // Only this isolated, in-memory document has a settings bridge. No host
-    // objects, history or template list are exposed to a normal Asana document.
+    // objects or template lists are exposed to a normal Asana document.
     sealed class Request
     {
         public string action { get; set; }
@@ -28,7 +28,6 @@ internal sealed partial class BrowserForm
         public string title { get; set; }
         public string category { get; set; }
         public string body { get; set; }
-        public string url { get; set; }
     }
 
     async Task<string> BackgroundAsync()
@@ -107,7 +106,7 @@ internal sealed partial class BrowserForm
                 switch (request.action) {
                     case "ready":
                         try { data.ReloadTemplates(); } catch (InvalidOperationException ex) { error = ex.Message; }
-                        error = error ?? historyWarning ?? session.Startup.Warning ?? data.Warning;
+                        error = error ?? session.Startup.Warning ?? data.Warning;
                         appIcon.Enabled = header.Enabled = content.Enabled = false;
                         if (clipboardBar != null) clipboardBar.Enabled = false;
                         view.Bounds = OverlayBounds;
@@ -160,22 +159,12 @@ internal sealed partial class BrowserForm
                         notice = await session.Notifications.StatusAsync(view.CoreWebView2.Profile);
                         if (hubView != view || view.IsDisposed || closing) return;
                         break;
-                    case "clear": data.Clear(); historyWarning = null; break;
-                    case "open":
-                        if (!data.History.Any(row => row.url == request.url) || !IsTaskPage(request.url)) return;
-                        pendingHistory = request.url;
-                        DismissHub(view);
-                        return;
                     case "quickOrder": data.SetQuickOrder(request.comments, request.order); break;
                     case "favorite": data.Favorite(request.id); break;
                     case "save": saved = data.Save(request.id, request.title, request.category, request.body, request.comments); break;
                     case "delete": data.Delete(request.id); break;
                     case "insert": InsertPrompt(view, request.id); return;
-                    case "close":
-                        var url = pendingHistory;
-                        CloseHub();
-                        if (url != null) OpenFromHistory(url);
-                        return;
+                    case "close": CloseHub(); return;
                     default: return;
                 }
                 SendState(error, saved, notice);
@@ -183,8 +172,6 @@ internal sealed partial class BrowserForm
               catch (Exception) { SendState("操作に失敗しました。入力内容を確認してください。", null); }
         }));
     }
-
-    string pendingHistory;
 
     // Status updates and account checks don't replace an editor draft, acknowledge
     // unrelated pending settings, or include account data in the shared hub state.
@@ -241,8 +228,6 @@ internal sealed partial class BrowserForm
         }
     }
 
-    async void OpenFromHistory(string url) { await OpenLink(url); }
-
     // A change in another window must not replace an editor draft, reset a search or acknowledge
     // a different pending request. Only send the two current switch values.
     internal void SyncInboxSettings(bool acknowledge = false)
@@ -280,7 +265,7 @@ internal sealed partial class BrowserForm
             hubView.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
-                inbox = session.Notifications.InboxSettings, settings = data.Settings, history = data.History, templates = data.Templates,
+                inbox = session.Notifications.InboxSettings, settings = data.Settings, templates = data.Templates,
                 commentIconVisible = session.CommentIconVisible, dashIconVisible = session.DashIconVisible,
                 quickDash = data.QuickTemplates(false).Select(t => t.id).ToArray(), quickComments = data.QuickTemplates(true).Select(t => t.id).ToArray(),
                 manualDash = data.HasQuickOrder(false), manualComments = data.HasQuickOrder(true),
@@ -406,7 +391,7 @@ internal sealed partial class BrowserForm
     {
         var current = hubView;
         if (current == null) return;
-        hubView = null; hubTarget = null; backdrop = null; pendingHistory = null;
+        hubView = null; hubTarget = null; backdrop = null;
         if (!closing && !IsDisposed && !OAuthVisible) {
             appIcon.Enabled = header.Enabled = content.Enabled = true;
             if (clipboardBar != null) clipboardBar.Enabled = true;

@@ -241,19 +241,6 @@ body.leaving #veil { pointer-events:none; }
 .search { position: relative; flex: 1; min-width: 0; }
 .search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); width: 16px; height: 16px; pointer-events: none; }
 .search input { padding: 7px 10px 7px 34px; font-size: 13px; }
-.visit { min-height:34px; font-size:13px; width:100%; justify-content:flex-start; text-align:left; gap:9px; padding:4px 6px; border-radius: 8px; }
-.visit+.visit { border-top: 1px solid var(--soft); }
-.visit:hover { background: #f2f7ff; }
-.visit .source { margin-left: auto; flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: var(--soft); color: var(--muted); }
-.visit .inbox { background: var(--tint); color: #1759a4; }
-.visit time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
-.visit svg { color: #778295; width: 14px; }
-.visit svg:last-child { width: 12px; }
-.visit:hover svg { color: var(--accent); }
-.visit-group { padding:2px 6px; border-radius:10px; }
-#panel[data-page=history] h3 { margin:9px 3px 5px; }
-#page.history-off { filter:grayscale(1); opacity:.56; }
-#page.history-off button:disabled { opacity:1; }
 
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 160px; height: 100%; text-align: center; color: var(--muted); padding: 10px; }
 .empty svg { width: 30px; height: 30px; margin-bottom: 5px; color: #8994a9; }
@@ -459,12 +446,12 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
 .dark :is(.setting+.setting,.prompt,.actions) { border-color:var(--edge); }
 .dark :is(input:not([type=radio]),textarea,dialog,.btn,.library,.order-row.dragging,.catalog) { background:var(--surface); border-color:var(--edge); }
 .dark .btn { box-shadow:inset 0 0 0 1px #525968; }
-.dark .btn:hover,.dark .segment,.dark .visit:hover { background:var(--soft); }
+.dark .btn:hover,.dark .segment { background:var(--soft); }
 .dark .segment::before { background:#555f70; }
 .dark .segment button:not([aria-pressed=true]),.dark :is(.notification-tools button,.prompt,#back-settings) { color:var(--ink); }
 .dark .toggle { background:#626b7b; }
 .dark .toggle[aria-checked=true] { background:#1477ed; }
-.dark .visit .inbox,.dark #back-settings:hover { color:var(--accent); }
+.dark #back-settings:hover { color:var(--accent); }
 .dark .primary { background:#176fd7; color:white; }
 .dark .primary:hover { background:#297ce0; }
 .dark .destructive { background:#be3742; }
@@ -518,7 +505,7 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
         <label><input type="radio" name="priority" id="prefer-file">ファイルを優先</label>
         <p class="muted">現在の変更を優先すると、初期値の設定と未登録のテンプレートだけを取り込み、お気に入りは統合します。</p>
       </fieldset>
-      <p class="muted">閲覧履歴、最近使ったもの、ログイン情報、共用テンプレートの本文は含みません。</p>
+      <p class="muted">最近使ったもの、ログイン情報、共用テンプレートの本文は含みません。</p>
       <div><button type="button" class="btn" id="cancel-transfer">キャンセル</button><button type="button" class="primary" id="start-transfer"></button></div>
     </dialog>
     <dialog id="notice" aria-labelledby="notice-title" aria-describedby="notice-text">
@@ -543,8 +530,8 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', notifications:'通知', privacy:'プライバシー', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
-let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
+const headings = {settings:'基本', appearance:'外観', notifications:'通知', privacy:'プライバシー', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
+let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '';
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
 const comments = () => current==='comments';
@@ -567,7 +554,7 @@ function appearance() {
 darkMode.addEventListener('change',appearance);
 reduced.addEventListener('change',appearance);
 
-// All external text, including Markdown, task titles and categories, is plain text.
+// All external text, including Markdown and categories, is plain text.
 function element(tag, cls='', text='') {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -630,7 +617,7 @@ const resetSheet=byId('reset-sheet');
 byId('cancel-reset').onclick=()=>resetSheet.close();
 for (const [id,title,description] of [
   ['all','すべての設定',
-    '起動、操作の確認、外観、タブ、入力欄のメニュー、通知、プライバシーを初期値に戻します。Windows 起動時の自動起動、履歴の保存、API 通知とクリック時の既読化がオンになり、通知にタスク名と本文が表示されます。\n\nログイン情報、閲覧履歴、テンプレート、定型文、お気に入りは残ります。'],
+    '起動、操作の確認、外観、タブ、入力欄のメニュー、通知、プライバシーを初期値に戻します。Windows 起動時の自動起動、クリップボードのリンク提案、API 通知とクリック時の既読化がオンになり、通知にタスク名と本文が表示されます。\n\nログイン情報、テンプレート、定型文、お気に入りは残ります。'],
   ['startup','起動とホームページ',
     'Windows へのサインイン時に Petal を起動し、アップデートを自動で確認します。起動時のページ指定と前回のタブの復元を解除し、ホームページを https://app.asana.com/ に戻します。'],
   ['confirmations','操作の確認',
@@ -646,7 +633,7 @@ for (const [id,title,description] of [
   ['notifications','通知の設定',
     'API 通知、Windows 通知、バックグラウンド通知、クリック時の既読化をオンにします。新着マークの通知と通知のプライバシーモードはオフになり、タスク名と本文が表示されます。API の接続情報は残ります。'],
   ['privacy','プライバシー設定',
-    '閲覧履歴の保存とクリップボードのリンク提案をオンにします。保存済みの履歴と通知のプライバシーモードは変わりません。']
+    'クリップボードのリンク提案をオンにします。通知のプライバシーモードは変わりません。']
 ]) {
   const option=button(title+'をリセット','',()=>{
     resetSheet.close();
@@ -664,7 +651,7 @@ function resetControls(group,row) {
   preferences.id='reset-settings';
   row(reset,'settings','indigo','設定のリセット','初期値に戻す項目を選べます。').append(preferences);
   const erase=button('全データを削除…','btn danger',()=>confirmAction('Petal の全データを削除しますか？',
-    '全ウィンドウを閉じて、設定、閲覧履歴、個人用テンプレート、お気に入り、この PC のログイン情報、API 接続情報、キャッシュを削除し、Petal を終了します。共有保存先の個人データはほかの PC からも使えなくなります。\n\n元に戻せません。未保存の入力は失われます。Asana 上のデータと共用テンプレートは残ります。',
+    '全ウィンドウを閉じて、設定、個人用テンプレート、お気に入り、旧版の個人データ、この PC のログイン情報、API 接続情報、キャッシュを削除し、Petal を終了します。共有保存先の個人データはほかの PC からも使えなくなります。\n\n元に戻せません。未保存の入力は失われます。Asana 上のデータと共用テンプレートは残ります。',
     '削除して終了',()=>send('eraseData',{body:byId('erase-confirm').value}),true));
   erase.id='erase-data';
   row(reset,'trash','coral','全データの削除','設定やキャッシュを含む個人データを削除します。').append(erase);
@@ -801,18 +788,12 @@ function display(key) {
   byId('heading').textContent = headings[current];
   byId('back-settings').hidden=!library || !returnPage;
   renderNav(library);
-  page.classList.toggle('history-off',key==='history' && !data.settings.history);
   filters.replaceChildren();
   page.replaceChildren();
-  byId('note').textContent = {
-    info:'',
-    history:'最近開いたタスクを新しい順に最大200件表示します。',
-    templates:'', comments:''
-  }[current] ?? '変更は自動で保存されます。';
-  if (['settings','appearance','privacy','notifications'].includes(current)) settingsPage();
-  if (current==='developer') byId('note').textContent='';
+  const settings = ['settings','appearance','privacy','notifications'].includes(current);
+  byId('note').textContent = settings ? '変更は自動で保存されます。' : '';
+  if (settings) settingsPage();
   if (current === 'info') aboutPage();
-  if (current === 'history') historyPage();
   if (library) templatePage();
   // The panel stays fixed. Only the new page fades in, even during fast navigation.
   if (motion() && previous && previous!==key && !panel.getAnimations().length && !page.getAnimations().length)
@@ -1206,8 +1187,7 @@ function settingsPage() {
     return;
   }
   if (current==='privacy') {
-    const local = group('履歴とクリップボード');
-    toggle(local,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
+    const local = group('クリップボード');
     toggle(local,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
     return;
   }
@@ -1246,47 +1226,6 @@ function toolbar(placeholder, value, update, action) {
   box.append(icon('search'),input);
   bar.append(box,action);
   page.append(bar);
-}
-function historyPage() {
-  const clear = button('履歴を消去','btn danger',()=>{
-    confirmAction('閲覧履歴を消去しますか？','個人設定に保存した閲覧履歴をすべて消去します。Asana のタスクやコメントは残ります。','消去',()=>send('clear'));
-  },'trash');
-  const list = element('div','page-scroll');
-  const update = value => {
-    historyTerm = value;
-    list.replaceChildren();
-    const records = data.history.filter(item=>norm(item.title).includes(norm(value)));
-    if (!records.length) {
-      const empty = data.history.length ? blank('search','一致するタスクはありません','別のキーワードをお試しください。') :
-        data.settings.history ? blank('history','まだ閲覧履歴はありません','タスクを開くとここに表示されます。') :
-        blank('history','履歴の保存はオフです','設定から有効にできます。');
-      list.append(empty);
-      return;
-    }
-    let day,group;
-    for (const record of records) {
-      const [date,time] = record.time.split(' ');
-      if (!group || date !== day) {
-        day = date;
-        group = element('div','group visit-group');
-        list.append(element('h3','',date),group);
-      }
-      const visit = button('','visit',()=>send('open',{url:record.url}),'task');
-      visit.title = record.title;
-      const inbox = record.url.includes('/inbox/');
-      visit.append(element('span','truncate',record.title),
-        element('span',inbox?'source inbox':'source',inbox?'受信トレイ':'直接リンク'),
-        element('time','',time||''),icon('open'));
-      group.append(visit);
-    }
-  };
-  toolbar('タスク名で検索',historyTerm,update,clear);
-  page.append(list);
-  if (!data.settings.history) {
-    const input=page.querySelector('.search input');
-    clear.disabled=input.disabled=true;
-    list.append(blank('history','閲覧履歴の保存はオフです','「プライバシー」で有効にできます。'));
-  } else update(historyTerm);
 }
 function categoryCounts() {
   const counts = new Map();
@@ -1678,7 +1617,6 @@ host.addEventListener('message', e=>{
     scope='personal';
     searchTerm='';
   }
-  if (action==='clear') historyTerm='';
   if (['settings','startup','inbox','testNotification','aboutNotifications','showTemplateIcon'].includes(action) &&
       ['settings','appearance','privacy','notifications'].includes(current)) {
     refreshControls();

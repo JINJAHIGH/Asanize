@@ -8,6 +8,9 @@ using Microsoft.Web.WebView2.Core;
 
 internal sealed partial class LocalData
 {
+    // Preserve files left by previous versions until the user explicitly erases all data.
+    const string LegacyHistoryFile = "task-history.json";
+
     internal void ResetSettings(string target)
     {
         RequireStorage();
@@ -70,7 +73,6 @@ internal sealed partial class LocalData
                 next.privacy = defaults.privacy;
                 break;
             case "privacy":
-                next.history = defaults.history;
                 next.clipboard = defaults.clipboard;
                 break;
             default:
@@ -124,7 +126,7 @@ internal sealed partial class LocalData
                 foreach (string file in Directory.EnumerateFiles(folder))
                     if (Regex.IsMatch(Path.GetFileName(file), @"\A[a-f0-9]{32}\.md(?:\.[a-f0-9]{32}\.tmp)?\z"))
                         File.Delete(file);
-        var names = new[] { "settings.json", "task-history.json", "favorites.json", "recent-templates.json",
+        var names = new[] { "settings.json", LegacyHistoryFile, "favorites.json", "recent-templates.json",
             "quick-templates.json", "comment-icon.json", "dash-icon.json", "notify-unread.enabled",
             "notify-stories.enabled", "notify-stories.disabled", ".startup-" + Environment.MachineName };
         foreach (string file in Directory.EnumerateFiles(paths.Settings)) {
