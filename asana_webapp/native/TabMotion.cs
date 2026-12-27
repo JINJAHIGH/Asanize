@@ -116,18 +116,12 @@ internal sealed partial class BrowserForm
         tabPulse.Start();
     }
 
-    // The leading edge moves ahead of the trailing edge, then settles without a bounce.
-    internal static RectangleF Slide(RectangleF start, RectangleF end, float t, bool vertical)
+    // Use the same progress for both edges so neither overshoots the destination.
+    internal static RectangleF Slide(RectangleF start, RectangleF end, float t)
     {
         float u = 1 - t, amount = 1 - u*u*u;
-        float dx = end.X - start.X, dy = end.Y - start.Y;
-        float swell = 4 * t * u * Math.Min(0.12f * Math.Abs(vertical ? dy : dx),
-            0.22f * (vertical ? end.Height : end.Width));
-        var result = new RectangleF(start.X + dx*amount, start.Y + dy*amount,
+        return new RectangleF(start.X + (end.X-start.X)*amount, start.Y + (end.Y-start.Y)*amount,
             start.Width + (end.Width-start.Width)*amount, start.Height + (end.Height-start.Height)*amount);
-        if (vertical) result.Inflate(0, swell/2);
-        else result.Inflate(swell/2, 0);
-        return result;
     }
 
     void RenderTabMotion()
@@ -140,7 +134,7 @@ internal sealed partial class BrowserForm
         }
         if (glide.IsRunning) {
             float t = Math.Min(1, glide.ElapsedMilliseconds / 220f);
-            strip.Highlight = Slide(glideFrom, selected.Header.Bounds, t, verticalTabs);
+            strip.Highlight = Slide(glideFrom, selected.Header.Bounds, t);
             if (t >= 1) { glide.Reset(); strip.Highlight = RectangleF.Empty; }
         }
         strip.Invalidate(true);

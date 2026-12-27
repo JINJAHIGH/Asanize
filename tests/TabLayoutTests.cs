@@ -95,13 +95,29 @@ internal static class TabLayoutTests
         Program.Log("verify-hover-300ms-pass-cancel-fold-1s-overlay-no-resize-reverse-blank-double-press");
     }
 
+    static void VerifyGlide(RectangleF start, RectangleF end)
+    {
+        var previous = start;
+        for (int i = 0; i <= 220; i++) {
+            var frame = BrowserForm.Slide(start, end, i / 220f);
+            TransferTests.Check(frame.Size == start.Size, "Selection stretched during a page switch");
+            TransferTests.Check(frame.X >= Math.Min(previous.X, end.X) && frame.X <= Math.Max(previous.X, end.X) &&
+                frame.Y >= Math.Min(previous.Y, end.Y) && frame.Y <= Math.Max(previous.Y, end.Y),
+                "Selection overshot or reversed direction");
+            if (i == 0) TransferTests.Check(frame == start, "Selection jumped on the first frame");
+            if (i == 110) TransferTests.Check(frame != start && frame != end, "Missing selection slide");
+            previous = frame;
+        }
+        TransferTests.Check(previous == end, "Selection missed the destination");
+    }
+
     internal static async Task Verify(BrowserForm form)
     {
-        var a = new RectangleF(0,0,100,32);
-        var b = new RectangleF(300,0,100,32);
-        var middle = BrowserForm.Slide(a,b,.5f,false);
-        TransferTests.Check(BrowserForm.Slide(a,b,0,false)==a && BrowserForm.Slide(a,b,1,false)==b &&
-            middle.X>0 && middle.X<300 && middle.Width>100 && middle.Height==32,"Selection motion bounds");
+        var origin = new RectangleF(0,0,100,32);
+        foreach (var target in new[] { new RectangleF(300,0,100,32), new RectangleF(0,34,100,32) }) {
+            VerifyGlide(origin, target);
+            VerifyGlide(target, origin);
+        }
         var tabs = TransferTests.Tabs(form);
         var anchor = tabs.Single();
         await form.OpenHome();
@@ -121,7 +137,7 @@ internal static class TabLayoutTests
         if (SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast) {
             TransferTests.Check(!strip.Highlight.IsEmpty,"Missing vertical slide");
             await Task.Delay(65);
-            TransferTests.Check(strip.Highlight.Top<second.Top && strip.Highlight.Top>=first.Top-4,"Vertical motion");
+            TransferTests.Check(strip.Highlight.Top<second.Top && strip.Highlight.Top>=first.Top,"Vertical motion");
         }
         form.SelectTab(other);
         await Task.Delay(290);
