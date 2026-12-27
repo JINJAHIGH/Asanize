@@ -14,9 +14,9 @@
         '<path fill="#f6514b" d="M16 1Q12 4 11 8H21Q20 4 16 1M10 20H22L21 24H11Z"/>'+
         '<circle cx="16" cy="13" r="3.6" fill="#314f70"/><circle cx="15" cy="12" r="1.4" fill="#9cf3ff"/>');
 
-    function configureEffects(enabled,celebrate,send) {
-        if (enabled===animations && triple===celebrate && rocket===send) return;
-        animations=enabled; triple=celebrate; rocket=send;
+    function configureEffects(enabled,celebrate,send,count=celebrationCount) {
+        if (enabled===animations && triple===celebrate && rocket===send && count===celebrationCount) return;
+        animations=enabled; triple=celebrate; rocket=send; celebrationCount=count;
         resetEffects();
     }
     function resetEffects() {
@@ -224,7 +224,7 @@
         const size=Math.min(305,w*.16,h*.32);
         // Never stack two sets if tasks are completed in quick succession.
         for (const item of effects) if (item.dataset.petalCelebration) item.getAnimations()[0]?.cancel();
-        creatures.forEach((c,index)=>{
+        creatures.slice(0,celebrationCount).forEach((c,index)=>{
             const width=size*c.scale,delay=c.delay*duration+(index===4 && w<800?480:0);
             const flight=index===4?duration*1.15:duration;
             const el=sprite(0,0,width);

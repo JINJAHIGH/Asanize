@@ -54,7 +54,7 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
 $options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'petal/native/inbox.js'))
-foreach ($name in @('hub.html', 'features.js', 'effects.js', 'oauth.js')) {
+foreach ($name in @('hub.html', 'features.js', 'effects.js', 'guards.js', 'oauth.js')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $root "petal/native/$name"), $name)
 }
 foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
@@ -71,6 +71,7 @@ $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
 $sources = @((Join-Path $root 'petal/native/WebApp.cs'), (Join-Path $root 'petal/native/NotificationBridge.cs'), (Join-Path $root 'petal/native/AppSession.cs'), (Join-Path $root 'petal/native/TabHeader.cs'))
 $sources += (Join-Path $root 'petal/native/WindowsToasts.cs')
+$sources += (Join-Path $root 'petal/native/ResetData.cs')
 $sources += (Join-Path $root 'petal/native/WindowBar.cs')
 $sources += (Join-Path $root 'petal/native/InboxReader.cs')
 $sources += (Join-Path $root 'petal/native/InboxDelta.cs')
@@ -91,6 +92,9 @@ if ($TransferTests) {
         Copy-Item -LiteralPath (Join-Path $sdk $name) -Destination (Join-Path $output $name)
     }
     Copy-Item -LiteralPath (Join-Path $root 'tests/tabs.html') -Destination (Join-Path $output 'tabs.html')
+    foreach ($name in @('guards.js','menu.js')) {
+        Copy-Item -LiteralPath (Join-Path $root "tests/$name") -Destination (Join-Path $output $name)
+    }
 }
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'))
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))

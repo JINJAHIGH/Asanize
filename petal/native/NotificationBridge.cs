@@ -43,7 +43,7 @@ internal sealed class NotificationBridge : IDisposable
     readonly Dictionary<BrowserTab, string> workspaces = new Dictionary<BrowserTab, string>();
     readonly Dictionary<string, Inbox> inboxes = new Dictionary<string, Inbox>();
     bool unreadEnabled, storiesEnabled;
-    readonly string option, storiesOption;
+    readonly string option, storiesOption, storiesDisabled;
     readonly StoragePaths paths;
     CoreWebView2Environment apiEnvironment;
     Func<BrowserForm> apiOwner;
@@ -54,6 +54,8 @@ internal sealed class NotificationBridge : IDisposable
     internal bool NeedsReconnect { get { return api != null && api.NeedsReconnect; } }
     internal bool Reconnecting { get { return api != null && api.Reconnecting; } }
     internal string ApiStatus { get { return api == null ? (Program.TestMode ? "試験モード・外部通信なし" : "準備中") : api.Status; } }
+    internal string ApiState { get { return api == null ? "pending" : api.State; } }
+    internal string ReadError { get { return api == null || !MarkReadOnClick ? null : api.ReadError; } }
 
     internal void StartApi(CoreWebView2Environment environment, Action<string> open, Func<BrowserForm> owner)
     {
@@ -129,6 +131,7 @@ internal sealed class NotificationBridge : IDisposable
     internal int ActiveCount { get { return active.Count; } }
     internal string LastId { get; private set; }
     internal bool Privacy { get; set; }
+    internal bool MarkReadOnClick { get; set; }
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)
     {
@@ -150,10 +153,14 @@ internal sealed class NotificationBridge : IDisposable
         this.paths = paths;
         option = Path.Combine(paths.Settings, "notify-unread.enabled");
         storiesOption = Path.Combine(paths.Settings, "notify-stories.enabled");
+        storiesDisabled = Path.Combine(paths.Settings, "notify-stories.disabled");
         reveal = show;
         windows = new WindowsToasts(Clicked, id => Finish(id, true), Failed);
         unreadEnabled = !paths.Unavailable && File.Exists(option);
-        storiesEnabled = !paths.Unavailable && File.Exists(storiesOption);
+        // Older versions recorded only an explicit opt-in. Remember opt-outs now
+        // that notification polling is enabled by default.
+        storiesEnabled = !paths.Unavailable && !File.Exists(storiesDisabled);
+        MarkReadOnClick = true;
         debounce.Tick += delegate {
             debounce.Stop();
             foreach (var pair in inboxes.ToArray()) {
@@ -206,8 +213,7 @@ internal sealed class NotificationBridge : IDisposable
             string prompt = stories
                 ? "OAuthで接続した本人の全ワークスペースを順番に確認し、新しい未読通知を表示します。\n" +
                   "API経由の通知取得がオンの間は、新着マーク通知を休止します。\n" +
-                  "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。\n" +
-                  "プライバシーモードがオフの場合、Windowsの履歴やロック画面にタスク名と本文が表示されることがあります。"
+                  "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。"
                 : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
                   "マークが残っている間の追加通知はありません。";
             if (!ConfirmEnable(owner, prompt + "\nAsana のブラウザー通知の種類別設定とは独立して動作します。有効にしますか？")) return;
@@ -219,11 +225,28 @@ internal sealed class NotificationBridge : IDisposable
         if (changed != null) changed();
     }
 
+    internal void ResetInboxOptions()
+    {
+        SaveOption(option, false);
+        UnreadEnabled = false;
+        SaveOption(storiesOption, true);
+        if (!storiesEnabled) SetStoriesEnabled(true, false);
+        var changed = InboxSettingsChanged;
+        if (changed != null) changed();
+    }
+
     void SaveOption(string path, bool enable)
     {
         if (paths.Unavailable) throw new InvalidOperationException(paths.Warning);
         try {
-            if (enable) { Directory.CreateDirectory(paths.Settings); File.WriteAllText(path, "1"); }
+            if (enable || path == storiesOption) Directory.CreateDirectory(paths.Settings);
+            if (path == storiesOption) {
+                string previous = enable ? storiesDisabled : storiesOption;
+                string current = enable ? storiesOption : storiesDisabled;
+                if (File.Exists(current)) File.Delete(previous);
+                else if (File.Exists(previous)) File.Move(previous, current);
+                else File.WriteAllText(current, "1");
+            } else if (enable) File.WriteAllText(path, "1");
             else File.Delete(path);
             return;
         } catch (IOException) { }
@@ -231,13 +254,13 @@ internal sealed class NotificationBridge : IDisposable
         throw new InvalidOperationException("通知設定を保存できませんでした。");
     }
 
-    void SetStoriesEnabled(bool enable)
+    void SetStoriesEnabled(bool enable, bool userAction = true)
     {
         storiesEnabled = enable;
         if (enable) StopUnread();
-        if (enable && disconnected) RetryApi();
+        if (enable && disconnected && userAction) RetryApi();
         else if (api != null) {
-            if (enable) api.Start(true, true);
+            if (enable) api.Start(true, userAction);
             else api.SetEnabled(false);
         }
         foreach (var key in inboxes.Keys.ToArray()) {
@@ -327,8 +350,10 @@ internal sealed class NotificationBridge : IDisposable
             (QuietUpdates == 0 ? "" : "（うちバナーなしの更新 " + QuietUpdates + " 件）") +
             "\n新着マーク　" + (storiesEnabled ? "休止中（API経由で通知取得がオン）" : UnreadActive ? "有効" : "無効") +
             "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
-            "\n通知クリック " + Clicks + " 件　送信失敗 " + Failures + " 件（直接試験を含む）" +
-            (windows.FailureReason == null ? "" : "\n" + windows.FailureReason) +
+            "\n通知クリック　" + Clicks + " 件" +
+            "\n送信失敗　" + Failures + " 件（直接試験を含む）" +
+            (windows.FailureReason == null ? "" : "\n失敗の理由　" + windows.FailureReason) +
+            (ReadError == null ? "" : "\n既読の更新　" + ReadError) +
             "\n\n送信数は Windows への表示要求です。応答不可などでバナーが出ない場合があります。" +
             "\nWeb 通知にはサイトの許可と Asana 側のブラウザー通知設定が必要です。WebView2 は Web Push 非対応です。" +
             "\n画面を閉じても常駐します。完全終了中やスリープ中は受信できません。";
@@ -503,13 +528,14 @@ internal sealed class NotificationBridge : IDisposable
         return false;
     }
 
-    internal void Clicked(string id)
+    internal async void Clicked(string id)
     {
         Item item;
         if (!active.TryGetValue(id, out item)) return;
         Clicks++;
         Program.Log("notification-clicked");
-        if (item.Tab == null && item.Story != null && openNotice != null) openNotice(item.ApiUrl);
+        bool apiNotice = item.Tab == null && item.Story != null;
+        if (apiNotice && openNotice != null) openNotice(item.ApiUrl);
         else if (item.Tab == null) reveal(null);
         else if (IsLive(item.Tab) && Workspace(item.Tab.View.CoreWebView2.Source) == item.Workspace) {
             reveal(item.Tab);
@@ -518,6 +544,10 @@ internal sealed class NotificationBridge : IDisposable
         }
         // WebView2 considers the click terminal. Reporting dismissal again is invalid.
         Finish(id, false);
+        // Web notifications, badge alerts and test toasts have no Inbox GID.
+        // Never guess which entry matches them by URL or message text.
+        if (apiNotice && MarkReadOnClick && storiesEnabled && api != null)
+            await api.MarkReadAsync(item.Workspace, item.Story);
     }
 
     void Failed(string id)

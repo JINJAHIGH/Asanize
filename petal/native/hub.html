@@ -11,6 +11,8 @@
   --ink: #22252e; --muted: #616879; --edge: #e2e5eb; --surface: #fff;
   --base: #f8f9fb; --soft: #f0f2f6; --accent: #0866db; --accent-hover: #005bc6;
   --tint: #e7f0ff; --red: #c53939;
+  --sky:#90d6f5; --sky-ink:#103b54;
+  --comment-mark:linear-gradient(145deg,#b9e9ff,#77c6ee);
   --pad: clamp(19px, 2.8vw, 31px);
   font: 14px/1.52 "Segoe UI Variable", "Yu Gothic UI", Meiryo, sans-serif;
   color: var(--ink); background: #dce1eb;
@@ -70,12 +72,13 @@ body.leaving #veil { pointer-events:none; }
   to   { transform: perspective(1100px) translateY(0) rotateX(0) scale(1); }
 }
 @media(prefers-reduced-motion:no-preference) {
-  #backdrop { animation: focus-out .46s ease-out; }
-  #veil::before { animation: reveal .46s ease-out; }
+  #backdrop { animation: focus-out .2s ease-out; }
+  #veil::before { animation: reveal .2s ease-out; }
   .leaving #backdrop { animation: focus-out .5s ease-in-out reverse both; }
   .leaving #veil::before { animation: reveal .5s ease-in-out reverse both; }
   .leaving #panel { animation: fade-away .5s ease-in-out both; }
-  #panel { animation: reveal .15s ease-out, settle .24s cubic-bezier(.2,.78,.28,1.07); }
+  @keyframes enter { from { opacity:0; visibility:hidden; } to { opacity:1; visibility:visible; } }
+  #panel { animation: enter .15s ease-out .2s backwards, settle .24s cubic-bezier(.2,.78,.28,1.07) .2s backwards; }
 }
 #panel {
   width:min(960px,calc(100vw - 60px)); height:min(672px,calc(100vh - 54px));
@@ -104,11 +107,18 @@ body.leaving #veil { pointer-events:none; }
   grid-template-rows:auto auto minmax(0,1fr); background:#fafafe;
 }
 #panel[data-page=templates].comments {
-  --accent:#08786b; --accent-hover:#056257; --tint:#ddf6f0;
-  --filter-bg:#cbefe6; --filter-ink:#075e54; --rail-bg:#f0f7f5;
-  --emblem:linear-gradient(145deg,#34b4a1,#057467); --emblem-shadow:#05746729;
-  background:#f8fcfb;
+  --accent:#16668f; --accent-hover:#114e6d; --tint:#e1f4fe;
+  --filter-bg:#c4eaff; --filter-ink:#104e72; --rail-bg:#f0f7fc;
+  --emblem:var(--comment-mark); --emblem-shadow:#29689126;
+  background:#f8fcff;
 }
+#panel[data-page=templates].comments :is(.primary,#template-emblem) { color:var(--sky-ink); }
+#panel[data-page=templates].comments .primary { background:var(--sky); box-shadow:inset 0 0 0 1px #22618226; }
+#panel[data-page=templates].comments .primary:hover { background:#78caef; filter:none; }
+#panel.comments .template.selected { box-shadow:inset 3px 0 #67bce6; }
+#panel.comments .meta .tag { background:var(--tint); color:var(--filter-ink); }
+#panel.comments .star[aria-pressed=true] path { fill:var(--sky); stroke:var(--accent); stroke-width:23; }
+#panel.comments :is(button,input,textarea):focus-visible { outline-color:var(--accent); }
 #panel[data-page=templates] #main { display:contents; }
 #panel[data-page=templates] #header {
   grid-row:1; grid-column:1/-1; padding:16px 21px; gap:11px;
@@ -185,9 +195,21 @@ body.leaving #veil { pointer-events:none; }
 .notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 12px 44px; }
 .notification-tools button { padding: 7px 10px; color: #35415a; }
 .notification-tools svg { color: var(--accent); width: 14px; height: 14px; }
-#api-status, #api-result { width:100%; font-size:13px; overflow-wrap:anywhere; white-space:pre-line; }
+#api-status, #api-result, #read-error { width:100%; font-size:13px; overflow-wrap:anywhere; white-space:pre-line; }
+#api-status { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+#api-status strong { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
+#api-status [data-state=online] { color:#009653; }
+.dark #api-status [data-state=online] { color:#4bea99; }
+#api-status [data-state=error],#read-error,#api-result.error { color:var(--red); }
+#api-status strong svg { width:15px; height:15px; color:inherit; border:1.5px solid; border-radius:50%; padding:2px; }
+#api-status small { font-size:12px; margin-left:5px; }
 #api-result { user-select:text; }
-#api-result:empty { display:none; }
+#api-result:empty,#read-error:empty { display:none; }
+.confirm-list .setting { min-height:46px; padding-block:8px; }
+.confirm-list .setting .text p:first-child { font-size:13px; font-weight:500; }
+.confirm-list .tile { width:25px; height:25px; border-radius:7px; }
+.confirm-list .tile svg { width:13px; height:13px; }
+.confirm-list > .muted { padding:12px 0 4px; }
 .tile { width: 31px; height: 31px; flex: none; border-radius: 9px; display: grid; place-items: center; color: white; background: linear-gradient(155deg, var(--a), var(--b)); box-shadow: inset 0 1px #ffffff47, inset 0 -1px #12193f12; }
 .tile svg { width: 16px; height: 16px; }
 .blue { --a:#3ea4fc; --b:#186beb; }
@@ -195,6 +217,7 @@ body.leaving #veil { pointer-events:none; }
 .aqua { --a:#3bc5cc; --b:#0898ac; }
 .coral { --a:#fe7486; --b:#e64256; }
 .green { --a:#55d597; --b:#1b9e70; }
+.sky { background:var(--comment-mark); color:var(--sky-ink); }
 .orange { --a:#ffa753; --b:#ed7628; }
 .segment { position:relative; isolation:isolate; display:grid; grid-template-columns:1fr 1fr; flex: none; padding: 3px; gap: 2px; border-radius: 10px; background: #eef0f4; box-shadow: inset 0 0 0 1px #20273606; }
 .segment button { font-size: 13px; padding: 5px 12px; gap: 6px; color: #596272; border-radius: 7px; }
@@ -333,8 +356,17 @@ dialog { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; paddi
 dialog::backdrop { background: #1b253f50; backdrop-filter: blur(2px); }
 dialog p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
 dialog div { display: flex; gap: 9px; justify-content: flex-end; }
-#notice { width: min(528px,90vw); }
-#notice p { white-space: pre-line; line-height: 1.9; user-select: text; }
+#notice { width:min(560px,90vw); max-height:90vh; }
+#notice-text { user-select:text; font-size:13px; line-height:1.65; overflow-wrap:anywhere; margin:12px 0 20px; }
+#notice-text dl { display:grid; grid-template-columns:minmax(105px,32%) 1fr; margin:0; }
+#notice-text :is(dt,dd) { margin:0; padding:7px 0; border-bottom:1px solid var(--edge); }
+#notice-text dt { color:var(--muted); padding-right:10px; }
+#notice-text dd { font-variant-numeric:tabular-nums; }
+#notice-text h3 { margin:16px 0 2px; }
+#notice-text p { font-size:12px; line-height:1.65; margin:12px 0 0; white-space:pre-line; }
+#ask-text { white-space:pre-line; }
+#erase-check { display:block; font-size:13px; margin:0 0 18px; }
+#erase-check input { margin-top:6px; }
 .setting select { font:inherit; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--edge); background:var(--base); border-radius:8px; }
 .homepage { padding:0 0 14px 44px; }
 .homepage input,.page-row input { font-size:13px; }
@@ -428,11 +460,12 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
   background:var(--base);
 }
 .dark #panel[data-page=templates].comments {
-  --accent:#7adbc6; --tint:#1d4643; --rail-bg:#202e32; --filter-bg:#23504d; --filter-ink:#a3efde;
+  --accent:#97dafa; --tint:#203e52; --rail-bg:#1c2b37;
+  --filter-bg:#284b62; --filter-ink:#bae7ff;
 }
 .dark #panel[data-page=templates] #header { background:var(--surface); }
 .dark #panel[data-page=templates] .primary { background:#6650c9; }
-.dark #panel[data-page=templates].comments .primary { background:#08786b; }
+.dark #panel[data-page=templates].comments .primary { background:var(--sky); }
 .dark #panel[data-page=templates] .primary:hover { filter:brightness(1.15); }
 .dark .tag { background:#42395e; color:#ded4ff; }
 .dark .tag.own { background:#19473c; color:#b2efda; }
@@ -475,11 +508,12 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
       <div><button type="button" class="btn" id="cancel-transfer">キャンセル</button><button type="button" class="primary" id="start-transfer"></button></div>
     </dialog>
     <dialog id="notice" aria-labelledby="notice-title" aria-describedby="notice-text">
-      <h2 id="notice-title"></h2><p id="notice-text"></p>
+      <h2 id="notice-title"></h2><section id="notice-text"></section>
       <div><button type="button" class="primary" id="dismiss-notice" autofocus>閉じる</button></div>
     </dialog>
     <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
       <h2 id="ask-title"></h2><p id="ask-text"></p>
+      <label id="erase-check" hidden>確認のため「削除」と入力してください<input id="erase-confirm" autocomplete="off" maxlength="8"></label>
       <div><button type="button" class="btn" id="stay" autofocus>キャンセル</button><button type="button" class="destructive" id="proceed"></button></div>
     </dialog>
   </section>
@@ -491,7 +525,7 @@ const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
 // Font Awesome Free. The host inserts the bundled vector paths before navigation.
 const icons = __FONT_AWESOME_JSON__;
-const headings = {settings:'基本', appearance:'外観', privacy:'プライバシー', notifications:'通知', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
+const headings = {settings:'基本', appearance:'外観', notifications:'通知', privacy:'プライバシー', history:'閲覧履歴', templates:'Dash テンプレート', comments:'コメント定型文', info:'Petalについて', developer:'開発'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview, returnPage;
 const isLibrary = key => key==='templates' || key==='comments';
@@ -558,12 +592,34 @@ function send(action, fields={}) {
   pending = action;
   host.postMessage({action,comments:comments(),...fields});
 }
-function confirmAction(heading, text, action, confirmed) {
+function confirmAction(heading, text, action, confirmed, erase=false) {
   byId('ask-title').textContent = heading;
   byId('ask-text').textContent = text;
-  byId('proceed').textContent = action;
-  byId('proceed').onclick = () => { ask.close(); confirmed(); };
+  const proceed=byId('proceed'), input=byId('erase-confirm');
+  byId('erase-check').hidden=!erase;
+  input.value='';
+  input.oninput=()=>{ proceed.disabled=erase && input.value!=='削除'; };
+  proceed.disabled=erase;
+  proceed.textContent=action;
+  proceed.onclick=()=>{
+    if (!ask.open || (erase && input.value!=='削除')) return;
+    ask.close();
+    confirmed();
+  };
   ask.showModal();
+}
+function resetControls(group,row) {
+  const reset=group('リセット');
+  const preferences=button('リセット…','btn',()=>confirmAction('設定をリセットしますか？',
+    '起動、外観、操作の確認、通知、プライバシーの設定とテンプレートの表示順を初期値に戻します。API 通知とクリック時の既読化はオンになります。\n\nログイン情報、閲覧履歴、個人用テンプレート、お気に入りは残ります。',
+    'リセット',()=>send('resetSettings')));
+  preferences.id='reset-settings';
+  row(reset,'settings','indigo','設定のリセット','Petal の設定を初期値に戻します。').append(preferences);
+  const erase=button('全データを削除…','btn danger',()=>confirmAction('Petal の全データを削除しますか？',
+    '全ウィンドウを閉じて、設定、閲覧履歴、個人用テンプレート、お気に入り、この PC のログイン情報、API 接続情報、キャッシュを削除し、Petal を終了します。共有保存先の個人データはほかの PC からも使えなくなります。\n\n元に戻せません。未保存の入力は失われます。Asana 上のデータと共用テンプレートは残ります。',
+    '削除して終了',()=>send('eraseData',{body:byId('erase-confirm').value}),true));
+  erase.id='erase-data';
+  row(reset,'trash','coral','全データの削除','設定やキャッシュを含む個人データを削除します。').append(erase);
 }
 byId('stay').onclick = () => ask.close();
 byId('dismiss-notice').onclick = () => byId('notice').close();
@@ -813,6 +869,12 @@ function startupSettings(group,row) {
     try {
       const value=input.value.trim();
       const url=new URL(value);
+      if (input.id==='homepage' &&
+          !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*asana\.com(?::443)?(?:[/?#]|$)/i.test(value)) {
+        input.setCustomValidity('ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。');
+        input.reportValidity();
+        return '';
+      }
       if (/^https:\/\//i.test(value) && !/[\s\\]/.test(value) &&
           !url.username && !url.password && value.length<=4096) {
         input.setCustomValidity('');
@@ -823,10 +885,11 @@ function startupSettings(group,row) {
     input.reportValidity();
     return '';
   }
-  row(home,'house','blue','ホームページ','新しいタブを開いたときに表示するページ');
+  row(home,'house','blue','ホームページ','新しいタブで開くページ（asana.com とそのサブドメインのみ）');
   const homepage=urlField(data.settings.homepage,'ホームページ');
   homepage.id='homepage';
   homepage.onchange=()=>{
+    homepage.setCustomValidity('');
     if (!homepage.value.trim()) homepage.value=initial;
     const value=address(homepage);
     if (value && value!==data.settings.homepage) saveOptions({homepage:value});
@@ -933,6 +996,7 @@ function apiTools(parent) {
   function request(action) {
     const id=String(++apiSequence);
     result.dataset.request=id;
+    result.classList.remove('error');
     result.textContent=action==='testAccount'?'アカウント情報を取得中…':'';
     test.disabled=retry.disabled=true;
     disconnect.disabled=action==='disconnectApi';
@@ -946,9 +1010,43 @@ function apiTools(parent) {
   const disconnect=button('接続を解除','btn',()=>confirmAction('API の接続を解除しますか？',
     'この PC に保存したトークンを削除し、API 経由の通知と起動時の自動接続を停止します。','解除',()=>request('disconnectApi')));
   disconnect.id='api-disconnect';
-  tools.append(status,test,retry,disconnect,result);
+  const error=element('p');
+  error.id='read-error';
+  error.setAttribute('role','status');
+  tools.append(status,error,test,retry,disconnect,result);
   parent.append(tools);
   host.postMessage({action:'apiStatus'});
+}
+function showStatus(status,next) {
+  const [message,...details]=(next.status || '確認中…').split('　');
+  const value=element('strong','',message);
+  value.dataset.state=next.state;
+  if (next.state==='online' || next.state==='error') value.prepend(icon(next.state==='online'?'check':'close'));
+  status.replaceChildren('ステータス：',value);
+  if (details.length) status.append(element('small','',details.join('　')));
+  const error=byId('read-error');
+  if (error.textContent!==(next.readError||'')) error.textContent=next.readError||'';
+}
+function showNotice(action,text) {
+  const titles={testNotification:'Windows通知を試験',aboutNotifications:'通知について',resetSettings:'設定のリセット'};
+  byId('notice-title').textContent=titles[action]||'個人設定の引き継ぎ';
+  const content=byId('notice-text');
+  if (action!=='aboutNotifications') content.textContent=text;
+  else {
+    const [report,...notes]=text.split('\n\n');
+    let list=element('dl');
+    content.replaceChildren(list);
+    for (const line of report.split('\n')) {
+      const split=line.indexOf('　');
+      if (split===-1) {
+        list=element('dl');
+        content.append(element('h3','',line),list);
+      } else list.append(element('dt','',line.slice(0,split)),element('dd','',line.slice(split+1)));
+    }
+    if (notes.length) content.append(element('p','',notes.join('\n')));
+  }
+  byId('notice').showModal();
+  byId('notice').scrollTop=0;
 }
 // Only poll the native status string while the notification page is visible.
 setInterval(()=>{
@@ -993,13 +1091,28 @@ function settingsPage() {
   if(current==='settings') {
     const general=group('起動とアップデート');
     toggle(general,'autoUpdate','history','blue','アップデートの自動確認','バックグラウンドで定期的にアップデートを確認します。');
-    toggle(general,'startup','power-off','green','PC 立ち上げ時に起動','Windows へのサインイン時にランチャーを起動');
+    toggle(general,'startup','power-off','green','PC 立ち上げ時に起動','Windows へのサインイン時にPetalを起動');
     startupSettings(group,row);
+    const checks=group('操作の確認');
+    checks.classList.add('confirm-list');
+    checks.append(element('p','muted','オンにした操作は、確認画面で「続行」を押すまで実行しません。'));
+    for (const [key,glyph,color,title,description] of [
+      ['confirmComplete','check','green','タスクの完了'],
+      ['confirmComment','comment','sky','コメントの投稿'],
+      ['confirmDeleteTask','trash','coral','タスクの削除'],
+      ['confirmCreateTask','add','blue','タスクの作成'],
+      ['confirmRemoveMember','personal','coral','メンバーやコラボレーターの削除'],
+      ['confirmRename','edit','blue','タスク名の変更','既存のタスク名を編集する前に確認します。'],
+      ['confirmInvite','shared','aqua','共有画面での招待'],
+      ['confirmDash','layer-group','indigo','Dash の送信'],
+      ['confirmDeleteComment','trash','sky','コメントの削除']
+    ]) toggle(checks,key,glyph,color,title,description||'');
     const prefs=group('個人設定の引き継ぎ');
     row(prefs,'arrow-up','indigo','エクスポート','設定やテンプレートを選んでファイルに保存')
       .append(button('エクスポート…','btn',()=>transfer('export')));
     row(prefs,'arrow-down','aqua','インポート','取り込む項目と優先するデータを選択')
       .append(button('インポート…','btn',()=>transfer('import')));
+    resetControls(group,row);
     return;
   }
   if(current==='appearance') {
@@ -1015,6 +1128,7 @@ function settingsPage() {
     theme.onchange=()=>change('theme',theme.value);
     row(displayOptions,'window-restore','indigo','テーマ','画面の配色を選択').append(theme);
     toggle(displayOptions,'animations','expand','aqua','アニメーションを有効にする','タブの切り替えや設定画面などの動きを表示');
+    toggle(displayOptions,'detailCompletionOnly','check','green','タスク画面でのみ完了ボタンを表示','タスク詳細とそのサブタスク一覧にのみ表示します。プロジェクト、受信トレイ、マイタスクなどでは非表示になります。');
     const tabs = group('タブ');
     toggle(tabs,'tabs','layer-group','blue','タブ機能を有効にする','オフにすると同じ画面でリンクを開きます。ほかのタブは非表示になり、再度有効にすると戻ります。');
     const location = row(tabs,'vertical','blue','タブの配置','すべてのウィンドウに適用');
@@ -1030,11 +1144,17 @@ function settingsPage() {
     toggle(tabs,'compact','compact','indigo','縦型タブを自動で折りたたむ','カーソルを0.3秒合わせると展開し、離れると1秒後に折りたたみます。余白をダブルクリックして固定・解除できます',!data.settings.tabs || !data.settings.vertical);
     toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示',!data.settings.tabs);
     const shortcuts=group('入力欄');
-    toggle(shortcuts,'dashIcon','layer-group','indigo','Dash 入力欄にテンプレートアイコンを表示','「@」の横から Dash テンプレートを選択');
-    toggle(shortcuts,'commentIcon','comment','green','コメント入力欄に定型文アイコンを表示','「感謝」の横からコメント定型文を選択');
+    toggle(shortcuts,'dashIcon','layer-group','indigo','Dash 入力欄にテンプレートアイコンを表示','AI Dash チャット入力欄内からテンプレートを選択');
+    toggle(shortcuts,'commentIcon','comment','sky','コメント入力欄に定型文アイコンを表示','コメント入力欄からコメント定型文を選択');
     const extras=group('その他');
-    toggle(extras,'tripleCelebration','starFilled','orange','タスク完了時に5体のキャラクターを表示する','虹の軌跡を描きながら、左下から右上へ順番に飛びます',!data.settings.animations);
+    toggle(extras,'tripleCelebration','starFilled','orange','タスク完了時に複数のキャラクターを表示する','虹の軌跡を描きながら、左下から右上へ順番に飛びます',!data.settings.animations);
+    const count=name(element('select'),'キャラクターの数');
+    count.dataset.setting='celebrationCount';
+    for (let n=2;n<=5;n++) count.add(new Option(n+' 体',String(n)));
+    count.onchange=()=>change('celebrationCount',Number(count.value));
+    row(extras,'layer-group','orange','キャラクターの数','').append(count);
     toggle(extras,'rocket','arrow-up','coral','コメントの送信ボタンをロケットにする','コメントを送信すると、ロケットが飛び立って戻ります',!data.settings.animations);
+    refreshControls();
     return;
   }
   if (current==='privacy') {
@@ -1045,11 +1165,12 @@ function settingsPage() {
   }
   const inbox = group('受信トレイ');
   toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories);
-  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を1秒ごとに確認。プライバシーモード中は本文を非表示');
+  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を 1 秒ごとに確認');
   apiTools(inbox);
   const options = group('Windows 通知');
   toggle(options,'windowsNotifications','notification','blue','Windows 通知を受け取る','バナーと通知センターに新着を表示');
   toggle(options,'backgroundNotifications','window-restore','indigo','バックグラウンドでも通知','全ウィンドウを閉じたときや最小化したときも通知',!data.settings.windowsNotifications);
+  toggle(options,'markReadOnClick','check','green','Windows 通知のクリックで受信トレイも既読にする','API 経由で取得した通知のうち、クリックした 1 件だけを既読にします。');
   toggle(options,'privacy','privacy','coral','通知のプライバシーモード','新着のみを知らせ、タスク名と本文を非表示');
   const tools = element('div','notification-tools');
   for (const [action,label,glyph] of [
@@ -1436,6 +1557,12 @@ function refreshControls() {
   }
   const theme=page.querySelector('[data-setting=theme]');
   if (theme) theme.value=options.theme;
+  const count=page.querySelector('[data-setting=celebrationCount]');
+  if (count) {
+    count.closest('.setting').hidden=!options.tripleCelebration;
+    count.disabled=!options.animations;
+    count.value=String(options.celebrationCount);
+  }
   const pages=byId('startup-pages');
   if (pages) {
     const visible=options.startupMode==='pages';
@@ -1451,10 +1578,11 @@ host.addEventListener('message', e=>{
   if (next?.type==='api') {
     const status=byId('api-status'), result=byId('api-result');
     if (!status) return;
-    if (status.textContent!==next.status) status.textContent=next.status;
+    showStatus(status,next);
     if (next.id && result.dataset.request===next.id) {
       delete result.dataset.request;
       result.textContent=next.result || '';
+      result.classList.toggle('error',!!next.result && !/^(APIテスト成功|試験モード)/.test(next.result));
       for (const control of status.parentElement.querySelectorAll('button')) control.disabled=false;
     }
     return;
@@ -1525,11 +1653,7 @@ host.addEventListener('message', e=>{
     queuedOptions=null;
     saveOptions(changes);
   }
-  if (data.notice) {
-    byId('notice-title').textContent=action==='testNotification'?'Windows通知を試験':action==='aboutNotifications'?'通知について':'個人設定の引き継ぎ';
-    byId('notice-text').textContent=data.notice;
-    byId('notice').showModal();
-  }
+  if (data.notice) showNotice(action,data.notice);
 });
 send('ready');
 </script>

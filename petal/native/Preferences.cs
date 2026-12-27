@@ -33,6 +33,7 @@ internal sealed partial class LocalData
         var required = new[] {"vertical","compact","privacy","history","autoName","clipboard"};
         if (required.Any(k => !values.ContainsKey(k)) || values.Any(p =>
             p.Key == "startupPages" ? !(p.Value is System.Collections.IList) :
+            p.Key == "celebrationCount" ? !(p.Value is int) :
             p.Key == "startupMode" || p.Key == "homepage" || p.Key == "theme" ? !(p.Value is string) : !(p.Value is bool)))
             throw new InvalidOperationException("設定ファイルの形式が正しくありません。");
         var options = json.ConvertToType<Options>(values);

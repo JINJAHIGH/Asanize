@@ -75,6 +75,21 @@ internal static class AsanaApiTests
         }
 
         internal int Polls;
+        internal int Writes;
+        internal void MarkRead(int status = 200, string response = "{\"data\":{\"failed_gids\":[]}}")
+        {
+            steps.Enqueue((r, body) => {
+                Check(r.Method == HttpMethod.Post && r.RequestUri.AbsoluteUri ==
+                    "https://app.asana.com/api/1.0/users/me/notifications/markRead?opt_fields=failed_gids" &&
+                    r.Headers.Authorization.Scheme == "Bearer" && r.Headers.Authorization.Parameter == "access-one" &&
+                    r.Content.Headers.ContentType.MediaType == "application/json", "markRead destination, token and type");
+                Check(body == "{\"data\":{\"workspace\":\"789\",\"notification_gids\":[\"42\"]}}",
+                    "markRead must send only the workspace and clicked notification");
+                Writes++;
+                return new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(response) };
+            });
+        }
+
         internal void NotificationPage(string rows, int status = 200)
         {
             steps.Enqueue((r, content) => {
@@ -149,7 +164,7 @@ internal static class AsanaApiTests
             await pending;
             await notify.Poll();
             Check(prompts == 1 && notify.NeedsReconnect && !notify.Reconnecting &&
-                notify.Status.Contains("キャンセル"), "shared prompt, cancellation leaves manual action");
+                notify.State == "error" && notify.Status.Contains("キャンセル"), "shared prompt, cancellation leaves manual action");
             Check(banner.Visible && retry.Enabled && retry.Text == "再接続", "retry is available after cancellation");
             retry.PerformClick();
             await WaitUntil(() => prompts == 2 && !notify.Reconnecting);
@@ -160,7 +175,7 @@ internal static class AsanaApiTests
             stub.NotificationPage("");
             await notify.Poll();
             Check(prompts == 2 && !notify.NeedsReconnect && !notify.Reconnecting &&
-                notify.Status.Contains("受信中") && store.Load(Id) != null &&
+                notify.State == "online" && notify.Status.Contains("オンライン") && store.Load(Id) != null &&
                 updates.SequenceEqual(new[] { "connecting", "retry", "connecting", "clear" }),
                 "manual retry clears banner and restarts polling");
 
@@ -187,7 +202,7 @@ internal static class AsanaApiTests
         using (var notify = new ApiNotifications(store, new AsanaApi(store, NoPrompt, new Stub()), n => { })) {
             notify.Start(true, false);
             await notify.Poll();
-            Check(!notify.NeedsReconnect && notify.Status.Contains("解除済み"), "local opt-out prevents prompt");
+            Check(!notify.NeedsReconnect && notify.State == "off" && notify.Status.Contains("解除済み"), "local opt-out prevents prompt");
         }
 
         saved.Expires = DateTime.UtcNow.AddHours(1).Ticks;
@@ -229,6 +244,28 @@ internal static class AsanaApiTests
                 "startup refresh rejection followed by cancellation");
             startup.Complete();
         }
+    }
+
+    static async Task VerifyReadOnClick(NotificationBridge bridge, ApiNotifications notify, Stub stub)
+    {
+        Check(Program.TestMode && bridge.MarkReadOnClick, "isolated notification defaults");
+        bridge.AttachApi(notify);
+        int before = stub.Writes;
+        var notice = new ApiNotice { Id = "42", Workspace = "789", Title = "Petal test", Body = "API click test" };
+        bridge.MarkReadOnClick = false;
+        bridge.DeliverApi(notice);
+        bridge.Clicked(bridge.LastId);
+        Check(stub.Writes == before && bridge.ActiveCount == 0 && notify.ReadError == null, "write when disabled");
+        bridge.MarkReadOnClick = true;
+        bridge.DeliverApi(notice);
+        Check(stub.Writes == before && bridge.ActiveCount == 1, "delivery must not mark notifications as read");
+        stub.MarkRead();
+        var target = bridge.LastId;
+        bridge.Clicked(target);
+        bridge.Clicked(target);
+        await WaitUntil(() => stub.Writes == before + 1);
+        Check(stub.Writes == before + 1 && bridge.ActiveCount == 0 && notify.ReadError == null, "one write per toast");
+        Program.Log("verify-api-notification-click-mark-read");
     }
 
     internal static async Task Run(AppSession session)
@@ -291,10 +328,20 @@ internal static class AsanaApiTests
                 await Failure(api.Me(None), 403);
                 reuse.Profile("access-one", 200, "{\"data\":null}");
                 await Failure(api.Me(None), 0);
+                await Failure(api.MarkRead("789", "", None), 0);
+                reuse.MarkRead(401);
+                reuse.Exchange("refresh-one", null, Tokens);
+                reuse.MarkRead();
+                await api.MarkRead("789", "42", None);
+                reuse.MarkRead(200, "{\"data\":{\"failed_gids\":[\"42\"]}}");
+                await Failure(api.MarkRead("789", "42", None), 0);
+                reuse.MarkRead(200, "{\"data\":{}}");
+                await Failure(api.MarkRead("789", "42", None), 0);
                 reuse.Profile("access-one", 429, "private-data", 120);
                 var limited = await Failure(api.Me(None), 429);
                 Check(limited.Delay == 120 && api.RetryAfter > DateTime.UtcNow, "Retry-After");
                 await Failure(api.Me(None), 429); // No additional HTTP request during cooldown.
+                await Failure(api.MarkRead("789", "42", None), 429);
                 reuse.Complete();
             }
 
@@ -340,7 +387,7 @@ internal static class AsanaApiTests
             using (var notify = new ApiNotifications(store, new AsanaApi(store, NoPrompt, tick), received.Add)) {
                 notify.Start(false, false);
                 await notify.Poll();
-                Check(tick.Polls == 0 && notify.Status.Contains("オフ"), "poll disabled");
+                Check(tick.Polls == 0 && notify.State == "off" && notify.Status.Contains("オフ"), "poll disabled");
                 tick.Profile("access-one");
                 Check((await notify.TestAccountAsync()).Contains("demo@example.invalid"), "account test while disabled");
                 tick.Profile("access-one");
@@ -349,14 +396,33 @@ internal static class AsanaApiTests
                 tick.NotificationPage(row);
                 tick.NotificationPage(row);
                 notify.SetEnabled(true);
+                Check(notify.State == "pending", "do not report online before a successful poll");
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 while (tick.Polls < 3 && clock.ElapsedMilliseconds < 6000) await Task.Delay(50);
                 Check(tick.Polls == 3 && clock.ElapsedMilliseconds >= 2700 && received.Single().Id == "42" &&
-                    notify.Status.Contains("受信中"), "one-second poll, first run, deduplication and status");
+                    notify.State == "online" && notify.Status.Contains("オンライン") && notify.Status.Contains("最終確認"),
+                    "one-second poll, first run, deduplication and status");
+                tick.MarkRead(403, "private-data");
+                await notify.MarkReadAsync("789", "42");
+                tick.NotificationPage(row);
+                await notify.Poll();
+                Check(notify.State == "online" && notify.ReadError.Contains("notifications:write") &&
+                    !notify.ReadError.Contains("private-data"), "write error must survive polling without leaking response");
+                tick.MarkRead();
+                await notify.MarkReadAsync("789", "42");
+                Check(notify.ReadError == null, "successful write clears previous error");
+                bool toasts = Environment.GetEnvironmentVariable("PETAL_VERIFY_NOTIFICATIONS") == "1";
+                if (toasts) await VerifyReadOnClick(session.Notifications, notify, tick);
+                tick.NotificationPage("", 503);
+                await notify.Poll();
+                Check(notify.State == "error" && notify.Status.Contains("503"), "poll failure must not look online");
                 notify.SetEnabled(false);
                 await notify.Poll();
+                await notify.MarkReadAsync("789", "42");
+                Check(notify.ReadError == null, "writes disabled when polling is off");
                 tick.Complete();
                 notify.Disconnect();
+                if (toasts) session.Notifications.AttachApi(null);
                 Check(store.Disconnected && !File.Exists(file), "disconnect controller");
             }
         } finally {

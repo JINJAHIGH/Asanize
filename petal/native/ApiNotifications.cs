@@ -23,6 +23,8 @@ internal sealed class ApiNotifications : IDisposable
     int failures;
     DateTime resume;
     internal string Status { get; private set; }
+    internal string State { get; private set; }
+    internal string ReadError { get; private set; }
     internal bool NeedsReconnect { get; private set; }
     internal bool Reconnecting { get; private set; }
     internal event Action ConnectionChanged;
@@ -32,8 +34,14 @@ internal sealed class ApiNotifications : IDisposable
         store = vault;
         api = service;
         deliver = send;
-        Status = "未接続";
+        SetStatus("off", "未接続");
         timer.Tick += async delegate { await Poll(); };
+    }
+
+    void SetStatus(string state, string message)
+    {
+        State = state;
+        Status = message;
     }
 
     internal static ApiNotifications Create(CoreWebView2Environment env, Action<ApiNotice> send, Func<BrowserForm> owner)
@@ -50,7 +58,7 @@ internal sealed class ApiNotifications : IDisposable
     internal async void Start(bool poll, bool userAction)
     {
         if (disposed) return;
-        if (store.Disconnected && !userAction) { Status = "接続解除済み"; return; }
+        if (store.Disconnected && !userAction) { SetStatus("off", "接続解除済み"); return; }
         SetEnabled(poll);
         await EnsureConnected();
     }
@@ -61,15 +69,21 @@ internal sealed class ApiNotifications : IDisposable
         enabled = value;
         ResetPolling();
         if (!connected) return;
-        if (value) {
-            Status = "受信準備中";
+        Ready();
+    }
+
+    void Ready()
+    {
+        if (enabled) {
+            SetStatus("pending", "受信準備中");
             timer.Start();
-        } else Status = "接続済み・通知取得はオフ";
+        } else SetStatus("off", "接続済み・通知取得はオフ");
     }
 
     void ResetPolling()
     {
         feed = null;
+        ReadError = null;
         failures = 0;
         resume = DateTime.MinValue;
         if (polling != null) { polling.Cancel(); polling.Dispose(); polling = null; }
@@ -97,7 +111,7 @@ internal sealed class ApiNotifications : IDisposable
         if (disposed) return false;
         bool prompting = false;
         try {
-            if (!connected) Status = "認証中・必要な場合はポップアップでログインし、アクセスを許可してください";
+            if (!connected) SetStatus("pending", "認証中・必要な場合はポップアップでログインし、アクセスを許可してください");
             try {
                 await api.Connect(false, lifetime.Token);
             } catch (ApiFailure failure) {
@@ -108,21 +122,20 @@ internal sealed class ApiNotifications : IDisposable
                 connected = false;
                 ResetPolling();
                 if (api.GrantRejected || NeedsReconnect) {
-                    Status = "Asana APIに再接続中です。ポップアップでアクセスを許可してください";
+                    SetStatus("pending", "Asana APIに再接続中です。ポップアップでアクセスを許可してください");
                     ShowReconnect(true, true);
                 }
                 await api.Connect(true, lifetime.Token);
                 awaitingValidation = true;
             }
             if (disposed) return false;
-            if (!connected) Status = enabled ? "受信準備中" : "接続済み・通知取得はオフ";
+            if (!connected) Ready();
             connected = true;
-            if (enabled) timer.Start();
             ShowReconnect(false, false);
             return true;
         } catch (Exception error) {
             if (!disposed) {
-                Status = Explain(error);
+                SetStatus("error", Explain(error));
                 if (prompting) ShowReconnect(true, false);
             }
             return false;
@@ -137,7 +150,7 @@ internal sealed class ApiNotifications : IDisposable
         if (!allowPrompt || awaitingValidation) {
             connected = false;
             ResetPolling();
-            Status = "認証を確認できません。Asana APIに再接続してください";
+            SetStatus("error", "認証を確認できません。Asana APIに再接続してください");
             ShowReconnect(true, false);
             return false;
         }
@@ -170,6 +183,24 @@ internal sealed class ApiNotifications : IDisposable
         }
     }
 
+    // A click targets one notification from this polling session. Do not queue
+    // writes for a later sign-in or let a successful poll erase a write error.
+    internal async Task MarkReadAsync(string workspace, string notification)
+    {
+        if (disposed || !connected || !enabled) return;
+        var cancel = polling.Token;
+        try {
+            await api.MarkRead(workspace, notification, cancel);
+            if (!cancel.IsCancellationRequested) ReadError = null;
+        } catch (Exception error) {
+            if (cancel.IsCancellationRequested) return;
+            var failure = error as ApiFailure;
+            ReadError = "既読にできませんでした。" + (failure != null && failure.Code == 403
+                ? "通知の更新権限（notifications:write）を確認し、「接続を解除」してから「API経由で通知取得」をオンに戻してください（403）。"
+                : Explain(error));
+        }
+    }
+
     internal async Task Poll()
     {
         if (busy || disposed || !connected || !enabled || DateTime.UtcNow < resume) return;
@@ -192,11 +223,11 @@ internal sealed class ApiNotifications : IDisposable
             var notices = feed.Accept(page);
             awaitingValidation = false;
             failures = 0;
-            Status = "受信中　最終確認 " + DateTime.Now.ToString("HH:mm:ss");
+            SetStatus("online", "オンライン　最終確認 " + DateTime.Now.ToString("HH:mm:ss"));
             foreach (var notice in notices) {
                 if (cancel.IsCancellationRequested) return;
                 try { deliver(notice); }
-                catch (Exception) { Status = "Windowsに通知を送れませんでした"; }
+                catch (Exception) { SetStatus("error", "Windowsに通知を送れませんでした"); }
             }
         } catch (Exception error) {
             if (cancel.IsCancellationRequested) return;
@@ -206,7 +237,7 @@ internal sealed class ApiNotifications : IDisposable
                 if (feed != null && (failure == null || failure.Code != 429)) feed.Skip();
                 int wait = failure != null && failure.Delay > 0 ? failure.Delay : 1 << Math.Min(++failures, 6);
                 resume = DateTime.UtcNow.AddSeconds(wait);
-                Status = Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss");
+                SetStatus("error", Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss"));
             }
         } finally { busy = false; }
         if (rejected) await RecoverGrant(true);
@@ -215,8 +246,8 @@ internal sealed class ApiNotifications : IDisposable
     internal void Disconnect()
     {
         Dispose();
-        try { store.Disconnect(); Status = "接続解除済み"; }
-        catch (Exception) { Status = "停止中・このPCの接続情報を削除できませんでした"; }
+        try { store.Disconnect(); SetStatus("off", "接続解除済み"); }
+        catch (Exception) { SetStatus("error", "停止中・このPCの接続情報を削除できませんでした"); }
         ShowReconnect(false, false);
     }
 
@@ -224,6 +255,7 @@ internal sealed class ApiNotifications : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        ReadError = null;
         timer.Dispose();
         lifetime.Cancel();
         if (polling != null) polling.Dispose();

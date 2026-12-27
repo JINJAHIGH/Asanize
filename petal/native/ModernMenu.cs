@@ -171,8 +171,8 @@ internal sealed class ModernMenu : ToolStripProfessionalRenderer
         bool dark = UiTheme.Dark;
         if (label == "終了") return dark ? Color.FromArgb(84, 43, 52) : Color.FromArgb(255, 233, 235);
         if (appMenu) switch (label) {
-            case "再起動":
-            case "コメント定型文": return dark ? Color.FromArgb(91, 72, 32) : Color.FromArgb(255, 243, 191);
+            case "再起動": return dark ? Color.FromArgb(91, 72, 32) : Color.FromArgb(255, 243, 191);
+            case "コメント定型文": return dark ? Color.FromArgb(40, 75, 98) : Color.FromArgb(196, 234, 255);
             case "Dashテンプレート": return dark ? Color.FromArgb(69, 64, 102) : Color.FromArgb(239, 237, 255);
         }
         return dark ? Color.FromArgb(65, 68, 78) : Color.FromArgb(233, 235, 240);

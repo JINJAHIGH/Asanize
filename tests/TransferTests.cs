@@ -36,6 +36,7 @@ internal static class TransferTests
                 timer.Stop();
                 try {
                     await Verify(session);
+                    await VerifyErase(session);
                     string result = "PASS: OAuth OOB, PKCE, simulated token exchange and renewal, DPAPI, account, API polling and feed, transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, 300ms continuous hover, overlay width and pinning, tab motion, bulk close, task names, link validation, local history, settings, templates, Dash isolation, comment and Dash quick menus and custom order, independent Dash/comment context menus and icon hide/restore, variables and recents";
                     if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, EXE mark and notification icon contrast at 16-32px, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
@@ -60,6 +61,27 @@ internal static class TransferTests
             await Task.Delay(20);
         }
         throw new TimeoutException("Synthetic page did not initialize");
+    }
+
+    static async Task VerifyErase(AppSession session)
+    {
+        Check(Program.TestMode, "Need test-only profile");
+        var paths = StoragePaths.Open();
+        var keep = Path.Combine(paths.Personal, "unrelated.md");
+        File.WriteAllText(keep, "unrelated");
+        session.Data.Save(null,"delete","fixture","text");
+        session.Data.Save(null,"delete","fixture","text",true);
+        var oauth=Path.Combine(Program.PayloadDirectory,"TestOAuth");
+        Directory.CreateDirectory(oauth);
+        File.WriteAllText(Path.Combine(oauth,"grant.bin"),"synthetic");
+        Check(await session.EraseAndExit(),"Deletion cancelled");
+        Check(!Directory.EnumerateFileSystemEntries(Path.Combine(Program.PayloadDirectory,"profile")).Any() &&
+            !File.Exists(Path.Combine(oauth,"grant.bin")) && !Directory.GetFiles(paths.Settings,"*.json").Any() &&
+            !File.Exists(Path.Combine(paths.Settings,"notify-stories.disabled")) &&
+            Directory.GetFiles(paths.Personal,"*.md").Single()==keep && !new LocalData(paths).Comments.Any(t=>!t.shared),
+            "Deletion scope or cleanup");
+        File.Delete(keep);
+        Program.Log("verify-erase-isolated-webview-settings-oauth-and-templates");
     }
 
     static void TransferTo(BrowserTab tab, BrowserForm target, int insertBefore)

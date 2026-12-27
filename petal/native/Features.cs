@@ -23,6 +23,7 @@ internal sealed partial class BrowserForm
     static readonly Lazy<string> CelebrationSheet = new Lazy<string>(() =>
         "data:image/png;base64," + Convert.ToBase64String(ResourceBytes("celebrations.png")));
     static readonly string FeatureScript = ResourceText("features.js").Replace("/*__EFFECTS__*/", ResourceText("effects.js"))
+        .Replace("/*__GUARDS__*/", ResourceText("guards.js"))
         .Replace("__ICON__", Mark)
         .Replace("__ORIGIN__", Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com");
     static byte[] ResourceBytes(string name)
@@ -111,6 +112,7 @@ internal sealed partial class BrowserForm
         session.SettingsChanged();
         session.Updates.Enable(options.autoUpdate);
         session.Notifications.Privacy = options.privacy;
+        session.Notifications.MarkReadOnClick = options.markReadOnClick;
         foreach (var form in session.Windows.ToArray()) {
             if (form.closing || form.IsDisposed) continue;
             if (form.verticalTabs != options.vertical || form.autoCollapse != (options.compact && options.vertical))
@@ -155,6 +157,11 @@ internal sealed partial class BrowserForm
                 }
                 var owner = tab.Owner;
                 if (owner.selected != tab || !owner.Visible || owner.hubView != null) return;
+                if (signal == "\"petal.settings\"") {
+                    owner.DismissTemplateMenu();
+                    owner.ShowHub("settings");
+                    return;
+                }
                 if (signal == "\"petal.dismissTemplateMenu\"") { owner.DismissTemplateMenu(); return; }
                 bool comments, context = false, quick = false;
                 switch (signal) {
@@ -196,7 +203,16 @@ internal sealed partial class BrowserForm
             var core = tab.View.CoreWebView2;
             if (!NotificationBridge.Trusted(core.Source)) return;
             var session = tab.Owner.session;
+            var options = session.Data.Settings;
+            // Never expose saved URLs, private settings or template data to the page.
+            var guards = new {
+                options.confirmComplete, options.confirmComment, options.confirmDeleteTask, options.confirmCreateTask,
+                options.confirmRemoveMember, options.confirmRename, options.confirmInvite, options.confirmDash,
+                options.confirmDeleteComment, options.detailCompletionOnly
+            };
             await core.ExecuteScriptAsync(FeatureScript.Replace("__SHOW_COMMENTS__", session.CommentIconVisible ? "true" : "false")
+                .Replace("__GUARD_OPTIONS__", Json.Serialize(guards))
+                .Replace("__CELEBRATION_COUNT__", options.celebrationCount.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("__SHOW_DASH__", session.DashIconVisible ? "true" : "false")
                 .Replace("__ANIMATIONS__", session.Data.Settings.animations ? "true" : "false")
                 .Replace("__TRIPLE__", session.Data.Settings.tripleCelebration ? "true" : "false")

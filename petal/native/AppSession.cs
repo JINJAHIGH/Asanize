@@ -62,6 +62,7 @@ internal sealed partial class AppSession : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         AddApplicationCommands(menu, null);
         Notifications.Privacy = Data.Settings.privacy;
+        Notifications.MarkReadOnClick = Data.Settings.markReadOnClick;
         Notifications.AllowDelivery = () => Data.Settings.windowsNotifications &&
             (Data.Settings.backgroundNotifications || Windows.Any(w => w.Visible && w.WindowState != FormWindowState.Minimized));
         Startup = new StartupLink(Program.TestMode ? paths.Settings :
@@ -131,12 +132,7 @@ internal sealed partial class AppSession : ApplicationContext
     internal async Task<CoreWebView2Environment> EnvironmentAsync()
     {
         if (initialization == null) {
-            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Petal",
-                Program.TestMode ? "TestProfile" : "WebView2");
-#if TRANSFER_TESTS
-            profile = Path.Combine(Program.PayloadDirectory, "profile");
-#endif
-            initialization = CoreWebView2Environment.CreateAsync(null, profile);
+            initialization = CoreWebView2Environment.CreateAsync(null, ProfileDirectory);
         }
         if (await Task.WhenAny(initialization, Task.Delay(45000)) != initialization) throw new TimeoutException();
         return await initialization;
@@ -151,7 +147,7 @@ internal sealed partial class AppSession : ApplicationContext
             Windows.Remove(window);
             if (recent == window) recent = Windows.LastOrDefault();
             Program.Log("windows count=" + Windows.Count);
-            if (Windows.Count == 0) ExitThread();
+            if (Windows.Count == 0 && !erasing) ExitThread();
         };
         Program.Log("windows count=" + Windows.Count);
         return window;
@@ -207,7 +203,8 @@ internal sealed partial class AppSession : ApplicationContext
     protected override void Dispose(bool disposing)
     {
         if (disposing) {
-            maintenance.Dispose(); Updates.Dispose(); activation.Dispose(); Notifications.Dispose();
+            maintenance.Dispose(); Updates.Dispose(); activation.Dispose();
+            if (!notificationsDisposed) Notifications.Dispose();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); Icon.Dispose();
         }
         base.Dispose(disposing);

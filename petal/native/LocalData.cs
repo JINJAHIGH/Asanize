@@ -20,12 +20,24 @@ internal sealed class Options
     public bool autoUpdate { get; set; }
     public bool windowsNotifications { get; set; }
     public bool backgroundNotifications { get; set; }
+    public bool markReadOnClick { get; set; }
+    public bool confirmComplete { get; set; }
+    public bool confirmComment { get; set; }
+    public bool confirmDeleteTask { get; set; }
+    public bool confirmCreateTask { get; set; }
+    public bool confirmRemoveMember { get; set; }
+    public bool confirmRename { get; set; }
+    public bool confirmInvite { get; set; }
+    public bool confirmDash { get; set; }
+    public bool confirmDeleteComment { get; set; }
+    public bool detailCompletionOnly { get; set; }
     public string theme { get; set; }
     public bool animations { get; set; }
     public bool tabs { get; set; }
     public bool dashIcon { get; set; }
     public bool commentIcon { get; set; }
     public bool tripleCelebration { get; set; }
+    public int celebrationCount { get; set; }
     public bool rocket { get; set; }
     public bool developer { get; set; }
     public string homepage { get; set; }
@@ -37,6 +49,8 @@ internal sealed class Options
     {
         compact = history = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
         animations = tabs = dashIcon = commentIcon = true;
+        markReadOnClick = true;
+        celebrationCount = 5;
         theme = "system"; homepage = DefaultHome; startupMode = "home"; startupPages = new string[0];
     }
 
@@ -49,13 +63,28 @@ internal sealed class Options
             Uri.TryCreate(value, UriKind.Absolute, out url) && !String.IsNullOrEmpty(url.Host) && url.UserInfo.Length == 0;
     }
 
+    internal static bool ValidHome(string value)
+    {
+        // Check the literal authority as well as the parsed host. Never let a
+        // browser reinterpret escapes, user info or an alternate port here.
+        if (!ValidPage(value) || !Regex.IsMatch(value,
+            @"\Ahttps://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*asana\.com(?::443)?(?:[/?#]|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return false;
+        var url = new Uri(value);
+        return url.IsDefaultPort && (url.Host == "asana.com" || url.Host.EndsWith(".asana.com", StringComparison.Ordinal));
+    }
+
     internal void Validate()
     {
         if (!new[]{"system","light","dark"}.Contains(theme) || !new[]{"home","restore","pages"}.Contains(startupMode))
             throw new InvalidOperationException("テーマと起動時の設定を確認してください。");
-        if (!ValidPage(homepage) || startupPages == null || startupPages.Length > 32 ||
+        if (!ValidHome(homepage))
+            throw new InvalidOperationException("ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。");
+        if (celebrationCount < 2 || celebrationCount > 5)
+            throw new InvalidOperationException("キャラクターの数は 2～5 体から選んでください。");
+        if (startupPages == null || startupPages.Length > 32 ||
             (startupMode == "pages" && startupPages.Length == 0) || !startupPages.All(ValidPage))
-            throw new InvalidOperationException("ホームページと起動時のページには有効な HTTPS アドレスを指定してください。");
+            throw new InvalidOperationException("起動時のページには有効な HTTPS アドレスを指定してください。");
     }
     internal Options Copy() { return (Options)MemberwiseClone(); }
 }
@@ -133,7 +162,14 @@ internal sealed partial class LocalData
         DashIconHiddenUntil = ReadIconDeadline(dashIconFile);
         try {
             var saved = Read<Dictionary<string, object>>(preferencesFile);
-            if (saved != null) Settings = ParseSettings(saved);
+            if (saved != null) {
+                // Older versions accepted any HTTPS homepage. Preserve the rest
+                // of those preferences, including privacy and notification choices.
+                object home;
+                if (saved.TryGetValue("homepage", out home) && Options.ValidPage(home as string) &&
+                    !Options.ValidHome((string)home)) saved["homepage"] = Options.DefaultHome;
+                Settings = ParseSettings(saved);
+            }
         }
         catch (Exception) {
             // Avoid exposing notifications or collecting more history after a damaged settings file.

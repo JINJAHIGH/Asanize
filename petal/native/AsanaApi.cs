@@ -108,6 +108,8 @@ internal sealed class AsanaApi : IDisposable
     }
     internal sealed class Space { public string gid { get; set; } }
     sealed class Response { public Identity data { get; set; } }
+    sealed class ReadResult { public string[] failed_gids { get; set; } }
+    sealed class ReadResponse { public ReadResult data { get; set; } }
 
     readonly HttpClient http;
     readonly OAuthStore store;
@@ -227,12 +229,31 @@ internal sealed class AsanaApi : IDisposable
         } finally { authLock.Release(); }
     }
 
-    internal async Task<string> Get(string path, CancellationToken cancel)
+    internal Task<string> Get(string path, CancellationToken cancel)
+    {
+        return Request(path, null, cancel);
+    }
+
+    internal async Task MarkRead(string workspace, string notification, CancellationToken cancel)
+    {
+        if (String.IsNullOrWhiteSpace(workspace) || String.IsNullOrWhiteSpace(notification))
+            throw new ApiFailure("対象の通知を確認できません");
+        var body = json.Serialize(new { data = new { workspace, notification_gids = new[] { notification } } });
+        var result = json.Deserialize<ReadResponse>(await Request(
+            "/users/me/notifications/markRead?opt_fields=failed_gids", body, cancel));
+        // Even a 200 response can report a deleted or inaccessible notification.
+        if (result == null || result.data == null || result.data.failed_gids == null ||
+            result.data.failed_gids.Length != 0) throw new ApiFailure("対象の通知を更新できません");
+    }
+
+    async Task<string> Request(string path, string body, CancellationToken cancel)
     {
         for (int attempt = 0; ; attempt++) {
             await Connect(false, cancel);
             var used = grant;
-            var request = new HttpRequestMessage(HttpMethod.Get, Root + "/api/1.0" + path);
+            var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,
+                Root + "/api/1.0" + path);
+            if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", used.Access);
             try { return await Send(request, cancel); }
             catch (ApiFailure error) {

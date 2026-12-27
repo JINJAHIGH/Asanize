@@ -98,7 +98,7 @@ internal sealed partial class BrowserForm
         var raw = e.WebMessageAsJson;
         if (raw.Length > 1024 * 1024) return;
         BeginInvoke(new Action(async delegate {
-            if (hubView != view || view.IsDisposed || closing || inserting) return;
+            if (hubView != view || view.IsDisposed || closing || inserting || session.Exiting) return;
             try {
                 var request = Json.Deserialize<Request>(raw);
                 if (request == null) return;
@@ -136,6 +136,19 @@ internal sealed partial class BrowserForm
                         session.SetTemplateIcon(request.comments, DateTime.MinValue);
                         break;
                     case "settings": SaveSettings(request.settings); break;
+                    case "resetSettings":
+                        data.ResetSettings();
+                        ApplySettings(data.Settings);
+                        session.Notifications.ResetInboxOptions();
+                        if (!Program.TestMode && !session.Startup.Enabled) session.Startup.Set(true);
+                        notice = "設定を初期値に戻しました。";
+                        break;
+                    case "eraseData":
+                        if (request.body != "削除") throw new InvalidOperationException("確認のため「削除」と入力してください。");
+                        if (await session.EraseAndExit()) return;
+                        if (hubView != view || view.IsDisposed) return;
+                        error = "終了をキャンセルしたため、データは削除していません。";
+                        break;
                     case "testNotification":
                         notice = session.Notifications.TestWindowsNotification()
                             ? "Windows にテスト通知を送りました。通知センターで表示を確認してください。"
@@ -189,7 +202,8 @@ internal sealed partial class BrowserForm
             var core = view.CoreWebView2;
             if (core != null && core.Source == "about:blank")
                 core.PostWebMessageAsJson(Json.Serialize(new {
-                    type = "api", id = request.id, status = notifications.ApiStatus, result = result
+                    type = "api", id = request.id, status = notifications.ApiStatus, state = notifications.ApiState,
+                    readError = notifications.ReadError, result = result
                 }));
         } catch (Exception error) { Program.Log("hub-api " + error.GetType().Name); }
     }

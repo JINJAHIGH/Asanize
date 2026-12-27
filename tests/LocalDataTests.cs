@@ -22,16 +22,27 @@ internal static class LocalDataTests
         o.startupMode="pages";
         Invalid(()=>data.Update(o),"empty startup list");
         o.startupPages=new[]{"https://example.org/one","https://app.asana.com/1/2/task/3"};
-        foreach (string bad in new[]{"javascript:alert(1)","file:///x","https://user@test.invalid/","http://test.invalid/","https://a\\@b/"}) {
+        foreach (string bad in new[]{"javascript:alert(1)","file:///x","https://user@test.invalid/","http://test.invalid/","https://a\\@b/",
+            "https://bad-asana.com/","https://app.asana.com.evil.example/","https://example.org/",
+            "https://app.asana.com:8443/","https://app.asana.com@other.example/","https://evil@asana.com/"}) {
             o.homepage=bad;
             Invalid(()=>data.Update(o),"unsafe homepage");
         }
-        o.homepage=o.startupPages[0];
+        Check(Options.ValidHome("https://ASANA.com") && Options.ValidHome("https://www.asana.com:443/"),"Asana home rejected");
+        o.homepage=o.startupPages[1];
+        o.celebrationCount=6;
+        Invalid(()=>data.Update(o),"unavailable character count");
+        o.celebrationCount=2;
         o.theme="dark";
         data.Update(o);
         data=new LocalData(paths);
         Check(data.Settings.startupPages.SequenceEqual(o.startupPages) && data.Settings.homepage==o.homepage &&
-            data.Settings.theme=="dark","startup list reload");
+            data.Settings.theme=="dark" && data.Settings.celebrationCount==2,"startup list reload");
+        var settings=Path.Combine(paths.Settings,"settings.json");
+        File.WriteAllText(settings,File.ReadAllText(settings).Replace(o.homepage,"https://other.example/"));
+        var migrated=new LocalData(paths);
+        Check(migrated.Settings.homepage==Options.DefaultHome && migrated.Settings.theme=="dark" &&
+            String.IsNullOrEmpty(migrated.Warning),"old homepage must not invalidate other preferences");
         string file=Path.Combine(paths.Settings,"open-pages-"+Environment.MachineName+".json");
         data.StorePages(@"{""pages"":[""https://example.org/"",""https://app.asana.com/""],""active"":1,""prompt"":true}");
         Check(data.PreviousPages()==null,"restore without opt-in");

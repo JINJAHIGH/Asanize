@@ -1,14 +1,17 @@
-((showComments,showDash,animations,triple,rocket) => {
+((showComments,showDash,animations,triple,rocket,celebrationCount) => {
     'use strict';
     if (window.top !== window || location.origin !== '__ORIGIN__' || !window.chrome?.webview) return;
+    /*__GUARDS__*/
+    window.__petalGuards(__GUARD_OPTIONS__);
     const key = '__petalPageTools';
     if (window[key]) {
         window[key].setTemplateIcons(showComments,showDash);
-        window[key].configureEffects(animations,triple,rocket);
+        window[key].configureEffects(animations,triple,rocket,celebrationCount);
         return;
     }
 
     let pending = null, last = '', timer;
+    const appMark = '__ICON__';
     const cards = '.CopilotInputObjectiveCard-container';
     const editors = '.CopilotInputObjectiveCard-input [contenteditable="true"],.CopilotInputObjectiveCard-input textarea';
     function visible(el) { return el?.isConnected && !el.closest('details:not([open])') && el.getClientRects().length > 0; }
@@ -104,7 +107,7 @@
             width:size+'px',height:(at.offsetHeight || size)+'px',border:'none',borderRadius:'6px',padding:'0',
             cursor:'pointer',backgroundColor:'transparent',boxSizing:'border-box'});
         const mark = document.createElement('img');
-        mark.alt = ''; mark.width = glyph; mark.height = glyph; mark.src = '__ICON__';
+        mark.alt = ''; mark.width = glyph; mark.height = glyph; mark.src = appMark;
         btn.append(mark);
         btn.onmouseenter = () => btn.style.backgroundColor = 'rgba(127,127,145,.15)';
         btn.onmouseleave = () => btn.style.backgroundColor = 'transparent';
@@ -143,9 +146,77 @@
         }
         document.querySelectorAll('[data-petal-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
+    function settingsButton(row,kind) {
+        const button=document.createElement('button');
+        button.type='button';
+        button.dataset.petalSettings=kind;
+        button.setAttribute('aria-haspopup','dialog');
+        const account=kind==='account', style=getComputedStyle(row);
+        Object.assign(button.style,{
+            display:'flex',alignItems:'center',flex:'none',boxSizing:'border-box',
+            width:'100%',height:(row.offsetHeight || (account?32:28))+'px',
+            marginBlock:style.marginBlock,padding:account?'0 24px':'0 8px',gap:'12px',
+            border:'none',borderRadius:account?'0':'8px',cursor:'pointer',whiteSpace:'nowrap',
+            fontFamily:style.fontFamily,fontSize:style.fontSize,fontWeight:style.fontWeight,
+            color:row.ariaSelected==='true'?'inherit':style.color,backgroundColor:'transparent'
+        });
+        if (account) {
+            if (row.closest('[role="menu"]')) button.setAttribute('role','menuitem');
+            const mark=document.createElement('img');
+            mark.alt=''; mark.width=mark.height=16; mark.src=appMark;
+            button.append(mark);
+        }
+        button.append('Petal 設定');
+        button.onmouseenter=()=>button.style.backgroundColor='rgba(127,127,145,.15)';
+        button.onmouseleave=()=>button.style.backgroundColor='transparent';
+        // Keep the original Asana settings dialog or account menu intact underneath Petal.
+        button.onpointerdown=button.onmousedown=e=>e.stopPropagation();
+        button.onkeydown=e=>{ if (e.key==='Enter' || e.key===' ') e.stopPropagation(); };
+        button.onclick=e=>{
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.isTrusted || location.origin==='https://tests.petal.invalid')
+                window.chrome.webview.postMessage('petal.settings');
+        };
+        row.insertAdjacentElement('afterend',button);
+        return button;
+    }
+    function decorateSettings() {
+        // Match the neighbouring rows too. A project menu or a task can also say "設定".
+        const keep=new Set();
+        const label=node=>(node.textContent.trim() || node.getAttribute('aria-label') || '').trim();
+        const surfaces='[role="menu"],[role="tablist"],[role="dialog"],.AbstractMenu,.Menu,.Modal,'+
+            '.UserMenu,.AccountMenu,.ProfileMenu,.UserSettingsDialog,.UserSettingsModal,'+
+            '.Popover,.ModalContent,[class*="UserSettings-"],[class*="SettingsDialog-"]';
+        const areas=new Set(document.querySelectorAll(surfaces));
+        // Some popovers only give a role to the interactive items, not the container.
+        for (const item of document.querySelectorAll('[role="menuitem"],[role="tab"],.MenuItem,.BaseMenuItem,.MenuItemBase,.VerticalTab'))
+            if (!item.closest(surfaces) && /^(設定|ハック|settings|hacks)$/i.test(label(item)))
+                areas.add(item.parentElement);
+        for (const area of areas) {
+            if (area.parentElement?.closest(surfaces)) continue;
+            if (!/設定|ハック|settings|hacks/i.test(area.textContent) &&
+                !area.querySelector('[aria-label="設定"],[aria-label="ハック"],[aria-label="settings" i],[aria-label="hacks" i]')) continue;
+            for (let row of area.querySelectorAll('button,a,li,div,span,[role],[tabindex]')) {
+                const text=label(row);
+                const kind=/^(設定|settings)$/i.test(text)?'account':/^(ハック|hacks)$/i.test(text)?'hacks':null;
+                if (!kind || row.closest('[contenteditable="true"]') || !visible(row)) continue;
+                // Asana may wrap the interactive row in a list item or place its label inside a span.
+                while (row.parentElement!==area && label(row.parentElement)===text) row=row.parentElement;
+                const peers=kind==='account'?
+                    /^(プロフィール|別のアカウントを追加|ログアウト|(?:my )?profile|add another account|log out)$/i:
+                    /^(連携|パーソナライズ|メール転送|プロフィール|apps|integrations|personalization|email forwarding|profile)$/i;
+                if (![...row.parentElement.children].some(sibling=>peers.test(label(sibling)))) continue;
+                const next=row.nextElementSibling;
+                keep.add(next?.dataset.petalSettings===kind?next:settingsButton(row,kind));
+            }
+        }
+        document.querySelectorAll('[data-petal-settings]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
+    }
     /*__EFFECTS__*/
     function inspect() {
         timer = undefined;
+        decorateSettings();
         if (showDash) document.querySelectorAll(cards).forEach(decorate);
         decorateComments();
         decorateSendButtons();
@@ -216,4 +287,4 @@
     document.addEventListener('change',refresh,true);
     window.addEventListener('popstate',refresh);
     inspect();
-})(__SHOW_COMMENTS__,__SHOW_DASH__,__ANIMATIONS__,__TRIPLE__,__ROCKET__);
+})(__SHOW_COMMENTS__,__SHOW_DASH__,__ANIMATIONS__,__TRIPLE__,__ROCKET__,__CELEBRATION_COUNT__);

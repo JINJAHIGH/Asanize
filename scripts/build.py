@@ -79,7 +79,7 @@ def build():
     stage.mkdir(parents=True)
     build_native(stage, python, embed_oauth)
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,5,0),prodvers=(0,6,5,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Petal'),StringStruct('ProductName','Petal'),StringStruct('FileVersion','0.6.5'),StringStruct('ProductVersion','0.6.5')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
+    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,6,0),prodvers=(0,6,6,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Petal'),StringStruct('ProductName','Petal'),StringStruct('FileVersion','0.6.6'),StringStruct('ProductVersion','0.6.6')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
     run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Petal',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
          '--version-file', version, '--add-data', str(stage / 'native/Petal.exe') + ';native',
@@ -101,7 +101,7 @@ def build():
         shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.6.5', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
+    metadata = {'version': '0.6.6', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
                 'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
                 'exe_bytes': (package / 'Petal.exe').stat().st_size,
