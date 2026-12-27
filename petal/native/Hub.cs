@@ -137,11 +137,13 @@ internal sealed partial class BrowserForm
                         break;
                     case "settings": SaveSettings(request.settings); break;
                     case "resetSettings":
-                        data.ResetSettings();
+                        data.ResetSettings(request.id);
                         ApplySettings(data.Settings);
-                        session.Notifications.ResetInboxOptions();
-                        if (!Program.TestMode && !session.Startup.Enabled) session.Startup.Set(true);
-                        notice = "設定を初期値に戻しました。";
+                        if (request.id == "all" || request.id == "notifications")
+                            session.Notifications.ResetInboxOptions();
+                        if ((request.id == "all" || request.id == "startup") && !Program.TestMode && !session.Startup.Enabled)
+                            session.Startup.Set(true);
+                        notice = request.id == "all" ? "すべての設定を初期値に戻しました。" : "選んだ設定を初期値に戻しました。";
                         break;
                     case "eraseData":
                         if (request.body != "削除") throw new InvalidOperationException("確認のため「削除」と入力してください。");

@@ -230,6 +230,7 @@ internal static class FeatureTests
         foreach (var item in new[]{"account","hacks"}) {
             await core.ExecuteScriptAsync("petalMenus."+item+".click()");
             var hub = await WaitForPopup(form,field);
+            await WaitFor(view,"petalMenus.closed('"+item+"')","Asana menu remained open: "+item);
             await WaitFor(hub,"current==='settings' && !panel.hidden","Asana menu did not open Petal settings");
             await WaitFor(hub,@"!motion() || (getComputedStyle(panel).animationDelay.split(',').every(t=>parseFloat(t)===.2)
                 && parseFloat(getComputedStyle(byId('backdrop')).animationDuration)===.2)","Blur and popup timing");
@@ -263,6 +264,8 @@ internal static class FeatureTests
         Check(saved.celebrationCount==3 && saved.confirmComplete && saved.detailCompletionOnly,"New settings not persisted");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=rocket]').scrollIntoView({block:'end'})");
         await CaptureSettings(hub,"appearance");
+        await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click();page.querySelector('[data-setting=stories]').click()");
+        await WaitFor(hub,"!pending && !data.inbox.stories","Disable API before selective reset");
         var history = session.Data.History.Count;
         Check(await core.ExecuteScriptAsync(@"(()=>{
             nav.querySelector('[data-page=settings]').click();
@@ -272,12 +275,32 @@ internal static class FeatureTests
             byId('erase-confirm').dispatchEvent(new Event('input'));
             if (byId('proceed').disabled) return false;
             byId('stay').click();
+            byId('reset-settings').scrollIntoView({block:'center'});
             byId('reset-settings').click();
+            if (!resetSheet.open || ask.open || document.activeElement!==byId('cancel-reset') ||
+                [...resetSheet.querySelectorAll('[data-reset]')].map(b=>b.dataset.reset).join(',')!==
+                'all,startup,confirmations,appearance,tabs,dash,comments,notifications,privacy') return false;
+            byId('cancel-reset').click();
+            if (resetSheet.open || pending) return false;
+            byId('reset-settings').click();
+            resetSheet.querySelector('[data-reset=all]').click();
+            if (!ask.open || resetSheet.open || document.activeElement!==byId('stay')) return false;
             byId('stay').click();
-            return !pending && data.settings.confirmComplete;
+            return !pending && !ask.open && data.settings.confirmComplete;
         })()")=="true","Cancel reset / erase");
-        await core.ExecuteScriptAsync("byId('reset-settings').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && data.settings.celebrationCount===5 && data.inbox.stories","Reset settings");
+        await core.ExecuteScriptAsync("byId('reset-settings').click()");
+        await CaptureSettings(hub,"reset-options");
+        await core.ExecuteScriptAsync("resetSheet.querySelector('[data-reset=confirmations]').click()");
+        await WaitFor(hub,"ask.open && !pending && byId('ask-title').textContent.includes('操作の確認') && byId('erase-check').hidden","Reset target confirmation");
+        await CaptureSettings(hub,"reset-confirm");
+        await core.ExecuteScriptAsync("byId('proceed').click()");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && data.settings.detailCompletionOnly && data.settings.celebrationCount===3 && !data.inbox.stories","Reset only confirmations");
+        Check(System.IO.File.Exists(System.IO.Path.Combine(StoragePaths.Open().Settings,"notify-stories.disabled")),"Unrelated reset enabled API");
+        const string reset = "byId('dismiss-notice').click();byId('reset-settings').click();";
+        await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=notifications]').click();byId('proceed').click()");
+        await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && data.settings.detailCompletionOnly && data.settings.celebrationCount===3","Reset only notifications");
+        await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=all]').click();byId('proceed').click()");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && data.settings.celebrationCount===5 && data.inbox.stories","Reset all settings");
         Check(history>0 && session.Data.History.Count==history,"Reset erased browsing history");
         await core.ExecuteScriptAsync("byId('dismiss-notice').click()");
         Program.Log("verify-confirmation-settings-appearance-reset-preserves-history");

@@ -146,6 +146,43 @@
         }
         document.querySelectorAll('[data-petal-comment]').forEach(btn=>{ if (!keep.has(btn)) btn.remove(); });
     }
+    const settingsDialogs='[role="dialog"],dialog,.Modal,.UserSettingsDialog,.UserSettingsModal';
+    function dialogClose(dialog) {
+        // Don't act on a nested dialog, a tab's own controls, or a form's submit button.
+        const candidates=[...dialog.querySelectorAll('button,[role="button"]')].filter(el=>
+            el.closest(settingsDialogs)===dialog && visible(el) &&
+            !el.closest('[role="tabpanel"],[role="tablist"],[role="menu"],[contenteditable="true"]') &&
+            !el.matches(':disabled,[aria-disabled="true"]') && !(el.form && el.type==='submit') &&
+            (el.matches('.Modal-closeButton,.ModalHeader-closeButton,.DialogHeader-closeButton') ||
+                /^(設定を閉じる|close settings)$/i.test(el.ariaLabel || el.title || '') ||
+                (/^(閉じる|close)$/i.test(el.ariaLabel || el.title || '') &&
+                    (el.parentElement===dialog || el.closest('header,[class*="ModalHeader"],[class*="DialogHeader"]')))));
+        return candidates.length===1 ? candidates[0] : null;
+    }
+    let openingSettings=false;
+    function openPageSettings(button,account) {
+        if (openingSettings || !visible(button)) return;
+        openingSettings=true;
+        const surface=button.closest(account?'[role="menu"],.AbstractMenu,.Menu,.UserMenu,.AccountMenu,.ProfileMenu,.Popover':
+            settingsDialogs) || button.parentElement;
+        const close=account ? null : dialogClose(surface);
+        if (close) close.click();
+        else button.dispatchEvent(new KeyboardEvent('keydown',{
+            key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true
+        }));
+        // Wait for Asana's dismissal animation, then allow the underlying page to paint
+        // before the host captures the backdrop. Never retry Escape on a different layer.
+        const deadline=performance.now()+600;
+        function afterDismiss() {
+            if (visible(surface) && getComputedStyle(surface).visibility!=='hidden' && performance.now()<deadline)
+                return requestAnimationFrame(afterDismiss);
+            requestAnimationFrame(()=>{
+                openingSettings=false;
+                window.chrome.webview.postMessage('petal.settings');
+            });
+        }
+        requestAnimationFrame(afterDismiss);
+    }
     function settingsButton(row,kind) {
         const button=document.createElement('button');
         button.type='button';
@@ -169,14 +206,14 @@
         button.append('Petal 設定');
         button.onmouseenter=()=>button.style.backgroundColor='rgba(127,127,145,.15)';
         button.onmouseleave=()=>button.style.backgroundColor='transparent';
-        // Keep the original Asana settings dialog or account menu intact underneath Petal.
+        // Prevent Asana's own selection handler from activating a neighbouring row.
         button.onpointerdown=button.onmousedown=e=>e.stopPropagation();
         button.onkeydown=e=>{ if (e.key==='Enter' || e.key===' ') e.stopPropagation(); };
         button.onclick=e=>{
             e.preventDefault();
             e.stopPropagation();
             if (e.isTrusted || location.origin==='https://tests.petal.invalid')
-                window.chrome.webview.postMessage('petal.settings');
+                openPageSettings(button,account);
         };
         row.insertAdjacentElement('afterend',button);
         return button;

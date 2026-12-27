@@ -248,6 +248,60 @@ internal static class LocalDataTests
         Check(data.Recent(true).Count()==10 && data.Recent(false).Single()==dash.id,"Recent limit");
     }
 
+    static void VerifyResetTargets(string root)
+    {
+        var paths = new StoragePaths(root, "reset", Path.Combine(root,"reset-examples"), null);
+        var data = new LocalData(paths);
+        var comment = data.Save(null,"返信","確認","コメント",true);
+        data.Favorite(comment);
+        data.RecordInsertion(comment);
+        var custom = new Options {
+            homepage="https://app.asana.com/1/2/", startupMode="pages", startupPages=new[]{"https://asana.com/"},
+            autoUpdate=false, tabs=false, vertical=true, compact=false, autoName=false,
+            theme="dark", animations=false, detailCompletionOnly=true, rocket=true, tripleCelebration=true, celebrationCount=2,
+            dashIcon=false, commentIcon=false, privacy=true, windowsNotifications=false, backgroundNotifications=false,
+            markReadOnClick=false, clipboard=false, history=false, developer=true,
+            confirmComplete=true, confirmComment=true, confirmDeleteTask=true, confirmCreateTask=true, confirmRemoveMember=true,
+            confirmRename=true, confirmInvite=true, confirmDash=true, confirmDeleteComment=true
+        };
+        var groups = new[] {
+            "startup autoUpdate homepage startupMode startupPages",
+            "confirmations confirmComplete confirmComment confirmDeleteTask confirmCreateTask confirmRemoveMember confirmRename confirmInvite confirmDash confirmDeleteComment",
+            "appearance theme animations detailCompletionOnly tripleCelebration celebrationCount rocket",
+            "tabs tabs vertical compact autoName",
+            "dash dashIcon", "comments commentIcon",
+            "notifications privacy windowsNotifications backgroundNotifications markReadOnClick",
+            "privacy clipboard history", "all"
+        };
+        var defaults = new Options();
+        var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+        foreach (string group in groups) {
+            var fields = group.Split(' ');
+            string target = fields[0];
+            data.Update(custom);
+            foreach (bool comments in new[]{false,true}) {
+                data.SaveTemplateIcon(comments, DateTime.UtcNow.AddDays(1));
+                data.SetQuickOrder(comments,data.QuickTemplates(comments).Select(t=>t.id).Reverse().ToArray());
+            }
+            Invalid(()=>data.ResetSettings(null),"missing reset target");
+            Invalid(()=>data.ResetSettings("unknown"),"unknown reset target");
+            data.ResetSettings(target);
+            data = new LocalData(paths);
+            foreach (var field in typeof(Options).GetProperties()) {
+                var expected = target=="all" || fields.Skip(1).Contains(field.Name) ? defaults : custom;
+                Check(json.Serialize(field.GetValue(data.Settings,null))==json.Serialize(field.GetValue(expected,null)),
+                    target+" reset: "+field.Name);
+            }
+            foreach (bool comments in new[]{false,true}) {
+                bool reset = target=="all" || target==(comments?"comments":"dash");
+                var deadline = comments ? data.CommentIconHiddenUntil : data.DashIconHiddenUntil;
+                Check(data.HasQuickOrder(comments)!=reset && (deadline==DateTime.MinValue)==reset,target+" order or visibility");
+            }
+            Check(data.Comments.Any(t=>t.id==comment && t.favorite) && data.Recent(true).Contains(comment),
+                target+" erased template, favorite or recent");
+        }
+    }
+
     internal static void Run()
     {
         string root = Path.Combine(Path.GetTempPath(), "Petal-data-" + Guid.NewGuid().ToString("N"));
@@ -261,6 +315,7 @@ internal static class LocalDataTests
             VerifyMigration(root);
             VerifyComments(root);
             VerifyPreferences(root);
+            VerifyResetTargets(root);
             Directory.CreateDirectory(tool);
             var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&

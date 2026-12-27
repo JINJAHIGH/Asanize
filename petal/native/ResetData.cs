@@ -8,14 +8,75 @@ using Microsoft.Web.WebView2.Core;
 
 internal sealed partial class LocalData
 {
-    internal void ResetSettings()
+    internal void ResetSettings(string target)
     {
         RequireStorage();
-        SaveTemplateIcon(true, DateTime.MinValue);
-        SaveTemplateIcon(false, DateTime.MinValue);
-        Write(quickFile, "[]");
-        quickOrder.Clear();
-        Update(new Options());
+        if (preferencesWarning != null && target != "all")
+            throw new InvalidOperationException("現在の設定を読み込めないため、一部だけをリセットできません。");
+
+        var defaults = new Options();
+        var next = Settings.Copy();
+        switch (target) {
+            case "all":
+                next = defaults;
+                SaveTemplateIcon(true, DateTime.MinValue);
+                SaveTemplateIcon(false, DateTime.MinValue);
+                Write(quickFile, "[]");
+                quickOrder.Clear();
+                break;
+            case "startup":
+                next.autoUpdate = defaults.autoUpdate;
+                next.homepage = defaults.homepage;
+                next.startupMode = defaults.startupMode;
+                next.startupPages = defaults.startupPages;
+                break;
+            case "confirmations":
+                next.confirmComplete = defaults.confirmComplete;
+                next.confirmComment = defaults.confirmComment;
+                next.confirmDeleteTask = defaults.confirmDeleteTask;
+                next.confirmCreateTask = defaults.confirmCreateTask;
+                next.confirmRemoveMember = defaults.confirmRemoveMember;
+                next.confirmRename = defaults.confirmRename;
+                next.confirmInvite = defaults.confirmInvite;
+                next.confirmDash = defaults.confirmDash;
+                next.confirmDeleteComment = defaults.confirmDeleteComment;
+                break;
+            case "appearance":
+                next.theme = defaults.theme;
+                next.animations = defaults.animations;
+                next.detailCompletionOnly = defaults.detailCompletionOnly;
+                next.tripleCelebration = defaults.tripleCelebration;
+                next.celebrationCount = defaults.celebrationCount;
+                next.rocket = defaults.rocket;
+                break;
+            case "tabs":
+                next.tabs = defaults.tabs;
+                next.vertical = defaults.vertical;
+                next.compact = defaults.compact;
+                next.autoName = defaults.autoName;
+                break;
+            case "dash":
+            case "comments":
+                bool comments = target == "comments";
+                if (comments) next.commentIcon = defaults.commentIcon;
+                else next.dashIcon = defaults.dashIcon;
+                SaveTemplateIcon(comments, DateTime.MinValue);
+                SetQuickOrder(comments, new string[0]);
+                break;
+            case "notifications":
+                next.windowsNotifications = defaults.windowsNotifications;
+                next.backgroundNotifications = defaults.backgroundNotifications;
+                next.markReadOnClick = defaults.markReadOnClick;
+                next.privacy = defaults.privacy;
+                break;
+            case "privacy":
+                next.history = defaults.history;
+                next.clipboard = defaults.clipboard;
+                break;
+            default:
+                throw new InvalidOperationException("リセットする項目を選んでください。");
+        }
+        Update(next);
     }
 
     // Only the browser tree belongs exclusively to WebView2. The settings root

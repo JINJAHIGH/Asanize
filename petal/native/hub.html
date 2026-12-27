@@ -356,6 +356,20 @@ dialog { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; paddi
 dialog::backdrop { background: #1b253f50; backdrop-filter: blur(2px); }
 dialog p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
 dialog div { display: flex; gap: 9px; justify-content: flex-end; }
+#reset-sheet {
+  width:min(356px,92vw); max-height:92vh; padding:15px; border-radius:30px;
+  border:1px solid color-mix(in srgb,var(--surface) 85%,transparent);
+  background:color-mix(in srgb,var(--surface) 91%,transparent); backdrop-filter:blur(22px);
+}
+#reset-sheet[open] { display:flex; flex-direction:column; gap:12px; }
+#reset-options { display:grid; gap:7px; overflow-y:auto; overscroll-behavior:contain; padding:2px; }
+#reset-sheet button {
+  width:100%; min-height:clamp(37px,5.6vh,44px); padding:7px 12px; border-radius:24px;
+  white-space:normal; font-weight:600; background:color-mix(in srgb,var(--ink) 8%,transparent);
+}
+#reset-sheet #cancel-reset { background:var(--surface); color:var(--accent); box-shadow:0 1px 5px #16223412; }
+#reset-sheet button:is(:hover,:focus-visible),#reset-sheet #cancel-reset:hover { color:var(--accent); background:var(--tint); }
+#reset-sheet button:active { transform:scale(.985); }
 #notice { width:min(560px,90vw); max-height:90vh; }
 #notice-text { user-select:text; font-size:13px; line-height:1.65; overflow-wrap:anywhere; margin:12px 0 20px; }
 #notice-text dl { display:grid; grid-template-columns:minmax(105px,32%) 1fr; margin:0; }
@@ -511,6 +525,10 @@ dialog div { display: flex; gap: 9px; justify-content: flex-end; }
       <h2 id="notice-title"></h2><section id="notice-text"></section>
       <div><button type="button" class="primary" id="dismiss-notice" autofocus>閉じる</button></div>
     </dialog>
+    <dialog id="reset-sheet" aria-label="リセットする項目を選択" closedby="any">
+      <section id="reset-options"></section>
+      <button type="button" id="cancel-reset" autofocus>キャンセル</button>
+    </dialog>
     <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
       <h2 id="ask-title"></h2><p id="ask-text"></p>
       <label id="erase-check" hidden>確認のため「削除」と入力してください<input id="erase-confirm" autocomplete="off" maxlength="8"></label>
@@ -608,13 +626,43 @@ function confirmAction(heading, text, action, confirmed, erase=false) {
   };
   ask.showModal();
 }
+const resetSheet=byId('reset-sheet');
+byId('cancel-reset').onclick=()=>resetSheet.close();
+for (const [id,title,description] of [
+  ['all','すべての設定',
+    '起動、操作の確認、外観、タブ、入力欄のメニュー、通知、プライバシーを初期値に戻します。Windows 起動時の自動起動、履歴の保存、API 通知とクリック時の既読化がオンになり、通知にタスク名と本文が表示されます。\n\nログイン情報、閲覧履歴、テンプレート、定型文、お気に入りは残ります。'],
+  ['startup','起動とホームページ',
+    'Windows へのサインイン時に Petal を起動し、アップデートを自動で確認します。起動時のページ指定と前回のタブの復元を解除し、ホームページを https://app.asana.com/ に戻します。'],
+  ['confirmations','操作の確認',
+    'タスクの完了や削除、コメントの投稿など、9 項目すべての確認をオフにします。次回から Petal の確認画面は表示されません。'],
+  ['appearance','外観と演出',
+    'テーマをシステムに合わせ、アニメーションをオンにします。完了ボタンの表示制限、複数のキャラクター、ロケットの演出はオフになり、キャラクターの数は 5 体に戻ります。'],
+  ['tabs','タブの設定',
+    'タブを横型で表示し、タスク名を優先します。縦型タブの自動折りたたみもオンになります。開いているタブは残ります。'],
+  ['dash','Dash メニュー',
+    'Dash 入力欄にアイコンを再表示し、クイックメニューの並び順を初期値に戻します。テンプレートやお気に入りは残ります。'],
+  ['comments','コメントメニュー',
+    'コメント入力欄にアイコンを再表示し、クイックメニューの並び順を初期値に戻します。定型文やお気に入りは残ります。'],
+  ['notifications','通知の設定',
+    'API 通知、Windows 通知、バックグラウンド通知、クリック時の既読化をオンにします。新着マークの通知と通知のプライバシーモードはオフになり、タスク名と本文が表示されます。API の接続情報は残ります。'],
+  ['privacy','プライバシー設定',
+    '閲覧履歴の保存とクリップボードのリンク提案をオンにします。保存済みの履歴と通知のプライバシーモードは変わりません。']
+]) {
+  const option=button(title+'をリセット','',()=>{
+    resetSheet.close();
+    confirmAction(title+'をリセットしますか？',description,'リセット',()=>send('resetSettings',{id}));
+  });
+  option.dataset.reset=id;
+  byId('reset-options').append(option);
+}
 function resetControls(group,row) {
   const reset=group('リセット');
-  const preferences=button('リセット…','btn',()=>confirmAction('設定をリセットしますか？',
-    '起動、外観、操作の確認、通知、プライバシーの設定とテンプレートの表示順を初期値に戻します。API 通知とクリック時の既読化はオンになります。\n\nログイン情報、閲覧履歴、個人用テンプレート、お気に入りは残ります。',
-    'リセット',()=>send('resetSettings')));
+  const preferences=button('リセット…','btn',()=>{
+    resetSheet.showModal();
+    byId('reset-options').scrollTop=0;
+  });
   preferences.id='reset-settings';
-  row(reset,'settings','indigo','設定のリセット','Petal の設定を初期値に戻します。').append(preferences);
+  row(reset,'settings','indigo','設定のリセット','初期値に戻す項目を選べます。').append(preferences);
   const erase=button('全データを削除…','btn danger',()=>confirmAction('Petal の全データを削除しますか？',
     '全ウィンドウを閉じて、設定、閲覧履歴、個人用テンプレート、お気に入り、この PC のログイン情報、API 接続情報、キャッシュを削除し、Petal を終了します。共有保存先の個人データはほかの PC からも使えなくなります。\n\n元に戻せません。未保存の入力は失われます。Asana 上のデータと共用テンプレートは残ります。',
     '削除して終了',()=>send('eraseData',{body:byId('erase-confirm').value}),true));
