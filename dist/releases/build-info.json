@@ -1,11 +1,11 @@
 {
-  "version": "0.4.7",
+  "version": "0.4.8",
   "webview2_sdk": "1.0.4402.50",
   "architecture": "x64",
   "runtime": "installed Evergreen only",
   "unit_tests": "passed",
   "interactive_tests": "see docs/verification.md; not run by build",
   "icon": "user-supplied mark; see assets/README.md",
-  "exe_bytes": 8879498,
-  "exe_sha256": "76a3440ac336d30cfc8d611e3518a62e6c2cde69b6e782027e34ef80da6e1e9c"
+  "exe_bytes": 8882941,
+  "exe_sha256": "096f7a2a8531e131a3fa1d10c66a6e77bd8d447968261093cf3747a389a68a6c"
 }

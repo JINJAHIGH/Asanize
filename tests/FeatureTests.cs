@@ -104,6 +104,7 @@ internal static class FeatureTests
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
         await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,プライバシー,閲覧履歴,Dash テンプレート,コメント定型文,情報'", "Navigation order");
+        await VerifyLibraryMotion(hub,"settings","comments");
         await core.ExecuteScriptAsync("document.querySelector('.group .btn').click()");
         await WaitFor(hub, "byId('transfer').open && byId('conflicts').hidden", "Export selection");
         await core.ExecuteScriptAsync("byId('cancel-transfer').click();document.querySelectorAll('.group .btn')[1].click()");
@@ -133,6 +134,7 @@ internal static class FeatureTests
                 (state ? "true" : "false") + "'", "Privacy switch did not refresh");
             Check(session.Notifications.Privacy == state && session.Data.Settings.privacy == state, "Privacy state mismatch");
         }
+        await VerifyLibraryMotion(hub,"privacy","templates");
         var originalCount = session.Data.Templates.Count;
         await core.ExecuteScriptAsync("document.querySelector('#nav [data-page=templates]').click()");
         await WaitFor(hub, "byId('nav').hidden && !byId('nav').childElementCount && !byId('back-settings').hidden && byId('heading').textContent==='Dash テンプレート' && document.querySelectorAll('#filters button').length>=4", "Standalone template picker");
@@ -168,6 +170,45 @@ internal static class FeatureTests
         await WaitFor(hub, "!document.querySelector('.visit')", "History clear failed");
         Check(!session.Data.History.Any(),"History remained in test profile");
         Program.Log("verify-hub-privacy-template-save-favorite-edit-cancel-delete");
+    }
+
+    static async Task VerifyLibraryMotion(WebView2 hub, string source, string target)
+    {
+        // Sample the actual dialog across a round trip, after its first entrance has settled.
+        await WaitFor(hub,"!pending && !panel.getAnimations().length", "Panel entrance did not finish");
+        var core = hub.CoreWebView2;
+        await core.ExecuteScriptAsync(@"(() => {
+            const probe = window.motionProbe = {starts:[], resized:false, frames:0, done:false};
+            const {width,height} = panel.getBoundingClientRect();
+            const track = e => { if (e.target === panel) probe.starts.push(e.animationName); };
+            panel.addEventListener('animationstart',track);
+            function sample() {
+                const rect = panel.getBoundingClientRect();
+                if (Math.abs(width-rect.width) > .5 || Math.abs(height-rect.height) > .5) probe.resized=true;
+                probe.frames++;
+                if (!probe.done) requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+            document.querySelector('#nav [data-page=" + target + @"]').click();
+            setTimeout(() => {
+                byId('back-settings').click();
+                setTimeout(() => {
+                    panel.removeEventListener('animationstart',track);
+                    probe.done = true;
+                }, 530);
+            }, 530);
+        })()");
+        await WaitFor(hub, "motionProbe.done", "Library round trip did not finish");
+        string record = await core.ExecuteScriptAsync("motionProbe");
+        Program.Log("verify-library-motion " + source + " " + target + " " + record);
+        Check(await core.ExecuteScriptAsync("motionProbe.frames>1 && !motionProbe.resized && !motionProbe.starts.length")=="true",
+            "Library switch resized or replayed the panel entrance: " + record);
+        await core.ExecuteScriptAsync(@"for (const key of ['comments','templates','comments']) {
+            document.querySelector('#nav [data-page='+key+']').click();
+            byId('back-settings').click();
+        }");
+        Check(await core.ExecuteScriptAsync(@"current==='" + source + @"' && document.activeElement.dataset.page==='comments' &&
+            !panel.getAnimations().length && page.getAnimations().length<=1")=="true","Quick library switches lost focus or stacked animations");
     }
 
     static async Task WaitClosed(BrowserForm form, FieldInfo field)

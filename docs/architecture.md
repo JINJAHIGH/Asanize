@@ -28,6 +28,8 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 画面を開くときの動きは [Animate UI の Dialog](https://animate-ui.com/docs/primitives/base-ui/dialog) を参考にした。背景は460msで5pxまでぼかし、閉じるときにパネルと背景の効果を500msかけて消す。[Tabs](https://animate-ui.com/docs/primitives/base-ui/tabs) と [Switch](https://animate-ui.com/docs/primitives/base-ui/switch) を参考に、選択位置の移動と押したときの伸縮をCSSで行う。`prefers-reduced-motion` が有効なときはアニメーションを省く。テンプレート一覧では登録済みの星を塗りつぶして表示する。未登録の星は選択行、カーソルのある行、キーボードで星にフォーカスしたときだけ表示する。
 
+設定とテンプレート一覧を行き来するときは、外枠の最大サイズを960×635pxでそろえる。プライバシーから開く場合は、縦に長い設定項目に合わせた最大692pxの高さを維持する。初回の表示演出を再生し直さず、本文の不透明度だけを150msかけて変える。連続操作では進行中のフェードをそのまま使う。設定に戻るときは、開いた一覧に対応するメニュー項目にフォーカスを戻す。
+
 専用画面からの要求は送信元のWebView2、ページとメッセージの両方の `about:blank`、データ長、操作の種類を確認して処理する。履歴を開く要求は保存済みリンクとの一致、テンプレートの挿入は登録済みIDとの一致も検査する。通常のAsanaタブは設定画面の操作を呼び出せない。
 
 ### 基本・外観・プライバシー・情報

@@ -78,14 +78,13 @@ body.leaving #veil { pointer-events:none; }
   #panel { animation: reveal .15s ease-out, settle .24s cubic-bezier(.2,.78,.28,1.07); }
 }
 #panel {
-  width: min(870px, calc(100vw - 60px)); height: min(590px, calc(100vh - 62px));
+  width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px));
   display: grid; grid-template-columns: 188px minmax(0,1fr); grid-template-rows: minmax(0,1fr);
   overflow: hidden; border-radius: 21px; border: 1px solid #ffffffcd;
   box-shadow: 0 1px 1px #1520331a, 0 8px 26px #101a3329, 0 26px 76px #101a3345;
   background: #f9fafce6; position: relative; isolation: isolate;
 }
 
-#panel[data-page="templates"] { width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px)); }
 #rail {
   display: flex; flex-direction: column; gap: 15px; border-right: 1px solid #25385a1a;
   background: linear-gradient(150deg, #fcfcffd9 0%, #e9eff886 54%, #f0edfa99 100%); padding: 21px 12px 15px;
@@ -129,10 +128,6 @@ body.leaving #veil { pointer-events:none; }
 #filters .filter[aria-pressed=true] { color:#4937ac; background:#e3dffd; }
 #filters .filter[aria-pressed=true] small { color:inherit; }
 #panel[data-page=templates] .selected .template-title strong { color:#4734ac; }
-@keyframes switch-panel { from { opacity:.45; transform:translateY(6px) scale(.985); } }
-@media(prefers-reduced-motion:no-preference) {
-  body:not(.leaving) #panel.switching { animation:switch-panel .21s ease-out; }
-}
 .rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
 .nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
@@ -164,7 +159,7 @@ body.leaving #veil { pointer-events:none; }
 .setting .text { flex: 1; min-width: 0; }
 .setting .text p:first-child { font-weight: 600; }
 .setting .muted { margin-top: 1px; }
-#panel[data-page=privacy] { height:min(692px, calc(100vh - 40px)); }
+#panel.tall { height:min(692px, calc(100vh - 40px)); }
 #panel[data-page=privacy] .setting { padding-block:8px; min-height:56px; }
 #panel[data-page=privacy] .page-scroll h3:not(:first-child) { margin-top:14px; }
 .notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 12px 44px; }
@@ -457,9 +452,6 @@ function closePanel() { if (pending!=='insert') leaveEditor(dismiss); }
 byId('template-emblem').append(icon('layer-group'));
 byId('back-settings').prepend(icon('arrow-left'));
 byId('back-settings').onclick=()=>leaveEditor(()=>display(returnPage));
-panel.addEventListener('animationend',e=>{
-  if(e.animationName==='switch-panel') panel.classList.remove('switching');
-});
 byId('close').append(icon('close'));
 byId('close').onclick = closePanel;
 byId('veil').addEventListener('click', e => { if (e.target === e.currentTarget) closePanel(); });
@@ -476,7 +468,8 @@ document.addEventListener('keydown', e => {
 function display(key) {
   showError('');
   const library=isLibrary(key);
-  const switching=current && isLibrary(current)!==library;
+  const previous=current;
+  const switching=previous && isLibrary(previous)!==library;
   if (switching && library) {
     returnPage=current;
     scope='all';
@@ -484,8 +477,9 @@ function display(key) {
   }
   current = key;
   panel.dataset.page = library?'templates':current;
+  // Keep the taller privacy dialog when opening a library from that page.
+  panel.classList.toggle('tall',(library ? returnPage : key)==='privacy');
   panel.classList.remove('editing');
-  if (switching) panel.classList.add('switching');
   byId('heading').textContent = headings[current];
   const nav = byId('nav');
   nav.hidden=library;
@@ -510,7 +504,12 @@ function display(key) {
   if (current === 'history') historyPage();
   if (library) templatePage();
   if (switching) {
-    const focus=library?page.querySelector('.search input'):nav.querySelector('[data-page=templates]');
+    // Keep the dialog's entrance animation intact. Reuse an unfinished fade
+    // on rapid navigation instead of flashing or stacking another one.
+    if (matchMedia('(prefers-reduced-motion:no-preference)').matches &&
+        !panel.getAnimations().length && !page.getAnimations().length)
+      page.animate([{opacity:.72},{opacity:1}],{duration:150,easing:'ease-out'});
+    const focus=library?page.querySelector('.search input'):nav.querySelector('[data-page='+previous+']');
     focus?.focus({preventScroll:true});
   }
 }
@@ -682,8 +681,13 @@ function historyPage() {
   page.append(list);
   update(historyTerm);
 }
-function categories() {
-  return [...new Set(libraryItems().map(t=>t.category))].sort((a,b)=>a.localeCompare(b, 'ja'));
+function categoryCounts() {
+  const counts = new Map();
+  for (const item of libraryItems()) counts.set(item.category,(counts.get(item.category) || 0)+1);
+  return counts;
+}
+function categories(counts=categoryCounts()) {
+  return [...counts.keys()].sort((a,b)=>a.localeCompare(b, 'ja'));
 }
 function matches(item, filter) {
   switch (filter) {
@@ -696,12 +700,13 @@ function matches(item, filter) {
   }
 }
 function templateFilters() {
+  const counts = categoryCounts();
   const options = [
     ['all','すべて','templates'],['favorite','お気に入り','star'],
     ['recent','最近使ったもの','history'],
     ['quick','上位5件を編集','layer-group'],
     ['shared','共用','shared'],['personal','個人用','personal'],
-    ...categories().map(key=>['category:'+key,key,'folder'])
+    ...categories(counts).map(key=>['category:'+key,key,'folder'])
   ];
   if (!options.some(([key])=>key===scope)) scope='all';
   filters.replaceChildren(element('p','section-label','ライブラリ'));
@@ -714,7 +719,8 @@ function templateFilters() {
       updateTemplates();
     },glyph);
     el.dataset.scope=key;
-    const count = key==='quick' ? quickIds().length : libraryItems().filter(t=>matches(t,key)).length;
+    const count = key.startsWith('category:') ? counts.get(label) :
+      key==='quick' ? quickIds().length : libraryItems().filter(t=>matches(t,key)).length;
     el.setAttribute('aria-pressed',String(scope===key));
     el.title = label;
     el.append(element('span','truncate',label),element('small','',String(count)));
@@ -857,7 +863,7 @@ function updateTemplates() {
     if (item===active) activeRow=row;
   }
   selectTemplate(active, activeRow);
-  activeRow.scrollIntoView({block:'nearest'});
+  if (active !== items[0]) activeRow.scrollIntoView({block:'nearest'});
 }
 function selectTemplate(item,row) {
   selected = item.id;
