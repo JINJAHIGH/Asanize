@@ -292,9 +292,10 @@ internal sealed partial class BrowserForm
             AddHideDuration(hide, comments, "1時間", 60);
             AddHideDuration(hide, comments, "無期限", null);
             menu.Items.Add(hide);
-        } else AddQuickComments(menu, target);
+        } else AddQuickTemplates(menu, target, comments);
         string label = comments ? "コメント定型文を表示" : "Dashテンプレートを表示";
-        var more = new ToolStripMenuItem(context ? label : "すべての定型文  ▼") {
+        string all = comments ? "すべての定型文  ▼" : "すべてのテンプレート  ▼";
+        var more = new ToolStripMenuItem(context ? label : all) {
             Tag = !context ? "more" : comments ? "text" : "layer-group"
         };
         more.Click += delegate {
@@ -320,16 +321,16 @@ internal sealed partial class BrowserForm
         hide.DropDownItems.Add(choice);
     }
 
-    void AddQuickComments(ContextMenuStrip menu, BrowserTab target)
+    void AddQuickTemplates(ContextMenuStrip menu, BrowserTab target, bool comments)
     {
-        foreach (var item in session.Data.QuickComments()) {
+        foreach (var item in session.Data.QuickTemplates(comments)) {
             string title = item.title.Length > 32 ? item.title.Substring(0, Char.IsHighSurrogate(item.title[31]) ? 31 : 32) + "…" : item.title;
-            var row = new ToolStripMenuItem(title.Replace("&", "&&")) { Tag = item.favorite ? "starFilled" : "text", AccessibleName = item.title };
+            var row = new ToolStripMenuItem(title.Replace("&", "&&")) { Tag = item.favorite ? "starFilled" : comments ? "text" : "layer-group", AccessibleName = item.title };
             row.Click += async delegate {
                 if (hubView != null || closing || IsDisposed) return;
-                var current = session.Data.Comments.FirstOrDefault(t => t.id == item.id && t.body == item.body);
-                string error = await PasteTemplate(target, current, true);
-                if (error != null && !closing && !IsDisposed) MessageBox.Show(this, error, "コメント定型文");
+                var current = session.Data.Library(comments).FirstOrDefault(t => t.id == item.id && t.body == item.body);
+                string error = await PasteTemplate(target, current, comments);
+                if (error != null && !closing && !IsDisposed) MessageBox.Show(this, error, comments ? "コメント定型文" : "Dashテンプレート");
             };
             menu.Items.Add(row);
         }

@@ -100,12 +100,13 @@ internal sealed partial class BrowserForm
                 if (!Live(tab) || !NotificationBridge.Trusted(core.Source) || !NotificationBridge.Trusted(args.Source)) return;
                 string signal = args.WebMessageAsJson;
                 if (signal == "\"awa.task\"") { ReadTask(tab); return; }
-                bool comments, context = false;
+                bool comments, context = false, quick = false;
                 switch (signal) {
                     case "\"awa.templates\"": comments = false; break;
                     case "\"awa.dashMenu\"": comments = false; context = true; break;
-                    case "\"awa.comments\"":
-                    case "\"awa.quick\"": comments = true; break;
+                    case "\"awa.dashQuick\"": comments = false; quick = true; break;
+                    case "\"awa.comments\"": comments = true; break;
+                    case "\"awa.quick\"": comments = true; quick = true; break;
                     case "\"awa.commentMenu\"": comments = true; context = true; break;
                     default: return;
                 }
@@ -117,7 +118,7 @@ internal sealed partial class BrowserForm
                     !tab.Owner.Visible || tab.Owner.selected != tab) return;
                 var owner = tab.Owner;
                 if (!(comments ? owner.session.CommentIconVisible : owner.session.DashIconVisible)) return;
-                if (context || signal == "\"awa.quick\"") owner.ShowTemplateMenu(tab, anchor, comments, context);
+                if (context || quick) owner.ShowTemplateMenu(tab, anchor, comments, context);
                 else owner.ShowHub(comments ? "comments" : "templates", tab);
             } catch (Exception e) { Program.Log("page-tools " + e.GetType().Name); }
         };

@@ -138,8 +138,14 @@ internal static class LocalDataTests
         data = new LocalData(paths);
         Check(data.Recent(true).SequenceEqual(new[]{id,shared.id}) &&
             data.Recent(false).Single()==dash.id,"Independent recent lists");
-        var quick = data.QuickComments().ToList();
+        var quick = data.QuickTemplates(true).ToList();
         Check(quick.Count==5 && quick[0].id==shared.id && quick[1].id==id,"Favorite then recent");
+        var pinned = data.Templates.Last();
+        data.Favorite(pinned.id);
+        var dashQuick = data.QuickTemplates(false).ToList();
+        Check(dashQuick.Count==5 && dashQuick[0].id==pinned.id && dashQuick[1].id==dash.id &&
+            dashQuick.All(t=>data.Templates.Contains(t)) && data.QuickTemplates(true).SequenceEqual(quick),
+            "Dash quick ranking and comment isolation");
         var copy = new LocalData(new StoragePaths(root, "second", paths.Shared, null));
         var scope = new TransferScope {templates=true, favorites=true};
         var file = Path.Combine(root, "comments.json");
@@ -177,7 +183,7 @@ internal static class LocalDataTests
                   !data.Settings.vertical && !data.Settings.compact && !data.Settings.privacy, "defaults");
             Directory.CreateDirectory(defaults);
             data.ReloadTemplates();
-            Check(data.Templates.Count == 0, "explicit empty directory must remain empty");
+            Check(data.Templates.Count == 0 && !data.QuickTemplates(false).Any(), "explicit empty directory must remain empty");
 
             const string sharedText = "# 進捗\r\n<!-- category: 調査 -->\r\n\r\n## 確認\r\n- 現在のタスク";
             File.WriteAllText(file, sharedText, Encoding.UTF8);

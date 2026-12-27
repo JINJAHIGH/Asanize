@@ -387,9 +387,9 @@ internal sealed partial class LocalData
         SaveRecent();
     }
 
-    internal IEnumerable<PromptTemplate> QuickComments()
+    internal IEnumerable<PromptTemplate> QuickTemplates(bool comments)
     {
-        return Comments.OrderByDescending(t => t.favorite)
+        return Library(comments).OrderByDescending(t => t.favorite)
             .ThenBy(t => recent.Contains(t.id) ? recent.IndexOf(t.id) : Int32.MaxValue)
             .ThenBy(t => t.shared).Take(5);
     }

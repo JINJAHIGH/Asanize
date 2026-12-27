@@ -177,16 +177,16 @@ internal static class FeatureTests
         if(hub!=null) throw new Exception("Picker still open " + await hub.CoreWebView2.ExecuteScriptAsync("[current,pending,byId('alert').textContent]"));
     }
 
-    static async Task<System.Windows.Forms.ContextMenuStrip> OpenQuick(BrowserForm form, WebView2 view, string icon = null)
+    static async Task<System.Windows.Forms.ContextMenuStrip> OpenTemplateMenu(BrowserForm form, WebView2 view, string icon, bool context = false)
     {
         var field=typeof(BrowserForm).GetField("quickMenu",BindingFlags.NonPublic|BindingFlags.Instance);
-        if (icon != null) {
+        if (context) {
             Check(await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
                 const fire=el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
                 return fire(document.querySelector('.CopilotInputObjectiveCard-input')) && fire(document.querySelector('#reply')) &&
                     !fire(document.querySelector('[data-awa-" + icon + @"] img'));
             })()")=="true","Only the template icon should suppress the context menu");
-        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-comment]').click()");
+        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-awa-"+icon+"]').click()");
         for (int i=0;i<60;i++) {
             await Task.Delay(40);
             var menu=field.GetValue(form) as System.Windows.Forms.ContextMenuStrip;
@@ -201,7 +201,7 @@ internal static class FeatureTests
         string page=comments?"comments":"templates";
         string insert=comments?"コメントに挿入":"Dash に挿入";
         string other=comments?"dash":"comment";
-        var menu=await OpenQuick(form,tab.View,icon);
+        var menu=await OpenTemplateMenu(form,tab.View,icon,true);
         Check(menu.Items.Count==2 && menu.Items[0].Text=="非表示" &&
             menu.Items[1].Text==(comments?"コメント定型文を表示":"Dashテンプレートを表示"),icon+" context menu");
         menu.Items[1].PerformClick(); menu.Close();
@@ -211,7 +211,7 @@ internal static class FeatureTests
         await WaitClosed(form,field);
 
         foreach (int minutes in new[]{1,60,0}) {
-            menu=await OpenQuick(form,tab.View,icon);
+            menu=await OpenTemplateMenu(form,tab.View,icon,true);
             var hide=(System.Windows.Forms.ToolStripMenuItem)menu.Items[0];
             Check(hide.DropDownItems.Cast<System.Windows.Forms.ToolStripItem>().Select(i=>i.Text)
                 .SequenceEqual(new[]{"1分","1時間","無期限"}),"Hide durations");
@@ -272,14 +272,14 @@ internal static class FeatureTests
         await VerifyTemplateMenu(form,session,tab,field,true);
         await VerifyTemplateMenu(form,session,tab,field,false);
         await core.ExecuteScriptAsync("document.querySelector('#reply').focus();document.querySelector('#reply').setSelectionRange(1,3)");
-        var menu=await OpenQuick(form,tab.View);
+        var menu=await OpenTemplateMenu(form,tab.View,"comment");
         Check(menu.Items.Count==6 && menu.Items[5].Text.Contains("すべて"),"Quick menu size");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("wrong"))=="false","Dash inserted into comment");
         menu.Items[0].PerformClick(); menu.Close();
         await WaitFor(tab.View,"/^a.+d$/.test(document.querySelector('#reply').value) && !document.querySelector('#reply').value.includes('bc')","Selection replacement");
         for(int i=0;i<30 && !session.Data.Recent(true).Any();i++) await Task.Delay(30);
         Check(session.Data.Recent(true).Any(),"Quick insertion not recorded");
-        menu=await OpenQuick(form,tab.View);
+        menu=await OpenTemplateMenu(form,tab.View,"comment");
         menu.Items[5].PerformClick(); menu.Close();
         var hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='comments' && document.querySelector('.actions .primary')?.textContent==='コメントに挿入'","Arrow picker missing");
@@ -313,14 +313,32 @@ internal static class FeatureTests
         session.Data.Delete(comment);
         await core.ExecuteScriptAsync("history.back()");
         await WaitFor(tab.View,"location.pathname==='/tabs.html'","Unable to restore test URL");
-        await core.ExecuteScriptAsync("document.querySelector('[data-awa-dash]').click()");
+        menu=await OpenTemplateMenu(form,tab.View,"dash");
+        var dashItems=session.Data.QuickTemplates(false).ToList();
+        Check(menu.Items.Count==6 && menu.Items[5].Text=="すべてのテンプレート  ▼" &&
+            menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Take(5).Select(i=>i.AccessibleName)
+                .SequenceEqual(dashItems.Select(t=>t.title)),"Dash quick menu contents");
+        var commentRecent=session.Data.Recent(true).ToArray();
+        Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("wrong",true))=="false","Comment inserted into Dash");
+        menu.Items[1].PerformClick(); menu.Close();
+        await WaitFor(tab.View,"document.querySelector('.CopilotInputObjectiveCard-input').innerText.length>10 && document.querySelector('#reply').value==='changed'","Dash quick paste isolation");
+        for(int i=0;i<40 && session.Data.Recent(false).FirstOrDefault()!=dashItems[1].id;i++) await Task.Delay(30);
+        Check(session.Data.Recent(false).First()==dashItems[1].id && session.Data.Recent(true).SequenceEqual(commentRecent),"Wrong quick history");
+        menu=await OpenTemplateMenu(form,tab.View,"dash");
+        Check(menu.Items[0].AccessibleName==dashItems[1].title,"Dash quick ordering after insertion");
+        menu.Items[5].PerformClick(); menu.Close();
+        hub=await WaitForPopup(form,field);
+        await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')?.textContent==='Dash に挿入'","Dash arrow picker missing");
+        await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
+        await WaitClosed(form,field);
+        await core.ExecuteScriptAsync("document.querySelector('[data-awa-dash]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))");
         hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')","Dash target");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
         await WaitClosed(form,field);
         Check(session.Data.Recent(false).First()==session.Data.Templates.First().id,"Dash recent order");
         await WaitFor(tab.View,"document.querySelector('.CopilotInputObjectiveCard-input').innerText.length>10 && document.querySelector('#reply').value==='changed'","Dash paste isolation");
-        Program.Log("verify-comment-quick-ctrl-variables-stale-dash-recents");
+        Program.Log("verify-comment-quick-ctrl-variables-stale-dash-quick-arrow-ctrl-recents");
     }
 
     internal static async Task Verify(BrowserForm form, AppSession session)

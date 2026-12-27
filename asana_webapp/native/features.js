@@ -77,9 +77,10 @@
         btn.type = 'button';
         if (comments) btn.dataset.awaComment='templates';
         else btn.dataset.awaDash='templates';
-        btn.title = comments ? 'コメント定型文（Ctrl+クリックで一覧、右クリックでメニュー）' : 'Dashテンプレート（右クリックでメニュー）';
-        btn.setAttribute('aria-label', comments ? 'コメント定型文' : btn.title);
-        btn.setAttribute('aria-haspopup',comments?'menu':'dialog');
+        const label = comments ? 'コメント定型文' : 'Dashテンプレート';
+        btn.title = label+'（Ctrl+クリックで一覧、右クリックでメニュー）';
+        btn.setAttribute('aria-label',label);
+        btn.setAttribute('aria-haspopup','menu');
         const size = comments ? Math.max(24,Math.min(32,at.offsetHeight)) : at.offsetWidth || 28;
         const glyph = comments ? 17 : Math.round(at.querySelector('svg')?.getBoundingClientRect().width || 16);
         Object.assign(btn.style,{display:'inline-flex',flex:'0 0 auto',alignItems:'center',justifyContent:'center',
@@ -96,7 +97,9 @@
             e.stopPropagation();
             if (e.isTrusted || location.origin==='https://tests.asana-wa.invalid') begin(btn,comments,signal);
         }
-        btn.addEventListener('click', e=>invoke(e,comments ? (e.ctrlKey?'awa.comments':'awa.quick') : 'awa.templates'));
+        const quick = comments ? 'awa.quick' : 'awa.dashQuick';
+        const full = comments ? 'awa.comments' : 'awa.templates';
+        btn.addEventListener('click', e=>invoke(e,e.ctrlKey ? full : quick));
         btn.addEventListener('contextmenu', e=>invoke(e,comments?'awa.commentMenu':'awa.dashMenu'));
         at.insertAdjacentElement('afterend',btn);
     }
