@@ -82,11 +82,14 @@ internal sealed class OAuthWindow : Form
     readonly Panel manual = new Panel { Dock = DockStyle.Bottom, Height = 40, Visible = false };
     readonly TextBox codeBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true, MaxLength = 2048 };
 
-    OAuthWindow(OAuthRequest flow)
+    internal OAuthWindow(OAuthRequest flow)
     {
         request = flow;
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("oauth.js"))
         using (var reader = new StreamReader(stream)) inspect = reader.ReadToEnd();
+        var windowIcon = AppSession.LoadAppIcon();
+        Icon = windowIcon;
+        Disposed += delegate { check.Dispose(); windowIcon.Dispose(); };
         Text = "Asana への接続";
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(640, 720);
@@ -113,15 +116,13 @@ internal sealed class OAuthWindow : Form
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel))
         using (deadline.Token.Register(() => form.result.TrySetCanceled())) {
             deadline.CancelAfter(TimeSpan.FromMinutes(10));
-            try {
-                var handle = form.Handle;
-                var init = form.browser.EnsureCoreWebView2Async(env);
-                if (await Task.WhenAny(init, Task.Delay(30000, cancel)) != init) throw new ApiFailure("認証画面を準備できません");
-                await init;
-                cancel.ThrowIfCancellationRequested();
-                form.Start();
-                return await form.result.Task;
-            } finally { form.check.Dispose(); }
+            var handle = form.Handle;
+            var init = form.browser.EnsureCoreWebView2Async(env);
+            if (await Task.WhenAny(init, Task.Delay(30000, cancel)) != init) throw new ApiFailure("認証画面を準備できません");
+            await init;
+            cancel.ThrowIfCancellationRequested();
+            form.Start();
+            return await form.result.Task;
         }
     }
 

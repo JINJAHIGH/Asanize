@@ -49,6 +49,9 @@ internal sealed class NotificationBridge : IDisposable
     Action<string> openNotice;
     ApiNotifications api;
     bool disconnected;
+    internal event Action ApiConnectionChanged;
+    internal bool NeedsReconnect { get { return api != null && api.NeedsReconnect; } }
+    internal bool Reconnecting { get { return api != null && api.Reconnecting; } }
     internal string ApiStatus { get { return api == null ? (Program.TestMode ? "試験モード・外部通信なし" : "準備中") : api.Status; } }
 
     internal void StartApi(CoreWebView2Environment environment, Action<string> open)
@@ -61,11 +64,30 @@ internal sealed class NotificationBridge : IDisposable
 
     void ConnectApi(bool manual)
     {
-        if (apiEnvironment == null || (api != null && !disconnected && api.RateLimited)) return;
-        if (api != null) api.Dispose();
-        api = ApiNotifications.Create(apiEnvironment, DeliverApi);
-        disconnected = false;
+        if (api == null || disconnected) {
+            if (apiEnvironment == null) return;
+            AttachApi(ApiNotifications.Create(apiEnvironment, DeliverApi));
+        }
+        if (api.RateLimited || api.Reconnecting) return;
         api.Start(storiesEnabled, manual);
+    }
+
+    internal void AttachApi(ApiNotifications service)
+    {
+        if (api != null) {
+            api.ConnectionChanged -= ReportApiConnection;
+            api.Dispose();
+        }
+        api = service;
+        disconnected = false;
+        if (api != null) api.ConnectionChanged += ReportApiConnection;
+        ReportApiConnection();
+    }
+
+    void ReportApiConnection()
+    {
+        var changed = ApiConnectionChanged;
+        if (changed != null) changed();
     }
 
     internal void RetryApi() { ConnectApi(true); }
@@ -110,12 +132,14 @@ internal sealed class NotificationBridge : IDisposable
     {
         Submit(new Item(), "Asana WebApp " + version, "新しいバージョンがあります。設定の「Asana WebAppについて」をご確認ください。", true, false, false);
     }
+    // Keep the saved preference intact while API notifications take priority.
+    internal bool UnreadActive { get { return unreadEnabled && !storiesEnabled; } }
     internal bool UnreadEnabled
     {
         get { return unreadEnabled; }
         set {
             unreadEnabled = value;
-            if (!value) foreach (string key in inboxes.Keys) CancelUnread(key);
+            if (!value) StopUnread();
         }
     }
 
@@ -136,7 +160,7 @@ internal sealed class NotificationBridge : IDisposable
                 if (inbox.Pending.Value > DateTime.UtcNow) { debounce.Start(); continue; }
                 inbox.Pending = null;
                 var source = inbox.Marked.FirstOrDefault(IsLive);
-                if (source != null && UnreadEnabled && !inbox.RecentWeb)
+                if (source != null && UnreadActive && !inbox.RecentWeb)
                     Submit(new Item { Tab = source, Workspace = pair.Key }, "Asana の受信トレイ",
                         "新着マークが付きました。クリックして受信トレイを確認してください。", false, false, false);
             }
@@ -174,10 +198,12 @@ internal sealed class NotificationBridge : IDisposable
     {
         bool stories = id == "stories";
         if (!stories && id != "unread") throw new InvalidOperationException("通知の種類を確認してください。");
+        if (!stories && storiesEnabled) return;
         if ((stories ? storiesEnabled : UnreadEnabled) == enable) return;
         if (enable) {
             string prompt = stories
                 ? "OAuthで接続した本人の全ワークスペースを順番に確認し、新しい未読通知を表示します。\n" +
+                  "API経由の通知取得がオンの間は、新着マーク通知を休止します。\n" +
                   "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。\n" +
                   "プライバシーモードがオフの場合、Windowsの履歴やロック画面にタスク名と本文が表示されることがあります。"
                 : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
@@ -206,6 +232,7 @@ internal sealed class NotificationBridge : IDisposable
     void SetStoriesEnabled(bool enable)
     {
         storiesEnabled = enable;
+        if (enable) StopUnread();
         if (enable && disconnected) RetryApi();
         else if (api != null) {
             if (enable) api.Start(true, true);
@@ -296,7 +323,8 @@ internal sealed class NotificationBridge : IDisposable
             "　Windows 送信 " + StorySubmitted + " 件" +
             "\nWeb 通知　受信 " + Received + " 件　Windows 送信 " + Submitted + " 件" +
             (QuietUpdates == 0 ? "" : "（うちバナーなしの更新 " + QuietUpdates + " 件）") +
-            "\n新着マーク　" + (UnreadEnabled ? "有効" : "無効") + "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
+            "\n新着マーク　" + (storiesEnabled ? "休止中（API経由で通知取得がオン）" : UnreadActive ? "有効" : "無効") +
+            "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
             "\n通知クリック " + Clicks + " 件　送信失敗 " + Failures + " 件（直接試験を含む）" +
             (windows.FailureReason == null ? "" : "\n" + windows.FailureReason) +
             "\n\n送信数は Windows への表示要求です。応答不可などでバナーが出ない場合があります。" +
@@ -348,10 +376,16 @@ internal sealed class NotificationBridge : IDisposable
         MarkChanges++;
         if (inbox.Reader != null && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6)
             inbox.Reader.MarkArrived();
-        if (UnreadEnabled && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6) {
-            inbox.Pending = DateTime.UtcNow.AddMilliseconds(storiesEnabled ? 18000 : 2500);
+        if (UnreadActive && !inbox.RecentWeb) {
+            inbox.Pending = DateTime.UtcNow.AddMilliseconds(2500);
             debounce.Start();
         }
+    }
+
+    void StopUnread()
+    {
+        debounce.Stop();
+        foreach (string key in inboxes.Keys.ToArray()) CancelUnread(key);
     }
 
     void CancelUnread(string key)

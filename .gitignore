@@ -1,5 +1,9 @@
 /.venv-build/
 /build/
+/dist/
+/assets/asana.ico
+*.exe
+*.spec
 __pycache__/
 *.pyc
 *.log

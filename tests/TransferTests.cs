@@ -159,6 +159,33 @@ internal static class TransferTests
         await peer.ExecuteScriptAsync("document.title = 'Synthetic task'");
         await Task.Delay(5700); // Allow the initial title baseline to settle before the first transition.
         Check(bridge.UnreadSubmitted == 0, "Neutral titles triggered a notification");
+        // Toggle during the 2.5 second delay. API mode must discard the pending
+        // toast and ignore new marks even if the API is offline in this fixture.
+        var confirm = bridge.ConfirmEnable;
+        bridge.ConfirmEnable = (owner, message) => true;
+        try {
+            bridge.ObserveTitle(tab, "● Pending");
+            bridge.SetInboxOption("stories", true, null);
+            Check(!bridge.UnreadActive && bridge.UnreadEnabled, "API must suspend the unread preference");
+            bridge.SetInboxOption("unread", false, null); // A stale request from another settings window.
+            bridge.SetInboxOption("stories", false, null);
+            await Task.Delay(3100);
+            Check(bridge.UnreadSubmitted == 0, "Queued unread notification was not cancelled");
+            bridge.SetInboxOption("stories", true, null);
+            bridge.ObserveTitle(tab, "Clear");
+            bridge.ObserveTitle(tab, "● During API mode");
+            Check((await bridge.StatusAsync(core.Profile)).Contains("新着マーク　休止中"), "Suspension not reported");
+            bridge.SetInboxOption("stories", false, null);
+            Check(bridge.UnreadActive, "Saved preference lost after disabling API");
+            bridge.ObserveTitle(tab, "● Still marked");
+            await Task.Delay(3100);
+            Check(bridge.UnreadSubmitted == 0 && bridge.ActiveCount == 0, "Stale mark replayed after API switch");
+            bridge.ObserveTitle(tab, "Clear");
+            Program.Log("verify-unread-api-exclusion");
+        } finally {
+            bridge.SetInboxOption("stories", false, null);
+            bridge.ConfirmEnable = confirm;
+        }
         tab.Owner.Hide();
         await core.ExecuteScriptAsync("document.title = '\u25cf Synthetic inbox'");
         await peer.ExecuteScriptAsync("document.title = '\u25cf Synthetic task'");
@@ -400,9 +427,21 @@ internal static class TransferTests
         Program.Log("verify-synthetic-inbox-stories-and-linkless-compact-feed");
     }
 
-    static async Task VerifyOAuth(CoreWebView2 core)
+    static async Task VerifyOAuth(CoreWebView2 core, Icon appIcon)
     {
         var flow = new OAuthRequest("123");
+        // Construct the actual popup without starting authorization or loading a remote page.
+        using (var popup = new OAuthWindow(flow)) {
+            Check(popup.ShowIcon && popup.Icon != null, "OAuth popup icon hidden");
+            using (var expected = appIcon.ToBitmap())
+            using (var actual = popup.Icon.ToBitmap()) {
+                Check(actual.Size == expected.Size, "OAuth popup icon size");
+                for (int y = 0; y < expected.Height; y++)
+                    for (int x = 0; x < expected.Width; x++)
+                        Check(actual.GetPixel(x, y) == expected.GetPixel(x, y), "OAuth popup icon differs from EXE");
+            }
+        }
+        Program.Log("verify-oauth-popup-icon");
         var args = System.Web.HttpUtility.ParseQueryString(new Uri(flow.Url).Query);
         using (var sha = System.Security.Cryptography.SHA256.Create()) {
             var challenge = Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(flow.Verifier)))
@@ -445,13 +484,13 @@ internal static class TransferTests
     {
         InboxDeltaTests.Verify();
         ApiFeedTests.Run();
-        await AsanaApiTests.Run();
         var first = session.Windows.Single();
         Program.Log("verify-start");
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
-        await VerifyOAuth(Tabs(first)[0].View.CoreWebView2);
+        await AsanaApiTests.Run(session);
+        await VerifyOAuth(Tabs(first)[0].View.CoreWebView2, session.Icon);
         LocalDataTests.Run();
         await TabLayoutTests.Verify(first);
         await FeatureTests.Verify(first, session);

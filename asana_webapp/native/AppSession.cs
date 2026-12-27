@@ -32,6 +32,12 @@ internal sealed partial class AppSession : ApplicationContext
     BrowserForm recent;
     int nextTab;
 
+    internal static Icon LoadAppIcon()
+    {
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
+        using (var source = new Icon(stream)) return (Icon)source.Clone();
+    }
+
     internal AppSession()
     {
         var paths = StoragePaths.Open();
@@ -39,8 +45,7 @@ internal sealed partial class AppSession : ApplicationContext
         UiTheme.Apply(Data.Settings);
         restoreEnabled = Data.Settings.startupMode == "restore";
         RefreshTemplateIcons();
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
-        using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
+        Icon = LoadAppIcon();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
         Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();

@@ -912,10 +912,16 @@ function startupSettings(group,row) {
   startup.append(modes,pages);
 }
 function switchValue(key) {
+  if (key==='unread') return data.inbox.unread && !data.inbox.stories;
   if (key==='commentIcon') return data.commentIconVisible;
   if (key==='dashIcon') return data.dashIconVisible;
   if (key==='startup') return data.startup;
   return Object.hasOwn(data.inbox,key) ? data.inbox[key] : data.settings[key];
+}
+function unreadDescription() {
+  return data.inbox.stories
+    ? 'API経由で通知を取得する間は、新着マークの通知を一時停止します。'
+    : '新着マーク（●）が付いたときだけ、本文なしで通知';
 }
 let apiSequence=0;
 function apiTools(parent) {
@@ -1038,7 +1044,7 @@ function settingsPage() {
     return;
   }
   const inbox = group('受信トレイ');
-  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知','新着マーク（●）が付いたときだけ、本文なしで通知');
+  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories);
   toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を1秒ごとに確認。プライバシーモード中は本文を非表示');
   apiTools(inbox);
   const options = group('Windows 通知');
@@ -1416,6 +1422,10 @@ function refreshControls() {
     if (key==='compact') el.disabled=!options.tabs || !options.vertical;
     if (key==='autoName') el.disabled=!options.tabs;
     if (key==='backgroundNotifications') el.disabled=!options.windowsNotifications;
+    if (key==='unread') {
+      el.disabled=data.inbox.stories;
+      el.closest('.setting').querySelector('.muted').textContent=unreadDescription();
+    }
     if (key==='rocket' || key==='tripleCelebration') el.disabled=!options.animations;
   }
   const test=page.querySelector('[data-setting=testNotification]');
@@ -1465,10 +1475,7 @@ host.addEventListener('message', e=>{
       pending=null;
       showError('');
     }
-    for (const key of ['stories','unread']) {
-      const control=page.querySelector('[data-setting='+key+']');
-      if (control) control.setAttribute('aria-checked',String(data.inbox[key]));
-    }
+    if (current==='notifications') refreshControls();
     return;
   }
   if (!next||next.type!=='state') return;

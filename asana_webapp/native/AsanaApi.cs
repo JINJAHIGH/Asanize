@@ -40,7 +40,13 @@ internal sealed class OAuthStore
 
     internal Client ReadClient()
     {
-        var config = Read<Client>(Path.Combine(directory, "client.bin"));
+        Client config;
+        // An embedded client takes precedence over older per-user registrations.
+        using (var stream = typeof(OAuthStore).Assembly.GetManifestResourceStream("oauth-client.json")) {
+            if (stream == null) config = Read<Client>(Path.Combine(directory, "client.bin"));
+            else using (var reader = new StreamReader(stream))
+                config = new JavaScriptSerializer().Deserialize<Client>(reader.ReadToEnd());
+        }
         if (config == null || !Regex.IsMatch(config.clientId ?? "", @"\A[0-9]+\z") ||
             String.IsNullOrWhiteSpace(config.clientSecret)) throw new InvalidDataException();
         return config;
@@ -55,6 +61,7 @@ internal sealed class OAuthStore
 
     internal void Save(Grant grant)
     {
+        Directory.CreateDirectory(directory);
         var bytes = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(grant));
         var encrypted = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
         string tmp = Tokens + "." + Guid.NewGuid().ToString("N");
@@ -66,11 +73,13 @@ internal sealed class OAuthStore
         } finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
 
+    internal void ForgetGrant() { File.Delete(Tokens); }
+
     internal void Disconnect()
     {
         Directory.CreateDirectory(directory);
         File.WriteAllText(Marker, "1");
-        File.Delete(Tokens);
+        ForgetGrant();
     }
 }
 
@@ -109,6 +118,7 @@ internal sealed class AsanaApi : IDisposable
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     internal const string Root = "https://app.asana.com";
     internal DateTime RetryAfter { get; private set; }
+    internal bool GrantRejected { get; private set; }
 
     internal AsanaApi(OAuthStore vault, Func<OAuthRequest, CancellationToken, Task<string>> prompt,
         HttpMessageHandler handler)
@@ -125,6 +135,7 @@ internal sealed class AsanaApi : IDisposable
             if (RetryAfter > DateTime.UtcNow) throw new ApiFailure("APIの利用制限により待機中", 429,
                 (int)Math.Ceiling((RetryAfter - DateTime.UtcNow).TotalSeconds));
             using (var response = await http.SendAsync(request, cancel)) {
+                cancel.ThrowIfCancellationRequested();
                 int code = (int)response.StatusCode;
                 if (code == 429) {
                     var header = response.Headers.RetryAfter;
@@ -181,6 +192,16 @@ internal sealed class AsanaApi : IDisposable
         return next;
     }
 
+    void RejectGrant()
+    {
+        // A remote revocation is not a local opt-out. Never restore this grant on retry.
+        grant = null;
+        GrantRejected = true;
+        try { store.ForgetGrant(); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     internal async Task Connect(bool interactive, CancellationToken cancel)
     {
         await authLock.WaitAsync(cancel);
@@ -197,11 +218,12 @@ internal sealed class AsanaApi : IDisposable
                 try { grant = await Exchange(grant.Refresh, cancel); return; }
                 catch (ApiFailure error) {
                     if (error.Code != 400 && error.Code != 401) throw;
-                    grant = null;
+                    RejectGrant();
                 }
             }
-            if (!interactive) throw new ApiFailure("再認証が必要です。設定から再試行してください", 401);
+            if (!interactive) throw new ApiFailure("Asana APIへの再接続が必要です", 401);
             grant = await Exchange(null, cancel);
+            GrantRejected = false;
         } finally { authLock.Release(); }
     }
 
@@ -214,7 +236,11 @@ internal sealed class AsanaApi : IDisposable
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", used.Access);
             try { return await Send(request, cancel); }
             catch (ApiFailure error) {
-                if (error.Code != 401 || attempt != 0) throw;
+                if (error.Code != 401) throw;
+                if (attempt != 0) {
+                    if (grant == used) RejectGrant();
+                    throw;
+                }
                 if (grant == used) used.Expires = 0;
             }
         }

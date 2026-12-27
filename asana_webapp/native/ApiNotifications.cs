@@ -17,12 +17,15 @@ internal sealed class ApiNotifications : IDisposable
     readonly CancellationTokenSource lifetime = new CancellationTokenSource();
     CancellationTokenSource polling;
     ApiFeed feed;
-    bool busy, enabled, connected, disposed;
+    bool busy, enabled, connected, disposed, awaitingValidation;
     internal bool RateLimited { get { return api.RetryAfter > DateTime.UtcNow; } }
     Task<bool> connecting;
     int failures;
     DateTime resume;
     internal string Status { get; private set; }
+    internal bool NeedsReconnect { get; private set; }
+    internal bool Reconnecting { get; private set; }
+    internal event Action ConnectionChanged;
 
     internal ApiNotifications(OAuthStore vault, AsanaApi service, Action<ApiNotice> send)
     {
@@ -56,16 +59,31 @@ internal sealed class ApiNotifications : IDisposable
     {
         if (disposed || enabled == value) return;
         enabled = value;
+        ResetPolling();
+        if (!connected) return;
+        if (value) {
+            Status = "受信準備中";
+            timer.Start();
+        } else Status = "接続済み・通知取得はオフ";
+    }
+
+    void ResetPolling()
+    {
         feed = null;
+        failures = 0;
+        resume = DateTime.MinValue;
         if (polling != null) { polling.Cancel(); polling.Dispose(); polling = null; }
         timer.Stop();
-        if (value) {
-            polling = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-            if (connected) {
-                Status = "受信準備中";
-                timer.Start();
-            }
-        } else if (connected) Status = "接続済み・通知取得はオフ";
+        if (enabled) polling = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+    }
+
+    void ShowReconnect(bool needed, bool inProgress)
+    {
+        if (NeedsReconnect == needed && Reconnecting == inProgress) return;
+        NeedsReconnect = needed;
+        Reconnecting = inProgress;
+        var changed = ConnectionChanged;
+        if (changed != null) changed();
     }
 
     Task<bool> EnsureConnected()
@@ -77,18 +95,53 @@ internal sealed class ApiNotifications : IDisposable
     async Task<bool> Connect()
     {
         if (disposed) return false;
+        bool prompting = false;
         try {
             if (!connected) Status = "認証中・必要な場合は専用画面でログイン、許可してください";
-            await api.Connect(true, lifetime.Token);
+            try {
+                await api.Connect(false, lifetime.Token);
+            } catch (ApiFailure failure) {
+                if (failure.Code != 401 || disposed) throw;
+                prompting = true;
+            }
+            if (prompting) {
+                connected = false;
+                ResetPolling();
+                if (api.GrantRejected || NeedsReconnect) {
+                    Status = "Asana APIに再接続中です。専用画面でアクセスを許可してください";
+                    ShowReconnect(true, true);
+                }
+                await api.Connect(true, lifetime.Token);
+                awaitingValidation = true;
+            }
             if (disposed) return false;
             if (!connected) Status = enabled ? "受信準備中" : "接続済み・通知取得はオフ";
             connected = true;
             if (enabled) timer.Start();
+            ShowReconnect(false, false);
             return true;
         } catch (Exception error) {
-            if (!disposed) Status = Explain(error);
+            if (!disposed) {
+                Status = Explain(error);
+                if (prompting) ShowReconnect(true, false);
+            }
             return false;
         }
+    }
+
+    async Task<bool> RecoverGrant(bool allowPrompt)
+    {
+        if (disposed || !api.GrantRejected) return false;
+        if (!connected) return connecting != null && !connecting.IsCompleted && await connecting;
+        // Never reopen the popup in a loop when even a new grant is rejected.
+        if (!allowPrompt || awaitingValidation) {
+            connected = false;
+            ResetPolling();
+            Status = "認証を確認できません。Asana APIに再接続してください";
+            ShowReconnect(true, false);
+            return false;
+        }
+        return await EnsureConnected();
     }
 
     static string Explain(Exception error)
@@ -103,17 +156,25 @@ internal sealed class ApiNotifications : IDisposable
     internal async Task<string> TestAccountAsync()
     {
         if (!await EnsureConnected()) return Status;
-        try {
-            var me = await api.Me(lifetime.Token);
-            if (disposed) return "接続解除済み";
-            return "APIテスト成功　" + me.name + "\n" + me.email + "\nユーザーID　" + me.gid;
-        } catch (Exception error) { return Explain(error); }
+        for (int attempt = 0; ; attempt++) {
+            try {
+                var me = await api.Me(lifetime.Token);
+                if (disposed) return "接続解除済み";
+                if (!enabled) awaitingValidation = false;
+                return "APIテスト成功　" + me.name + "\n" + me.email + "\nユーザーID　" + me.gid;
+            } catch (Exception error) {
+                var failure = error as ApiFailure;
+                if (failure == null || failure.Code != 401) return Explain(error);
+            }
+            if (!await RecoverGrant(attempt == 0)) return Status;
+        }
     }
 
     internal async Task Poll()
     {
         if (busy || disposed || !connected || !enabled || DateTime.UtcNow < resume) return;
         busy = true;
+        bool rejected = false;
         var cancel = polling.Token;
         try {
             if (feed == null) {
@@ -129,6 +190,7 @@ internal sealed class ApiNotifications : IDisposable
             string page = await api.Get(path, cancel);
             cancel.ThrowIfCancellationRequested();
             var notices = feed.Accept(page);
+            awaitingValidation = false;
             failures = 0;
             Status = "受信中　最終確認 " + DateTime.Now.ToString("HH:mm:ss");
             foreach (var notice in notices) {
@@ -139,18 +201,15 @@ internal sealed class ApiNotifications : IDisposable
         } catch (Exception error) {
             if (cancel.IsCancellationRequested) return;
             var failure = error as ApiFailure;
-            if (failure != null && failure.Code == 401) {
-                connected = false;
-                feed = null;
-                timer.Stop();
-                Status = Explain(error);
-                return;
+            rejected = failure != null && failure.Code == 401;
+            if (!rejected) {
+                if (feed != null && (failure == null || failure.Code != 429)) feed.Skip();
+                int wait = failure != null && failure.Delay > 0 ? failure.Delay : 1 << Math.Min(++failures, 6);
+                resume = DateTime.UtcNow.AddSeconds(wait);
+                Status = Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss");
             }
-            if (feed != null && (failure == null || failure.Code != 429)) feed.Skip();
-            int wait = failure != null && failure.Delay > 0 ? failure.Delay : 1 << Math.Min(++failures, 6);
-            resume = DateTime.UtcNow.AddSeconds(wait);
-            Status = Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss");
         } finally { busy = false; }
+        if (rejected) await RecoverGrant(true);
     }
 
     internal void Disconnect()
@@ -158,6 +217,7 @@ internal sealed class ApiNotifications : IDisposable
         Dispose();
         try { store.Disconnect(); Status = "接続解除済み"; }
         catch (Exception) { Status = "停止中・このPCの接続情報を削除できませんでした"; }
+        ShowReconnect(false, false);
     }
 
     public void Dispose()

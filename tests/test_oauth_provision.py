@@ -52,7 +52,26 @@ class OAuthBuildTests(unittest.TestCase):
             self.assertNotIn(b'OnlyATestSecret', result.stdout + result.stderr)
             self.assertFalse(output.exists())
 
-    def test_registration_is_optional_and_never_passes_values_as_arguments(self):
+    def test_explicit_oauth_build_requires_real_values_even_with_a_sample_present(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'asana_webapp').mkdir()
+            script = root / 'asana_webapp/release.py'
+            shutil.copyfile(release.__file__, script)
+            output = root / 'paths.public.json'
+            (root / 'sample.build-config.json').write_text(json.dumps(self.sample))
+            path = root / 'build-config.json'
+            for config in [None, self.sample, self.paths, self.merged]:
+                if config:
+                    path.write_text(json.dumps(config))
+                result = subprocess.run([sys.executable, script, '--public-config', output, '--require-oauth'],
+                                        capture_output=True)
+                self.assertNotIn(b'OnlyATestSecret', result.stdout + result.stderr)
+                self.assertEqual(result.returncode == 0, config == self.merged)
+                self.assertEqual(output.exists(), config == self.merged)
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), self.paths)
+
+    def test_only_configured_release_embeds_client_without_passing_values_as_arguments(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)), \
                 patch.object(build, 'run') as run:
             (build.ROOT / 'sample.build-config.json').write_text(json.dumps(self.sample))
@@ -62,12 +81,13 @@ class OAuthBuildTests(unittest.TestCase):
                     path.write_text(json.dumps(config))
                 public, enabled = build.build_settings(build.ROOT)
                 self.assertEqual(public, self.paths)
-                build.provision_oauth(enabled)
-            run.assert_not_called()
+                build.build_native(build.ROOT, 'python', enabled)
+                self.assertNotIn('-EmbedOAuth', run.call_args.args[0])
             path.write_text(json.dumps(self.merged))
-            build.provision_oauth(build.build_settings(build.ROOT)[1])
-            run.assert_called_once_with(['powershell', '-NoProfile', '-NonInteractive', '-File',
-                                         Path(folder) / 'scripts/provision-oauth.ps1'])
+            build.build_native(build.ROOT, 'python', build.build_settings(build.ROOT)[1])
+            run.assert_called_with(['powershell', '-NoProfile', '-File',
+                                    Path(folder) / 'scripts/build-webview2-prototype.ps1',
+                                    '-OutputDirectory', Path(folder) / 'native', '-Python', 'python', '-EmbedOAuth'])
 
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
     def test_current_user_dpapi_rotation_and_failure_does_not_leak_or_overwrite(self):

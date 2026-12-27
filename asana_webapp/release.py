@@ -1,6 +1,7 @@
 """Potion由来の自己完結CMD。実設定を参照せず描画コードを同梱する。"""
 import base64
 import json
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,7 +9,7 @@ PATH_SETTINGS = ('sharedTemplates', 'releaseFolder', 'userDataRoot')
 
 
 def build_settings(root):
-    """Return only embeddable paths and whether local OAuth registration is needed."""
+    """Return path settings and whether the release should embed the OAuth client."""
     path = root / 'build-config.json'
     sample = not path.exists()
     if sample:
@@ -40,7 +41,13 @@ def launcher_text(preview=False, preview_logo=None):
     source = (ROOT / 'asana_webapp/native/Launcher.cs').read_text(encoding='utf-8-sig')
     logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/asana.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
+    # A preview or standalone launcher can be built before the first native build.
+    artwork = ROOT / 'assets/asana.png'
     icon = ROOT / 'assets/asana.ico'
+    generator = ROOT / 'scripts/build-icons.ps1'
+    if artwork.is_file() and (not icon.is_file() or
+                              icon.stat().st_mtime_ns < max(artwork.stat().st_mtime_ns, generator.stat().st_mtime_ns)):
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-File', generator], check=True)
     ico = base64.b64encode(icon.read_bytes()).decode('ascii') if icon.is_file() else ''
     # パスをPowerShellのコード文字列に展開しない。UNCでも作業フォルダ変更は不要。
     header = '''@echo off
@@ -89,7 +96,9 @@ def write_launcher(folder):
 if __name__ == '__main__':
     import sys
     if sys.argv[1:2] == ['--public-config']:
-        public, _ = build_settings(ROOT)
+        public, enabled = build_settings(ROOT)
+        if '--require-oauth' in sys.argv and not enabled:
+            raise SystemExit('OAuthクライアント情報が未設定です。')
         Path(sys.argv[2]).write_text(json.dumps(public, ensure_ascii=False), encoding='utf-8')
     elif '--preview' in sys.argv:
         folder = ROOT / 'build'

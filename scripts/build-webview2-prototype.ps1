@@ -1,12 +1,14 @@
-﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests)
+﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests, [switch]$EmbedOAuth)
 $ErrorActionPreference = 'Stop'
+if ($EmbedOAuth -and $TransferTests) { throw '統合試験には実際のOAuth設定を含められません。' }
 $root = Split-Path $PSScriptRoot -Parent
 $output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-# The source file may contain credentials. Only the projected folder settings
-# can be compiled into the UI host, including for direct and test builds.
+# Keep folder settings separate from the optional release-only OAuth resource.
 $configPath = Join-Path $output 'paths.public.json'
-& $Python (Join-Path $root 'asana_webapp/release.py') --public-config $configPath
+$configArgs = @('--public-config', $configPath)
+if ($EmbedOAuth) { $configArgs += '--require-oauth' }
+& $Python (Join-Path $root 'asana_webapp/release.py') @configArgs
 if ($LASTEXITCODE -ne 0) { throw '配布用のフォルダー設定を生成できませんでした。' }
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
 if (@($config.PSObject.Properties).Count -ne 3) {
@@ -41,6 +43,10 @@ $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.notification-color.png' -f $notificationPng)
 $options += ('/resource:"{0}",build-config.json' -f $configPath)
+if ($EmbedOAuth) {
+    # Compile from the ignored input. No secret in arguments or temporary JSON.
+    $options += ('/resource:"{0}",oauth-client.json' -f (Join-Path $root 'build-config.json'))
+}
 $options += ('/resource:"{0}",fontawesome-icons.json' -f (Join-Path $root 'assets/fontawesome-icons.json'))
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)

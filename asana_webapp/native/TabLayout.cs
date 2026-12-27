@@ -98,6 +98,7 @@ internal sealed partial class BrowserForm
             if (sidebarClock.IsRunning) FinishSidebarMotion();
         }
         BackColor = content.BackColor = UiTheme.Window;
+        SyncApiBanner();
         tabSpace.BackColor = header.BackColor = strip.BackColor = TabButton.Band;
         tabCount.ForeColor = UiTheme.Dark ? UiTheme.Muted : Color.FromArgb(79, 81, 89);
         foreach (var button in new [] { direction, collapse, more, plus }) button.ApplyColors();

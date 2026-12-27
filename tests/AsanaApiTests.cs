@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 internal static class AsanaApiTests
 {
@@ -74,14 +75,14 @@ internal static class AsanaApiTests
         }
 
         internal int Polls;
-        internal void NotificationPage(string rows)
+        internal void NotificationPage(string rows, int status = 200)
         {
             steps.Enqueue((r, content) => {
                 Check(r.Method == HttpMethod.Get && r.RequestUri.AbsoluteUri.StartsWith(
                     "https://app.asana.com/api/1.0/users/me/notifications?workspace=789&") &&
                     r.Headers.Authorization.Parameter == "access-one", "poll destination and token");
                 Polls++;
-                return new HttpResponseMessage(HttpStatusCode.OK) {
+                return new HttpResponseMessage((HttpStatusCode)status) {
                     Content = new StringContent("{\"data\":[" + rows + "]}")
                 };
             });
@@ -105,8 +106,135 @@ internal static class AsanaApiTests
         throw new Exception("Unexpected OAuth prompt");
     }
 
-    internal static async Task Run()
+    static async Task WaitUntil(Func<bool> ready)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!ready() && clock.ElapsedMilliseconds < 3000) await Task.Delay(20);
+    }
+
+    static async Task Reconnection(OAuthStore store, OAuthStore.Grant saved, AppSession session)
+    {
+        var window = session.Windows.Single();
+        var page = TransferTests.Tabs(window).First().View.Parent;
+        var original = page.Bounds;
+        var banner = window.Controls.OfType<Panel>().Single(p => p.AccessibleName == "Asana APIの接続状況");
+        var retry = banner.Controls.OfType<Button>().Single();
+        Check(!banner.Visible, "banner hidden before revocation");
+        var stub = new Stub();
+        var decision = new TaskCompletionSource<string>();
+        int prompts = 0;
+        var updates = new List<string>();
+        using (var notify = new ApiNotifications(store, new AsanaApi(store, (flow, cancel) => {
+            if (++prompts == 1) return decision.Task;
+            stub.Exchange(null, flow.Verifier, Tokens);
+            return Task.FromResult(Code);
+        }, stub), notice => { })) {
+            session.Notifications.AttachApi(notify);
+            notify.ConnectionChanged += delegate {
+                updates.Add(notify.Reconnecting ? "connecting" : notify.NeedsReconnect ? "retry" : "clear");
+            };
+            notify.Start(true, false);
+            stub.Profile("access-one");
+            stub.NotificationPage("", 401);
+            stub.Exchange("refresh-one", null, "private-data", 400);
+            var pending = notify.Poll();
+            await WaitUntil(() => prompts == 1);
+            Check(!pending.IsCompleted && notify.NeedsReconnect && notify.Reconnecting &&
+                store.Load(Id) == null && !store.Disconnected, "revocation pauses polling and starts reauthorization");
+            Check(banner.Visible && !retry.Enabled && banner.Bottom == page.Top && banner.Top == original.Top,
+                "reconnect banner reserves space above page while OAuth is pending");
+            session.Notifications.RetryApi();
+            await notify.Poll();
+            decision.SetResult(null);
+            await pending;
+            await notify.Poll();
+            Check(prompts == 1 && notify.NeedsReconnect && !notify.Reconnecting &&
+                notify.Status.Contains("キャンセル"), "shared prompt, cancellation leaves manual action");
+            Check(banner.Visible && retry.Enabled && retry.Text == "再接続", "retry is available after cancellation");
+            retry.PerformClick();
+            await WaitUntil(() => prompts == 2 && !notify.Reconnecting);
+            Check(prompts == 2 && !banner.Visible, "retry did not reconnect");
+            Check(original == page.Bounds, "retry restores original page layout " + original + " vs " + page.Bounds);
+            notify.SetEnabled(true);
+            stub.Profile("access-one");
+            stub.NotificationPage("");
+            await notify.Poll();
+            Check(prompts == 2 && !notify.NeedsReconnect && !notify.Reconnecting &&
+                notify.Status.Contains("受信中") && store.Load(Id) != null &&
+                updates.SequenceEqual(new[] { "connecting", "retry", "connecting", "clear" }),
+                "manual retry clears banner and restarts polling");
+
+            stub.NotificationPage("", 401);
+            stub.Exchange("refresh-one", null, Tokens);
+            stub.NotificationPage("", 401);
+            await notify.Poll();
+            Check(prompts == 3 && !notify.NeedsReconnect, "second 401 after refresh requires a fresh OAuth grant");
+            stub.Profile("access-one");
+            stub.NotificationPage("", 401);
+            stub.Exchange("refresh-one", null, "private-data", 401);
+            await notify.Poll();
+            await notify.Poll();
+            Check(prompts == 3 && notify.NeedsReconnect && !notify.Reconnecting,
+                "a rejected fresh grant must not loop");
+            notify.Disconnect();
+            Check(!notify.NeedsReconnect && !notify.Reconnecting && store.Disconnected, "local opt-out clears banner");
+            Check(!banner.Visible, "hidden after local disconnect");
+            session.Notifications.AttachApi(null);
+            Program.Log("verify-api-banner");
+            stub.Complete();
+        }
+
+        using (var notify = new ApiNotifications(store, new AsanaApi(store, NoPrompt, new Stub()), n => { })) {
+            notify.Start(true, false);
+            await notify.Poll();
+            Check(!notify.NeedsReconnect && notify.Status.Contains("解除済み"), "local opt-out prevents prompt");
+        }
+
+        saved.Expires = DateTime.UtcNow.AddHours(1).Ticks;
+        store.Save(saved);
+        var account = new Stub();
+        using (var notify = new ApiNotifications(store, new AsanaApi(store, (flow, cancel) => {
+            prompts++;
+            account.Exchange(null, flow.Verifier, Tokens);
+            account.Profile("access-one");
+            return Task.FromResult(Code);
+        }, account), n => { })) {
+            notify.Start(false, false);
+            account.Profile("access-one", 401);
+            account.Exchange("refresh-one", null, "", 401);
+            Check((await notify.TestAccountAsync()).Contains("demo@example.invalid") &&
+                prompts == 4 && !notify.NeedsReconnect && notify.Status.Contains("オフ"),
+                "account test retries after reauthorization with polling disabled");
+            foreach (int status in new[] { 403, 503, 429 }) {
+                account.Profile("access-one", status);
+                await notify.TestAccountAsync();
+                Check(prompts == 4 && !notify.NeedsReconnect && store.Load(Id) != null,
+                    "non-authentication error must not open OAuth");
+            }
+            account.Complete();
+        }
+
+        saved.Expires = 0;
+        store.Save(saved);
+        var startup = new Stub();
+        startup.Exchange("refresh-one", null, "", 400);
+        using (var notify = new ApiNotifications(store, new AsanaApi(store, (flow, cancel) => {
+            prompts++;
+            return Task.FromResult("");
+        }, startup), n => { })) {
+            notify.Start(true, false);
+            await WaitUntil(() => notify.NeedsReconnect && !notify.Reconnecting);
+            await notify.Poll();
+            Check(prompts == 5 && notify.NeedsReconnect && !notify.Reconnecting && store.Load(Id) == null,
+                "startup refresh rejection followed by cancellation");
+            startup.Complete();
+        }
+    }
+
+    internal static async Task Run(AppSession session)
+    {
+        Check(typeof(OAuthStore).Assembly.GetManifestResourceStream("oauth-client.json") == null,
+            "test executable must never embed release OAuth credentials");
         string dir = Path.Combine(Path.GetTempPath(), "Asana-API-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try {
@@ -202,6 +330,9 @@ internal static class AsanaApiTests
                 await Failure(api.Connect(false, None), 401);
             store.Save(saved);
             Check(!store.Disconnected && store.Load(Id) != null, "reconnect clears opt-out");
+            saved.Expires = DateTime.UtcNow.AddHours(1).Ticks;
+            store.Save(saved);
+            await Reconnection(store, saved, session);
             saved.Expires = DateTime.UtcNow.AddHours(1).Ticks;
             store.Save(saved);
             var tick = new Stub();

@@ -1,13 +1,27 @@
+import base64
+import shutil
 import struct
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from asana_webapp import release
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class IconTests(unittest.TestCase):
-    def test_multiresolution_ico_contains_complete_png_frames(self):
-        data = (ROOT / 'assets/asana.ico').read_bytes()
+    def test_clean_preview_generates_and_embeds_multiresolution_ico(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(release, 'ROOT', Path(folder)):
+            for name in ('assets/asana.png', 'scripts/build-icons.ps1', 'asana_webapp/native/Launcher.cs',
+                         'sample.build-config.json'):
+                destination = Path(folder) / name
+                destination.parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(ROOT / name, destination)
+            preview = release.launcher_text(preview=True)
+            data = (Path(folder) / 'assets/asana.ico').read_bytes()
+            self.assertIn(base64.b64encode(data).decode('ascii'), preview)
         self.assertEqual(struct.unpack_from('<HHH', data), (0, 1, 7))
         dimensions = []
         for i in range(7):

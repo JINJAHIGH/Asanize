@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.1.0")]
-[assembly: AssemblyFileVersion("0.6.1.0")]
+[assembly: AssemblyVersion("0.6.2.0")]
+[assembly: AssemblyFileVersion("0.6.2.0")]
 
 internal static class Program
 {
@@ -176,7 +176,8 @@ internal sealed partial class BrowserForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         content.Dock = DockStyle.Fill;
         InstallTabBar();
-        Controls.Add(header); Controls.Add(content); Controls.Add(tabSpace);
+        Controls.Add(header); Controls.Add(content); Controls.Add(apiBanner); Controls.Add(tabSpace);
+        InstallApiBanner();
         Shown += async delegate
         {
             try

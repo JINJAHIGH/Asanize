@@ -47,6 +47,44 @@ internal sealed partial class BrowserForm
         FormClosed += delegate { CloseHub(); };
     }
 
+    // Dock above the page, below the tab strip. Each window observes the same OAuth attempt.
+    readonly Panel apiBanner = new Panel { Dock = DockStyle.Top, Visible = false, Height = 46,
+        Padding = new Padding(14, 7, 10, 7), AccessibleName = "Asana APIの接続状況" };
+    readonly Label apiMessage = new Label { Dock = DockStyle.Fill, AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft, AccessibleRole = AccessibleRole.Alert };
+    readonly Button reconnect = new Button { Dock = DockStyle.Right, Width = 112,
+        FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(40, 87, 181), ForeColor = Color.White };
+
+    void InstallApiBanner()
+    {
+        var font = new Font("Yu Gothic UI", 10);
+        apiBanner.Font = font;
+        apiBanner.Controls.Add(apiMessage);
+        apiBanner.Controls.Add(reconnect);
+        reconnect.FlatAppearance.BorderSize = 0;
+        reconnect.Click += delegate { session.Notifications.RetryApi(); };
+        session.Notifications.ApiConnectionChanged += SyncApiBanner;
+        Disposed += delegate {
+            session.Notifications.ApiConnectionChanged -= SyncApiBanner;
+            font.Dispose();
+        };
+        SyncApiBanner();
+    }
+
+    void SyncApiBanner()
+    {
+        if (closing || IsDisposed) return;
+        var notifications = session.Notifications;
+        bool pending = notifications.Reconnecting;
+        apiBanner.BackColor = UiTheme.Dark ? Color.FromArgb(68, 50, 28) : Color.FromArgb(255, 244, 212);
+        apiMessage.ForeColor = UiTheme.Dark ? Color.FromArgb(255, 227, 166) : Color.FromArgb(99, 57, 6);
+        apiMessage.Text = pending ? "専用ウィンドウでAsanaへのアクセスを許可してください。" :
+            "Asana APIの認証が必要です。";
+        reconnect.Text = pending ? "接続中…" : "再接続";
+        reconnect.Enabled = !pending;
+        apiBanner.Visible = notifications.NeedsReconnect;
+    }
+
     internal void ChangeLayout(bool vertical, bool compact)
     {
         var next = session.Data.Settings.Copy();

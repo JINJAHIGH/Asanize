@@ -18,9 +18,12 @@ def run(args):
     subprocess.run([str(arg) for arg in args], cwd=ROOT, check=True)
 
 
-def provision_oauth(enabled):
-    if enabled:
-        run(['powershell', '-NoProfile', '-NonInteractive', '-File', ROOT / 'scripts/provision-oauth.ps1'])
+def build_native(stage, python, embed_oauth):
+    command = ['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1',
+               '-OutputDirectory', stage / 'native', '-Python', python]
+    if embed_oauth:
+        command.append('-EmbedOAuth')
+    run(command)
 
 
 def install_package(package, dist, previous):
@@ -66,7 +69,7 @@ def install_package(package, dist, previous):
 def build():
     if sys.version_info < (3, 12) or struct.calcsize('P') != 8:
         raise RuntimeError('ビルドにはPython 3.12以降の64bit版が必要です。')
-    config, register = build_settings(ROOT)
+    config, embed_oauth = build_settings(ROOT)
     python = ROOT / '.venv-build/Scripts/python.exe'
     if not python.is_file():
         run([sys.executable, '-m', 'venv', ROOT / '.venv-build'])
@@ -74,9 +77,9 @@ def build():
     run([python, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
     stage = ROOT / 'build' / ('release-' + uuid.uuid4().hex)
     stage.mkdir(parents=True)
-    run(['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1', '-OutputDirectory', stage / 'native', '-Python', python])
+    build_native(stage, python, embed_oauth)
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,1,0),prodvers=(0,6,1,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.6.1'),StringStruct('ProductVersion','0.6.1')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
+    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,2,0),prodvers=(0,6,2,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Asana WebApp'),StringStruct('ProductName','Asana WebApp'),StringStruct('FileVersion','0.6.2'),StringStruct('ProductVersion','0.6.2')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
     run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Asana-WebApp',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
          '--version-file', version, '--add-data', str(stage / 'native/Asana-WebApp.exe') + ';native',
@@ -98,7 +101,7 @@ def build():
         shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.6.1', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
+    metadata = {'version': '0.6.2', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
                 'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
                 'exe_bytes': (package / 'Asana-WebApp.exe').stat().st_size,
@@ -107,11 +110,11 @@ def build():
     if config['releaseFolder'] == 'releases':
         (package / 'releases').mkdir(exist_ok=True)
         shutil.copy2(package / 'build-info.json', package / 'releases/build-info.json')
-    # This per-user credential is never staged in the package or passed to PyInstaller.
-    provision_oauth(register)
     # All compilation/tests precede replacement. Never report old dist as a successful build.
     dist = ROOT / 'dist'
     install_package(package, dist, stage / 'previous-dist')
+    if embed_oauth:
+        print('OAuthクライアント情報をEXEに含めました。配布先を限定してください。')
     print(f'ビルド成功: {dist / "Asana-WebApp.exe"} ({(dist / "Asana-WebApp.exe").stat().st_size:,} bytes)')
 
 

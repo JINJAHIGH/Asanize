@@ -87,6 +87,34 @@ internal static class FeatureTests
                 Check(!System.IO.File.Exists(file),"Settings disable did not persist");
             }
             Check(confirmations==4,"Enable confirmation missing or disabling asked unexpectedly");
+            const string unread = "document.querySelector('[data-setting=unread]')";
+            const string stories = "document.querySelector('[data-setting=stories]')";
+            const string active = "!pending && data.inbox.unread && !data.inbox.stories && !" + unread +
+                ".disabled && " + unread + ".getAttribute('aria-checked')==='true'";
+            const string paused = "!pending && data.inbox.unread && data.inbox.stories && " + unread +
+                ".disabled && " + unread + ".getAttribute('aria-checked')==='false' && " + unread +
+                ".closest('.setting').textContent.includes('一時停止')";
+            await core.ExecuteScriptAsync(unread + ".click()");
+            await WaitFor(hub, active, "Unread preference not set");
+            approve=false;
+            await core.ExecuteScriptAsync(stories + ".click()");
+            await WaitFor(hub, active, "Cancelled API activation suppressed unread notices");
+            approve=true;
+            await core.ExecuteScriptAsync(stories + ".click()");
+            await WaitFor(hub, paused, "API activation must pause unread notices");
+            await core.ExecuteScriptAsync(unread + ".click();nav.querySelector('[data-page=privacy]').click();" +
+                "nav.querySelector('[data-page=notifications]').click()");
+            await WaitFor(hub, paused, "Reopened notification settings lost suspended switch state");
+            Check(bridge.UnreadEnabled && !bridge.UnreadActive &&
+                System.IO.File.Exists(System.IO.Path.Combine(directory,"notify-unread.enabled")),
+                "API activation overwrote the saved unread preference");
+            // A change initiated outside this settings page must also refresh the dependent switch.
+            bridge.SetInboxOption("stories",false,null);
+            await WaitFor(hub, active, "Native API deactivation failed to restore the saved preference");
+            Check(bridge.UnreadActive, "Unread notices did not resume");
+            await core.ExecuteScriptAsync(unread + ".click()");
+            await WaitFor(hub, "!pending && !data.inbox.unread", "Unread preference cleanup");
+            Program.Log("verify-api-suspends-and-restores-unread-switch");
             string blocked = System.IO.Path.Combine(directory,"notify-stories.enabled");
             System.IO.Directory.CreateDirectory(blocked);
             try {
