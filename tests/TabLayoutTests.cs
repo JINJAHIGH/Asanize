@@ -98,14 +98,15 @@ internal static class TabLayoutTests
     static void VerifyGlide(RectangleF start, RectangleF end)
     {
         var previous = start;
-        for (int i = 0; i <= 220; i++) {
-            var frame = BrowserForm.Slide(start, end, i / 220f);
+        const int duration = BrowserForm.SelectionDurationMs;
+        for (int i = 0; i <= duration; i++) {
+            var frame = BrowserForm.Slide(start, end, i / (float)duration);
             TransferTests.Check(frame.Size == start.Size, "Selection stretched during a page switch");
             TransferTests.Check(frame.X >= Math.Min(previous.X, end.X) && frame.X <= Math.Max(previous.X, end.X) &&
                 frame.Y >= Math.Min(previous.Y, end.Y) && frame.Y <= Math.Max(previous.Y, end.Y),
                 "Selection overshot or reversed direction");
             if (i == 0) TransferTests.Check(frame == start, "Selection jumped on the first frame");
-            if (i == 110) TransferTests.Check(frame != start && frame != end, "Missing selection slide");
+            if (i == duration / 2) TransferTests.Check(frame != start && frame != end, "Missing selection slide");
             previous = frame;
         }
         TransferTests.Check(previous == end, "Selection missed the destination");
@@ -140,7 +141,7 @@ internal static class TabLayoutTests
             TransferTests.Check(strip.Highlight.Top<second.Top && strip.Highlight.Top>=first.Top,"Vertical motion");
         }
         form.SelectTab(other);
-        await Task.Delay(290);
+        await Task.Delay(BrowserForm.SelectionDurationMs + 50);
         TransferTests.Check(strip.Highlight.IsEmpty && second.Selected,"Slide did not settle");
         int expandedWidth = first.Width;
         TransferTests.Check(first.Left == second.Left && second.Top >= first.Bottom && other.CloseButton.Visible,

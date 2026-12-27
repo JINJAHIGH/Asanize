@@ -6,6 +6,7 @@ using System.Windows.Forms;
 internal sealed partial class BrowserForm
 {
     // Keep the WebViews and input routing live. Only the header strip participates.
+    internal const int SelectionDurationMs = 160;
     readonly Timer tabPulse = new Timer { Interval = 16 };
     readonly Stopwatch glide = new Stopwatch(), resize = new Stopwatch();
     RectangleF glideFrom;
@@ -133,7 +134,7 @@ internal sealed partial class BrowserForm
             SizeTabFrame(progress);
         }
         if (glide.IsRunning) {
-            float t = Math.Min(1, glide.ElapsedMilliseconds / 220f);
+            float t = Math.Min(1, glide.ElapsedMilliseconds / (float)SelectionDurationMs);
             strip.Highlight = Slide(glideFrom, selected.Header.Bounds, t);
             if (t >= 1) { glide.Reset(); strip.Highlight = RectangleF.Empty; }
         }
