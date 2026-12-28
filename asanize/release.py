@@ -68,10 +68,24 @@ def write_host_inputs(config_file, paths):
 
 
 def launcher_text(preview=False, preview_logo=None, user_data_root=None, release_folder=None):
+    if not preview:
+        header = '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+        target = '%~dp0Asanize.exe'
+        if release_folder is not None:
+            folder = Path(release_folder)
+            if not folder.is_absolute() or any(c in str(folder) for c in '"\r\n'):
+                raise ValueError('配布用ランチャーにはリリースフォルダーの絶対パスが必要です。')
+            header += 'chcp 65001 >nul\r\n'
+            target = str(folder / f'Asanize_v{__version__}.exe').replace('%', '%%')
+        return header + f'start "" "{target}"\r\n'
+    return preview_text(preview_logo)
+
+
+def preview_text(preview_logo):
     source = (ROOT / 'asanize/native/Launcher.cs').read_text(encoding='utf-8-sig')
-    logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/asanize.png'
+    logo = Path(preview_logo) if preview_logo else ROOT / 'assets/asanize.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
-    # A preview or standalone launcher can be built before the first native build.
+    # A preview can be built before the first native build.
     artwork = ROOT / 'assets/asanize.png'
     icon = ROOT / 'assets/asanize.ico'
     generator = ROOT / 'scripts/build-icons.ps1'
@@ -84,7 +98,6 @@ def launcher_text(preview=False, preview_logo=None, user_data_root=None, release
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
 set "ASANIZE_LAUNCHER=%~f0"
-set "ASANIZE_TARGET=%~dp0Asanize.exe"
 start "" "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -STA -WindowStyle Hidden -Command "try { $s=[IO.File]::ReadAllText($env:ASANIZE_LAUNCHER,[Text.Encoding]::UTF8); & ([scriptblock]::Create(($s -split '(?m)^# ASANIZE-SCRIPT\\r?$',2)[1])) } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('起動できません。配布先のアクセス権とPowerShellの利用可否を管理担当者に確認してください。','Asanize') }"
 exit /b
 # ASANIZE-SCRIPT
@@ -92,51 +105,16 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
 '''
-    before = ''
     version = f"[Launcher]::DisplayVersion = '{__version__}'\n"
-    if release_folder is not None and not preview:
-        if not Path(release_folder).is_absolute():
-            raise ValueError('配布用ランチャーにはリリースフォルダーの絶対パスが必要です。')
-        releases = base64.b64encode(str(release_folder).encode('utf-8')).decode('ascii')
-        header = header.replace('%~dp0Asanize.exe', '')
-        # Resolve once, before either startup path. Never fall back to an adjacent EXE.
-        before = r"""$releases = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__RELEASES__'))
-$latest = $null
-try {
-    foreach ($file in [IO.DirectoryInfo]::new($releases).EnumerateFiles('Asanize_v*.exe')) {
-        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-        if ($file.Name -notmatch '\AAsanize_v([0-9]+\.[0-9]+\.[0-9]+)\.exe\z') { continue }
-        $candidate = $Matches[1] -as [Version]
-        if ($null -ne $candidate -and ($null -eq $latest -or $candidate -gt $latest)) {
-            $latest = $candidate
-            $env:ASANIZE_TARGET = $file.FullName
-        }
-    }
-} catch {
-    [void][Windows.Forms.MessageBox]::Show("リリースフォルダーに接続できません。保存先とアクセス権を確認してください。$([Environment]::NewLine)$releases",'Asanize')
-    return
-}
-if ($null -eq $latest) {
-    [void][Windows.Forms.MessageBox]::Show("リリースフォルダーに Asanize_vX.Y.Z.exe が見つかりません。$([Environment]::NewLine)$releases",'Asanize')
-    return
-}
-""".replace('__RELEASES__', releases)
-    if not preview:
-        if release_folder is None:
-            return '@echo off\r\nsetlocal DisableDelayedExpansion\r\nstart "" "%~dp0Asanize.exe"\r\n'
-        return (header.split('Add-Type -ReferencedAssemblies')[0] + before +
-                '[void][Diagnostics.Process]::Start($env:ASANIZE_TARGET)\n').replace('\n', '\r\n')
     return (header + source + "\n'@\n" + version +
             f"[Launcher]::IconBytes=[Convert]::FromBase64String('{ico}')\n" +
-            f"[Launcher]::Launch($env:ASANIZE_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')
+            f"[Launcher]::Launch($null,[Convert]::FromBase64String('{png}'),$true)\n").replace('\n', '\r\n')
 
 
 def write_launcher(folder, user_data_root=None, release_folder=None):
     folder.mkdir(parents=True, exist_ok=True)
     cmd = launcher_text(user_data_root=user_data_root, release_folder=release_folder)
     notice = ROOT / 'licenses/animation-NOTICE.txt'
-    if release_folder is not None and notice.is_file():
-        cmd += ''.join('# ' + line + '\r\n' for line in notice.read_text(encoding='utf-8').splitlines())
     (folder / 'Asanize_START.cmd').write_bytes(cmd.encode('utf-8'))
     if release_folder is None and notice.is_file():
         (folder / 'Asanize_START.NOTICE.txt').write_bytes(notice.read_bytes())

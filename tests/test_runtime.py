@@ -92,14 +92,18 @@ class RuntimeTests(unittest.TestCase):
              patch.object(runtime.sys, 'frozen', True, create=True), \
              patch.object(runtime.sys, '_MEIPASS', directory, create=True), \
              patch.object(runtime.sys, 'argv', ['Asanize.exe']), \
-             patch.dict(os.environ), patch.object(os, 'startfile', create=True) as launch, \
-             patch.object(runtime.subprocess, 'Popen', return_value=child):
+             patch.dict(os.environ), \
+             patch.object(runtime.subprocess, 'Popen', return_value=child) as spawn:
             paths = runtime.host_path().with_name('paths.public.json')
             paths.parent.mkdir()
-            paths.write_text(json.dumps({'distributionFolder': ''}))
+            folder = Path(directory)
+            paths.write_text(json.dumps({'distributionFolder': '', 'releaseFolder': directory}))
+            for name in ('1.9.99', '1.10.4', '8.0.0.old', '999999999999.1.5'):
+                (folder / f'Asanize_v{name}.exe').touch()
+            (folder / 'Asanize_v6.0.0.exe').mkdir()
             self.assertEqual(runtime.main(), 0)
             child.wait.assert_called_once()
-            self.assertEqual(launch.call_args.args[0], Path(runtime.sys.executable).parent / 'Asanize_UPDATE.cmd')
+            self.assertEqual(spawn.call_args.args[0], [str(folder / 'Asanize_v1.10.4.exe')])
 
     def test_frozen_host_path_does_not_depend_on_current_directory(self):
         with patch.object(runtime.sys, 'frozen', True, create=True), patch.object(runtime.sys, '_MEIPASS', 'C:/bundle', create=True):

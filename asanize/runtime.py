@@ -3,6 +3,8 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import re
+import stat
 import subprocess
 import sys
 
@@ -46,6 +48,20 @@ def report_error(stage, error):
     failure(f'{stage}に失敗しました（{label}）。\n{hint}')
 
 
+def latest_release(folder):
+    candidates = {}
+    for path in folder.iterdir():
+        match = re.fullmatch(r'Asanize_v([0-9]+)\.([0-9]+)\.([0-9]+)\.exe', path.name, re.I | re.ASCII)
+        if not match or not path.is_file():
+            continue
+        if path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            continue
+        version = tuple(map(int, match.groups()))
+        if max(version) <= 2147483647:
+            candidates[version] = path
+    return candidates[max(candidates)] if candidates else None
+
+
 def main():
     stage = 'UIホストの起動'
     try:
@@ -68,10 +84,18 @@ def main():
         args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
         if getattr(sys, 'frozen', False) and '--test-mode' not in args:
             paths = host_path().with_name('paths.public.json')
-            distribution = json.loads(paths.read_text(encoding='utf-8'))['distributionFolder']
-            if distribution or status == UPDATE_EXIT_CODE:
-                launcher = (Path(distribution) / 'Asanize_START.cmd' if distribution
-                            else root / 'Asanize_UPDATE.cmd')
+            settings = json.loads(paths.read_text(encoding='utf-8'))
+            distribution = settings['distributionFolder']
+            if not distribution and status == UPDATE_EXIT_CODE:
+                stage = '更新版の起動'
+                target = latest_release(root / settings['releaseFolder'])
+                if target is None:
+                    failure('リリースフォルダーに Asanize_vX.Y.Z.exe が見つかりません。')
+                    return 1
+                subprocess.Popen([str(target)], env=dict(os.environ), creationflags=subprocess.CREATE_NO_WINDOW)
+                return 0
+            if distribution:
+                launcher = Path(distribution) / 'Asanize_START.cmd'
                 try:
                     os.startfile(launcher, cwd=os.environ['SystemRoot'], show_cmd=0)
                 except OSError:

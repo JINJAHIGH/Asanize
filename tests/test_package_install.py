@@ -61,8 +61,8 @@ class PackageInstallTests(unittest.TestCase):
         self.assertTrue((self.delivery / 'Asanize_START.cmd').is_file())
         self.assertEqual({p.name for p in self.delivery.iterdir()}, {'other', 'Asanize_START.cmd'})
         launcher = (self.delivery / 'Asanize_START.cmd').read_text(encoding='utf-8')
-        self.assertIn('MIT License', launcher)
-        self.assertIn('Apache License', launcher)
+        self.assertIn(f'start "" "{self.versioned}"', launcher)
+        self.assertNotIn('powershell', launcher.lower())
         self.assertEqual((self.delivery / 'other').read_text(), 'preserve')
         self.assertFalse(list(self.delivery.glob('*.exe')))
         with self.assertRaisesRegex(FileExistsError, 'リリース済み'):

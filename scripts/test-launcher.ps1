@@ -1,32 +1,45 @@
-﻿# 本体とEdgeを起動しない、名前付きイベントの実プロセス模擬試験。
+﻿# 本体とEdgeを起動しない、固定名CMDの起動試験。
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition ([IO.File]::ReadAllText((Join-Path $root 'asanize/native/Launcher.cs')))
 $folder=Join-Path $root ('build/launcher-test-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($folder) | Out-Null
 $target=Join-Path $folder 'ReadyFixture.exe'
 Add-Type -TypeDefinition @'
 using System;
-using System.Threading;
-public static class ReadyFixture {
+using System.IO;
+public static class Fixture {
     public static void Main() {
-        string name=Environment.GetEnvironmentVariable("ASANIZE_READY_EVENT");
-        if(Environment.GetEnvironmentVariable("ASANIZE_TEST_FAILURE")=="1") name+="-Failed";
-        using(var ready=EventWaitHandle.OpenExisting(name)) { ready.Set(); }
+        File.WriteAllText(Environment.GetCommandLineArgs()[0]+".ok", "ok");
     }
 }
 '@ -OutputAssembly $target -OutputType WindowsApplication
-# プレビューが残っている場合、排他による即時returnを成功と誤認しない。
-$existing=$null
-if([Threading.Mutex]::TryOpenExisting('Local\Asanize-Launching',[ref]$existing)) {
-    $existing.Dispose(); throw 'プレビューを閉じてから試験してください'
+$OutputEncoding=[Text.UTF8Encoding]::new($false)
+Push-Location $root
+try {
+    @'
+from pathlib import Path
+import shutil, subprocess, sys, time
+from asanize.release import write_launcher, __version__
+
+base = Path(sys.argv[1])
+releases = base / '日本語 空白 & %TEMP% !'
+releases.mkdir()
+for folder, target, source in [
+    (base, base / 'Asanize.exe', None),
+    (base / 'distribution', releases / f'Asanize_v{__version__}.exe', releases),
+]:
+    shutil.copyfile(base / 'ReadyFixture.exe', target)
+    write_launcher(folder, release_folder=source)
+    subprocess.run(['cmd.exe', '/d', '/c', 'Asanize_START.cmd'], cwd=folder, check=True, timeout=10)
+    for _ in range(100):
+        if target.with_suffix('.exe.ok').exists():
+            break
+        time.sleep(.05)
+    else:
+        raise RuntimeError(target)
+'@ | & .venv-build/Scripts/python.exe - $folder
+    if ($LASTEXITCODE) { throw '模擬EXEの起動に失敗しました' }
+    Write-Output '開発用・配布用CMDからの直接起動に成功（模擬EXE）'
+} finally {
+    Pop-Location
 }
-foreach($failure in @('0','1')) {
-    $env:ASANIZE_TEST_FAILURE=$failure
-    $clock=[Diagnostics.Stopwatch]::StartNew()
-    [Launcher]::Launch($target,[byte[]]@(),$false)
-    if($clock.Elapsed.TotalSeconds -gt 10) {throw '完了通知で演出が終了しませんでした'}
-}
-Remove-Item Env:ASANIZE_TEST_FAILURE
-Write-Output '起動通知・失敗通知での演出終了: 成功（模擬EXE。Edge未使用）'

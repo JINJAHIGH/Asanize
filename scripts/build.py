@@ -17,7 +17,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from asanize import __version__
-from asanize.release import build_settings, write_host_inputs, write_launcher, launcher_text
+from asanize.release import build_settings, write_host_inputs, write_launcher
 from scripts import prepare_webview2
 
 
@@ -214,14 +214,19 @@ def publish(dist, versioned, distribution, user_data_root):
         write_launcher(delivery, user_data_root, release_folder=versioned.parent)
         shutil.copytree(dist / resources.name, staged_resources)
         shutil.copyfile(dist / 'Asanize.exe', pending)
-        with install_files(delivery, distribution, stage / 'previous', public=True):
-            # Windows rename refuses to overwrite a competing publisher's EXE.
-            staged_resources.rename(resources)
+        # Publish the fixed launcher only once its exact target is available.
+        staged_resources.rename(resources)
+        try:
+            pending.rename(versioned)
             try:
-                pending.rename(versioned)
-            except OSError:
-                resources.rename(staged_resources)
+                with install_files(delivery, distribution, stage / 'previous', public=True):
+                    pass
+            except BaseException:
+                versioned.rename(pending)
                 raise
+        except BaseException:
+            resources.rename(staged_resources)
+            raise
     finally:
         if staged_resources.exists():
             shutil.rmtree(staged_resources)
@@ -273,10 +278,6 @@ def build(mode):
             shutil.move(scratch / 'package/Asanize', package)
         progress(85, 'ランチャーとライセンス')
         missing = assemble(package, config['userDataRoot'], license_file, mode)
-        if not publication:
-            releases = (dist / config['releaseFolder']).resolve()
-            update = launcher_text(user_data_root=config['userDataRoot'], release_folder=releases)
-            (package / 'Asanize_UPDATE.cmd').write_bytes(update.encode('utf-8'))
         progress(95, '版別 EXE と配布ランチャーを配置' if publication else 'dist を更新')
         install_package(package, dist, stage / 'previous', publication, config['userDataRoot'])
     finally:

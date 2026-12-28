@@ -1,5 +1,4 @@
-import os
-import subprocess
+from asanize import __version__
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,25 +6,12 @@ from asanize.release import ROOT, launcher_text, write_launcher
 
 
 class LauncherTests(unittest.TestCase):
-    @unittest.skipUnless(os.name == 'nt', 'Windows PowerShell が必要です')
-    def test_distribution_launcher_selects_highest_release_at_startup(self):
-        with tempfile.TemporaryDirectory(prefix='Asanize 配布 ') as root:
-            releases = Path(root) / 'リリース & % ! [abc] $'
-            releases.mkdir()
-            cmd = launcher_text(user_data_root='', release_folder=releases)
-            self.assertNotIn('%~dp0Asanize.exe', cmd)
-            self.assertNotIn(str(releases), cmd)
-            self.assertNotIn('Add-Type -ReferencedAssemblies', cmd)
-            for name in ('Asanize_v1.9.99.exe', 'Asanize_v1.10.4.exe', 'Asanize_v9.0.0.zip',
-                         'Asanize_v8.0.0.old.exe', 'Other_v7.0.0.exe', 'Asanize_v999999999999.1.5.exe'):
-                (releases / name).touch()
-            (releases / 'Asanize_v6.0.0.exe').mkdir()
-            # 生成したスクリプトの選択部分だけを実行し、設定の読み込みやEXE起動は行わない。
-            script = cmd[cmd.index('$releases = '):cmd.index('[void][Diagnostics.Process]')]
-            script += '[IO.Path]::GetFileName($env:ASANIZE_TARGET); $latest.ToString()'
-            result = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
-                                    capture_output=True, check=True, timeout=10)
-            self.assertEqual(result.stdout.splitlines(), [b'Asanize_v1.10.4.exe', b'1.10.4'])
+    def test_distribution_launcher_calls_published_exe_directly(self):
+        folder = ROOT / 'リリース & %TEMP% !'
+        cmd = launcher_text(release_folder=folder)
+        target = str(folder / f'Asanize_v{__version__}.exe').replace('%', '%%')
+        self.assertEqual(cmd.splitlines(), ['@echo off', 'setlocal DisableDelayedExpansion',
+                                            'chcp 65001 >nul', f'start "" "{target}"'])
 
     def test_portable_package_and_notice(self):
         with tempfile.TemporaryDirectory(prefix='Asanize 試験 ') as root:

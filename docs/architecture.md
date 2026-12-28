@@ -14,7 +14,7 @@ PyInstaller onedir/windowed の起動部が、同階層にある版別フォル�
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了を待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Asanize_START.cmd` を通してその時点の最新版を選び、開発版は更新検出時（終了コード 0x415742）に Asanize_UPDATE.cmd で最新版を選び、通常時は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
+「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了を待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Asanize_START.cmd` を通して公開時に指定したEXEを起動し、開発版は更新検出時（終了コード 0x415742）に起動部で最新版を選び、通常時は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
 
 「Asana サーバー接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
 
@@ -60,7 +60,7 @@ effects.js は features.js と同じオリジン検査の後に実行する。�
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
-更新確認は既定でオン。`releaseFolder` 直下の `Asanize_vX.Y.Z.exe` だけを対象に、ランチャーと同じくバージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
+更新確認は既定でオン。`releaseFolder` 直下の `Asanize_vX.Y.Z.exe` だけを対象に、バージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
 
 Windowsへのサインイン時の起動は既定でオフです。「基本」でオンにしたときだけスタートアップにランチャー用のショートカットを登録します。オフにするか、起動設定をリセットすると削除します。
 
@@ -74,8 +74,8 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.18.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
-- `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
+- `releaseFolder` に `Asanize_v0.6.19.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置する。版別EXEの配置後にCMDを差し替え、PowerShellや独自の演出を介さず、そのEXEを直接起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
 
@@ -208,7 +208,7 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
 | WebView2 SDK 1.0.4402.50 | `vendor/webview2/` の3つのDLLをSHA-256で照合。ビルド時のNuGet通信は不要。Runtimeは既存のEvergreenを使用 |
-| PowerShell 5.1 / CMD | 配布版の選択・ビルド。実行ポリシーは変更しない |
+| PowerShell 5.1 / CMD | ビルドと開発用プレビュー。配布ランチャーはCMDのみ。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
 | VBA2SRC（MIT） | ビルドモードの切り替え、版別EXEと固定ランチャーの配置、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
