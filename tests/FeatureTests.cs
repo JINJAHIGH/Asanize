@@ -513,7 +513,7 @@ internal static class FeatureTests
             Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
             Check(overlay.Region == null, "Opening should start fully covered");
             bool sawCenter = false, sawExpansion = false;
-            while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 6500) {
+            while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 4500) {
                 var cover = overlay.Region;
                 int x = overlay.Width/2, y = overlay.Height/2;
                 if (cover != null && !cover.IsVisible(x,y) && cover.IsVisible(0,0)) {
@@ -523,8 +523,8 @@ internal static class FeatureTests
                 await Task.Delay(20);
             }
             Program.Log("opening-duration-ms=" + openingTime.ElapsedMilliseconds);
-            Check(openingTime.ElapsedMilliseconds >= 4900 && openingTime.ElapsedMilliseconds < 6000,
-                  "Opening should last five seconds");
+            Check(openingTime.ElapsedMilliseconds >= 2900 && openingTime.ElapsedMilliseconds < 3900,
+                  "Opening should last three seconds");
             Check(sawExpansion, "Opening should reveal the center, then the sides, then the corners");
             Check(overlay.IsDisposed && hub.Visible, "Opening should restore settings");
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=info]').click()");

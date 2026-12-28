@@ -8,7 +8,7 @@ WinFormsとMicrosoft WebView2を使い、タブごとにWebView2を保持して�
 
 ## プロセス・終了・常駐
 
-PyInstaller onedir/windowed の起動部が、同階層にある版別フォルダー内の WinForms ホストを起動して終了を待つ。WebView2 の管理DLLはホストに埋め込み、WebView2Loader.dll はホストと同じ場所から読み込む。起動時にTempへ実行ファイルを展開しない。初回タブの読み込みと並行して Opening.cs が約5秒間、テーマに合わせた背景上に花を描画する。1回転後は花びらの動きに少し遅れて、オーバーレイの中央から円形に表示領域を切り抜き、背後のWebView2をそのまま表示する。
+PyInstaller onedir/windowed の起動部が、同階層にある版別フォルダー内の WinForms ホストを起動して終了を待つ。WebView2 の管理DLLはホストに埋め込み、WebView2Loader.dll はホストと同じ場所から読み込む。起動時にTempへ実行ファイルを展開しない。初回タブの読み込みと並行して Opening.cs が約3秒間、テーマに合わせた背景上に花を描画する。1回転後は花びらの動きに少し遅れて、オーバーレイの中央から円形に表示領域を切り抜き、背後のWebView2をそのまま表示する。
 
 最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
@@ -74,7 +74,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.20.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `releaseFolder` に `Asanize_v0.6.21.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
 - `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置する。版別EXEの配置後にCMDを差し替え、PowerShellや独自の演出を介さず、そのEXEを直接起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。

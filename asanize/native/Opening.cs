@@ -18,11 +18,11 @@ internal sealed partial class BrowserForm
 
     sealed class Opening : Control
     {
-        const int DurationMs = 5000;
-        const int PetalIntervalMs = 265, PetalTravelMs = 1040;
+        const int DurationMs = 3000;
+        const int PetalIntervalMs = 160, PetalTravelMs = 620;
         const int GatherMs = 5 * PetalIntervalMs + PetalTravelMs;
-        const int SpinMs = 1300, SpreadMs = DurationMs - GatherMs - SpinMs;
-        const int RevealDelayMs = 165;
+        const int SpinMs = 780, SpreadMs = DurationMs - GatherMs - SpinMs;
+        const int RevealDelayMs = 100;
         double frameMs;
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer pulse = new Timer { Interval = 15 };
