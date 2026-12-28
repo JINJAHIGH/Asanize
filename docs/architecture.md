@@ -72,7 +72,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Petal_v0.6.15.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `releaseFolder` に `Petal_v0.6.16.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
 - `distributionFolder` に固定名の `Petal_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
@@ -148,13 +148,13 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 [WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Petalのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
 
-1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。受信トレイの読み取り中は確認を省略し、新しい権限要求を保存せずに拒否する。
+1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。起動時に権限を問い合わせる画面は出さない。未設定のサイトから届く要求は保存せずに拒否する。「通知について」で利用者が明示的に選んだ場合だけ、AsanaのWeb通知の許可またはブロックをアプリ専用プロファイルに保存する。
 2. `NotificationReceived` で `Handled` を設定し、送信元と現在のページが許可対象の場合だけ処理する。通知オブジェクトとタブを保持し、表示完了を待つための保留は行わない。同じ空でない `Tag` の通知は置き換える。`ShouldRenotify` が偽の置き換えでは音とバナーを抑える。`IsSilent` で消音し、`RequiresInteraction` では閉じるボタン付きのリマインダーを指定する。
 3. Windowsへの送信成功時に `ReportShown` を呼ぶ。これはバナーを目視できたことを保証しない。クリック時は `BrowserTab.Owner` から移動後のウィンドウとタブを表示し、`ReportClicked` を呼んでページの処理に渡す。表示報告済みの通知を閉じたときは `ReportClosed` を呼ぶ。ページ側の `CloseRequested` には終了を重ねて報告しない。
 
 ### 本文付き個別通知とOAuth
 
-`Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオフで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時にはAPI通知がオンの場合だけ接続を試みる。テストモードと接続解除後は自動接続しない。
+`Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオンで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時にはAPI通知がオンの場合だけ接続を試みる。テストモードと接続解除後は自動接続しない。
 
 - 有効なOAuthクライアント情報がある場合だけ、ローカルの作業用JSONに `clientId` と `clientSecret` を書き出し、UIホストに `oauth-client.json` として埋め込む。作業用JSONはコンパイル後に削除する。値はコマンド引数、試験ホスト、プレビュー、ランチャーに含めない。配布用EXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。
 - `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Petal\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。

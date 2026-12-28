@@ -71,7 +71,7 @@ internal static class FeatureTests
         bool approve = false;
         bridge.ConfirmEnable = (owner, message) => { confirmations++; return approve; };
         try {
-            await WaitFor(hub,"!data.inbox.stories && !data.inbox.reader && data.settings.markReadOnClick","Notification defaults");
+            await WaitFor(hub,"data.inbox.stories && !data.inbox.reader && data.settings.markReadOnClick","Notification defaults");
             const string interval = "document.querySelector('[data-setting=apiPollSeconds]')";
             await WaitFor(hub,interval + ".value==='10'","Default API interval");
             foreach (int seconds in new[] { 30, 10 }) {
@@ -85,6 +85,9 @@ internal static class FeatureTests
             Check(!bridge.MarkReadOnClick && !new LocalData(StoragePaths.Open()).Settings.markReadOnClick,"Saved click option");
             await core.ExecuteScriptAsync("document.querySelector('[data-setting=markReadOnClick]').click()");
             await WaitFor(hub,"!pending && data.settings.markReadOnClick","Read option on");
+            await core.ExecuteScriptAsync("document.querySelector('[data-setting=stories]').click()");
+            await WaitFor(hub,"!pending && !data.inbox.stories","Disable API default");
+            Check(System.IO.File.Exists(System.IO.Path.Combine(directory,"notify-stories.disabled")),"API opt-out missing");
             foreach (var id in new[] { "stories", "reader", "unread" }) {
                 string file = System.IO.Path.Combine(directory, "notify-" + id + ".enabled");
                 string control = "document.querySelector('[data-setting="+id+"]')";
@@ -268,7 +271,7 @@ internal static class FeatureTests
             home.value='https://app.asana.com.example.org/';
             home.dispatchEvent(new Event('change'));
             return controls.length===9 && controls.every(b=>b.ariaChecked==='false') &&
-                !home.validity.valid && !pending && !data.inbox.stories && data.settings.markReadOnClick;
+                !home.validity.valid && !pending && data.inbox.stories && data.settings.markReadOnClick;
         })()")=="true","Confirmation defaults or external homepage");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=confirmComplete]').click()");
         await WaitFor(hub,"!pending && data.settings.confirmComplete && !data.settings.confirmComment","Independent confirmation preference");
@@ -282,6 +285,7 @@ internal static class FeatureTests
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=rocket]').scrollIntoView({block:'end'})");
         await CaptureSettings(hub,"appearance");
         await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click()");
+        await core.ExecuteScriptAsync("page.querySelector('[data-setting=stories]').click()");
         await WaitFor(hub,"!pending && !data.inbox.stories","API off before selective reset");
         Check(await core.ExecuteScriptAsync(@"(()=>{
             nav.querySelector('[data-page=settings]').click();
@@ -314,9 +318,9 @@ internal static class FeatureTests
         Check(!System.IO.File.Exists(System.IO.Path.Combine(StoragePaths.Open().Settings,"notify-stories.enabled")),"Unrelated reset enabled API");
         const string reset = "byId('dismiss-notice').click();byId('reset-settings').click();";
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=notifications]').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && !data.inbox.stories && !data.inbox.reader && data.settings.detailCompletionOnly && data.settings.rocket","Reset only notifications");
+        await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && !data.inbox.reader && data.settings.detailCompletionOnly && data.settings.rocket","Reset only notifications");
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=all]').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && !data.settings.rocket && !data.inbox.stories","Reset all settings");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && !data.settings.rocket && data.inbox.stories","Reset all settings");
         await core.ExecuteScriptAsync("byId('dismiss-notice').click()");
         Program.Log("verify-confirmation-settings-appearance-reset");
     }
@@ -358,6 +362,15 @@ internal static class FeatureTests
         await WaitFor(hub, "document.querySelector('#notice').open && document.querySelector('#notice-text').textContent.includes('プライバシーモード') && document.querySelectorAll('#notice-text dl dd').length>=6",
             "Notification status is not available from settings");
         await CaptureSettings(hub,"about-notifications");
+        foreach (var permissionId in new[]{"allowWeb","blockWeb"}) {
+            await core.ExecuteScriptAsync("byId('"+permissionId+"').click()");
+            string state = permissionId=="allowWeb" ? "許可" : "ブロック";
+            await WaitFor(hub,"!pending && byId('notice').open && [...byId('notice-text').querySelectorAll('dd')].some(el=>el.textContent==='"+state+"')",
+                "Web permission settings "+permissionId);
+            Check((await session.Notifications.StatusAsync(core.Profile)).Contains("サイトの通知権限　"+state), "Saved permission "+permissionId);
+        }
+        await core.Profile.SetPermissionStateAsync(Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Notifications,
+            "https://tests.petal.invalid", Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Default);
         await core.ExecuteScriptAsync("document.querySelector('#dismiss-notice').click()");
         bool original = session.Data.Settings.privacy;
         foreach (bool state in new[] { !original, original }) {

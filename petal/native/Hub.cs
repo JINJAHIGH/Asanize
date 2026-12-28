@@ -156,7 +156,10 @@ internal sealed partial class BrowserForm
                             : session.Notifications.Status();
                         break;
                     case "aboutNotifications":
-                        notice = await session.Notifications.StatusAsync(view.CoreWebView2.Profile);
+                        var profile = view.CoreWebView2.Profile;
+                        if (request.id == "allowWeb" || request.id == "blockWeb")
+                            await NotificationBridge.SetWebPermission(profile, request.id == "allowWeb");
+                        notice = await session.Notifications.StatusAsync(profile);
                         if (hubView != view || view.IsDisposed || closing) return;
                         break;
                     case "quickOrder": data.SetQuickOrder(request.comments, request.order); break;

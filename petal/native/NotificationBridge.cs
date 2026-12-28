@@ -174,7 +174,7 @@ internal sealed class NotificationBridge : IDisposable
         unreadEnabled = !paths.Unavailable && File.Exists(option);
         readerOption = Path.Combine(paths.Settings, "notify-reader.enabled");
         readerEnabled = !paths.Unavailable && File.Exists(readerOption);
-        storiesEnabled = !paths.Unavailable && File.Exists(storiesOption) && !File.Exists(storiesDisabled);
+        storiesEnabled = !paths.Unavailable && !File.Exists(storiesDisabled);
         MarkReadOnClick = true;
         debounce.Tick += delegate {
             debounce.Stop();
@@ -249,8 +249,8 @@ internal sealed class NotificationBridge : IDisposable
         UnreadEnabled = false;
         SaveOption(readerOption, false);
         if (readerEnabled) SetReaderEnabled(false);
-        SaveOption(storiesOption, false);
-        if (storiesEnabled) SetStoriesEnabled(false);
+        SaveOption(storiesOption, true);
+        if (!storiesEnabled) SetStoriesEnabled(true, false);
         var changed = InboxSettingsChanged;
         if (changed != null) changed();
     }
@@ -281,11 +281,11 @@ internal sealed class NotificationBridge : IDisposable
         SyncReaders();
     }
 
-    void SetStoriesEnabled(bool enable)
+    void SetStoriesEnabled(bool enable, bool manual = true)
     {
         storiesEnabled = enable;
         if (enable) StopUnread();
-        if (enable) RetryApi();
+        if (enable) ConnectApi(manual);
         else if (api != null) api.SetEnabled(false);
         SyncReaders();
     }
@@ -346,6 +346,13 @@ internal sealed class NotificationBridge : IDisposable
         try { return web.Title == message.Title && web.Body == message.Body; }
         catch (InvalidOperationException) { return false; }
         catch (COMException) { return false; }
+    }
+
+    internal static Task SetWebPermission(CoreWebView2Profile profile, bool allow)
+    {
+        return profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications,
+            Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com",
+            allow ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny);
     }
 
     internal async Task<string> StatusAsync(CoreWebView2Profile profile)

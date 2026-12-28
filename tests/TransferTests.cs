@@ -267,6 +267,12 @@ internal static class TransferTests
             bridge.SetInboxOption("reader", false, null);
             bridge.ConfirmEnable = savedConfirm;
         }
+        for (int i=0; i<2; i++) {
+            await core.ExecuteScriptAsync("window.readerPermission=null;Notification.requestPermission().then(p=>window.readerPermission=p)");
+            await WaitForPage(core,"window.readerPermission==='denied'","Web permission requested with reader off");
+        }
+        Check((await bridge.StatusAsync(core.Profile)).Contains("サイトの通知権限　未設定"), "Automatic denial persisted");
+        await NotificationBridge.SetWebPermission(core.Profile,true);
         // Use the real browser API only on the synthetic HTTPS virtual host.
         await core.ExecuteScriptAsync(@"
             window.events = [];
