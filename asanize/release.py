@@ -114,10 +114,7 @@ Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -
 def write_launcher(folder, user_data_root=None, release_folder=None):
     folder.mkdir(parents=True, exist_ok=True)
     cmd = launcher_text(user_data_root=user_data_root, release_folder=release_folder)
-    notice = ROOT / 'licenses/animation-NOTICE.txt'
     (folder / 'Asanize_START.cmd').write_bytes(cmd.encode('utf-8'))
-    if release_folder is None and notice.is_file():
-        (folder / 'Asanize_START.NOTICE.txt').write_bytes(notice.read_bytes())
 
 
 if __name__ == '__main__':

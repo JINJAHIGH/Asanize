@@ -13,7 +13,7 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(cmd.splitlines(), ['@echo off', 'setlocal DisableDelayedExpansion',
                                             'chcp 65001 >nul', f'start "" "{target}"'])
 
-    def test_portable_package_and_notice(self):
+    def test_portable_launcher_only(self):
         with tempfile.TemporaryDirectory(prefix='Asanize 試験 ') as root:
             folder = Path(root) / '日本語 空白 & % !'
             write_launcher(folder, 'D:/data')
@@ -21,14 +21,7 @@ class LauncherTests(unittest.TestCase):
             self.assertIn(b'%~dp0Asanize.exe', cmd)
             self.assertNotIn(str(folder).encode('utf-8'), cmd)
             self.assertNotIn(b'\r\r\n', cmd)
-            output = folder / 'Asanize_START.NOTICE.txt'
-            if not (ROOT / 'licenses/animation-NOTICE.txt').is_file():
-                self.assertFalse(output.exists())
-                return
-            notice = output.read_text(encoding='utf-8')
-            self.assertIn('Apache License', notice)
-            self.assertIn('MIT License', notice)
-            self.assertIn('OpenAI', notice)
+            self.assertEqual(list(folder.iterdir()), [folder / 'Asanize_START.cmd'])
 
     def test_legacy_preview_is_separate(self):
         production, preview = launcher_text(user_data_root=''), launcher_text(True)

@@ -110,9 +110,5 @@ try {
 }
 if (!$Prepared) {
     Copy-Item -LiteralPath (Join-Path $sdk 'WebView2Loader.dll') -Destination $output -Force
-    foreach ($name in @('WebView2-LICENSE.txt', 'WebView2-NOTICE.txt')) {
-        $source = Join-Path $root "licenses/$name"
-        if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $output }
-    }
 }
 Write-Verbose "WebView2ホストを生成しました: $exe"

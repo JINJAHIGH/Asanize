@@ -1,16 +1,17 @@
 """Asanize の開発用 EXE、版別 EXE と配布ランチャーを作る。"""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
+import errno
 import hashlib
 from importlib import metadata
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import site
 import subprocess
 import sys
-import tempfile
 from time import perf_counter
 import uuid
 
@@ -22,6 +23,7 @@ from scripts import prepare_webview2
 
 
 BANNER = '    A S A N I Z E    /    WINDOWS BUILD    x64'
+STAGING = 'build/staging'
 
 COLOR = sys.stdout.isatty() and ('WT_SESSION' in os.environ or 'TERM' in os.environ)
 
@@ -37,31 +39,56 @@ def progress(percent, label):
 
 
 def run(args):
-    subprocess.run([str(arg) for arg in args], cwd=ROOT, check=True)
+    env = {**os.environ, **build_environment(ROOT), 'ASANIZE_BUILD_VERSION': __version__}
+    subprocess.run([str(arg) for arg in args], cwd=ROOT, env=env, check=True)
 
 
-def pyinstaller_license():
-    """Use the current Python. Only invoke pip on a new build machine."""
+def installed_version(name):
     try:
-        files = metadata.files('pyinstaller')
+        return metadata.version(name)
     except metadata.PackageNotFoundError:
-        print('  PyInstaller を初回インストールしています。', flush=True)
-        run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
-             '-r', ROOT / 'requirements-build.txt'])
-        # A non-admin install may have just created the user site directory.
-        if site.ENABLE_USER_SITE and site.getusersitepackages() not in sys.path:
-            sys.path.append(site.getusersitepackages())
-        files = metadata.files('pyinstaller')
-    for file in files or ():
-        if file.name == 'COPYING.txt':
-            return file.locate()
-    return None
+        return None
+
+
+def ensure_build_dependencies():
+    requirements = ROOT / 'requirements-build.txt'
+    pending = []
+    print(f'  Python   {sys.executable}')
+    for number, line in enumerate(requirements.read_text(encoding='utf-8-sig').splitlines(), 1):
+        pin = line.partition('#')[0].strip()
+        if not pin:
+            continue
+        match = re.fullmatch(r'([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([0-9][A-Za-z0-9._+!-]*)', pin)
+        if not match:
+            raise ValueError(f'{requirements.name} の {number} 行目は「ライブラリ名==バージョン」の形式で指定してください。')
+        name, required = match.groups()
+        current = installed_version(name)
+        action = ''
+        if current != required:
+            pending.append((name, required))
+            action = '  [インストール]' if current is None else '  [版を変更]'
+        print(f'  {name:26} 指定 {required:12} 現在 {current or "未導入"}{action}')
+    if not pending:
+        return
+    answer = input(f'\n  上記の対象 {len(pending)} 件をまとめてインストールしますか？ [y/N] > ')
+    if answer.strip().lower() not in ('y', 'yes'):
+        raise KeyboardInterrupt
+    # Install exactly the pins shown to the user, including pinned dependencies.
+    pins = [f'{name}=={required}' for name, required in pending]
+    run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps', *pins])
+    # A non-admin install may have just created the user site directory.
+    if site.ENABLE_USER_SITE and site.getusersitepackages() not in sys.path:
+        sys.path.append(site.getusersitepackages())
+    for name, required in pending:
+        if installed_version(name) != required:
+            raise RuntimeError(f'{name} の指定版 {required} をインストール後に確認できませんでした。')
 
 
 def build_environment(root):
     work = root / 'build'
+    temporary = str(root / STAGING)
     return {
-        'TEMP': str(work), 'TMP': str(work), 'TMPDIR': str(work),
+        'TEMP': temporary, 'TMP': temporary, 'TMPDIR': temporary,
         'PYINSTALLER_CONFIG_DIR': str(work / 'cache'),
         'PIP_CACHE_DIR': str(work / 'pip-cache'),
     }
@@ -82,7 +109,7 @@ def build_native(stage, config, oauth):
         private.unlink(missing_ok=True)
 
 
-def freeze(stage, package):
+def freeze(stage):
     number = (*map(int, __version__.split('.')), 0)
     version = stage / 'version.txt'
     version.write_text(f"""VSVersionInfo(
@@ -92,40 +119,17 @@ def freeze(stage, package):
     StringStruct('FileDescription','Asanize'), StringStruct('ProductName','Asanize'),
     StringStruct('FileVersion','{__version__}'), StringStruct('ProductVersion','{__version__}')])]),
     VarFileInfo([VarStruct('Translation',[1041,1200])])])""", encoding='utf-8')
-    os.environ['ASANIZE_BUILD_VERSION'] = __version__
     run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN',
-         '--distpath', package, '--workpath', stage.parent / 'pyinstaller', ROOT / 'scripts/Asanize.spec'])
+         '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', ROOT / 'scripts/Asanize.spec'])
 
 
-def assemble(package, user_data_root, license_file, mode):
+def assemble(package, user_data_root, mode):
     write_launcher(package, user_data_root)
-    shutil.copy2(ROOT / 'README.md', package / 'README.md')
-    shutil.copytree(ROOT / 'docs', package / 'docs')
-    (package / 'assets').mkdir()
-    shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    # The verified SDK includes its own copy of the WebView2 license.
-    licenses = {
-        'LICENSE': ROOT / 'LICENSE',
-        'licenses/animation-NOTICE.txt': ROOT / 'licenses/animation-NOTICE.txt',
-        'licenses/Font-Awesome-Free-LICENSE.txt': ROOT / 'licenses/Font-Awesome-Free-LICENSE.txt',
-        'licenses/WebView2-LICENSE.txt': ROOT / 'licenses/WebView2-LICENSE.txt',
-        'licenses/WebView2-NOTICE.txt': ROOT / 'licenses/WebView2-NOTICE.txt',
-        'licenses/Python-LICENSE.txt': Path(sys.base_prefix) / 'LICENSE.txt',
-        'licenses/PyInstaller-COPYING.txt': license_file,
-    }
-    (package / 'licenses').mkdir()
-    missing = []
-    for name, source in licenses.items():
-        if source and source.is_file():
-            shutil.copy2(source, package / name)
-        else:
-            missing.append(name)
     exe = package / 'Asanize.exe'
     info = {'version': __version__, 'mode': mode, 'webview2_sdk': prepare_webview2.VERSION, 'architecture': 'x64',
             'runtime': 'installed Evergreen only', 'exe_bytes': exe.stat().st_size,
             'exe_sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
     (package / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
-    return missing
 
 
 def release_paths(config, dist):
@@ -145,93 +149,102 @@ def release_paths(config, dist):
     return versioned, distribution
 
 
+def remove_empty_directory(folder):
+    try:
+        folder.rmdir()
+    except OSError as error:
+        # A concurrent release may now be using this directory.
+        if error.errno not in (errno.ENOENT, errno.ENOTEMPTY):
+            raise
+
+
+def ensure_directory(folder, rollback):
+    if folder.is_dir():
+        return
+    if folder.exists():
+        raise NotADirectoryError(folder)
+    if folder.parent != folder:
+        ensure_directory(folder.parent, rollback)
+    folder.mkdir()
+    rollback.callback(remove_empty_directory, folder)
+
+
 @contextmanager
 def install_files(package, destination, previous, *, public=False):
     """Roll back only the files changed by this build if a later step fails."""
-    created = []
     files = []
-    for path in [package, *sorted(package.rglob('*'))]:
-        name = path.relative_to(package)
-        target = destination / name
-        if target.is_symlink() or target.is_junction():
-            raise OSError(f'出力先にリンクがあります。 {target}')
-        if path.is_dir():
-            if not target.exists():
-                target.mkdir()
-                created.append(target)
-            elif not target.is_dir():
-                raise NotADirectoryError(target)
-        elif target.is_dir():
-            raise IsADirectoryError(f'ファイルと同名のフォルダーがあります。 {target}')
-        else:
-            files.append(name)
     installed = []
-    try:
-        for name in files:
-            target, backup = destination / name, previous / name
-            if target.exists():
-                backup.parent.mkdir(parents=True, exist_ok=True)
-                if public:
-                    # Keep the old launcher usable right up to atomic replacement.
-                    shutil.copyfile(target, backup)
-                else:
-                    target.replace(backup)
-            if not public:
-                installed.append((target, backup))
-            (package / name).replace(target)
-            if public:
-                installed.append((target, backup))
-        yield files
-    except BaseException:
+    with ExitStack() as directories:
+        for path in [package, *sorted(package.rglob('*'))]:
+            name = path.relative_to(package)
+            target = destination / name
+            if target.is_symlink() or target.is_junction():
+                raise OSError(f'出力先にリンクがあります。 {target}')
+            if path.is_dir():
+                ensure_directory(target, directories)
+            elif target.is_dir():
+                raise IsADirectoryError(f'ファイルと同名のフォルダーがあります。 {target}')
+            else:
+                files.append(name)
         try:
-            for target, backup in reversed(installed):
-                if backup.exists():
-                    backup.replace(target)
-                else:
-                    target.unlink(missing_ok=True)
-            for directory in reversed(created):
-                directory.rmdir()
-        except OSError as error:
-            recovery = previous.parent.parent / ('recovery-' + uuid.uuid4().hex)
-            previous.rename(recovery)
-            raise RuntimeError(f'元のファイルを復元できません。退避先  {recovery}') from error
-        raise
+            for name in files:
+                target, backup = destination / name, previous / name
+                if target.exists():
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    if public:
+                        # Keep the old launcher usable right up to atomic replacement.
+                        shutil.copyfile(target, backup)
+                    else:
+                        target.replace(backup)
+                if not public:
+                    installed.append((target, backup))
+                (package / name).replace(target)
+                if public:
+                    installed.append((target, backup))
+            yield files
+        except BaseException:
+            try:
+                for target, backup in reversed(installed):
+                    if backup.exists():
+                        backup.replace(target)
+                    else:
+                        target.unlink(missing_ok=True)
+            except OSError as error:
+                recovery = previous.parent.parent / ('recovery-' + uuid.uuid4().hex)
+                previous.rename(recovery)
+                raise RuntimeError(f'元のファイルを復元できません。退避先  {recovery}') from error
+            raise
+        directories.pop_all()
 
 
 def publish(dist, versioned, distribution, user_data_root):
     """Stage on each destination volume. The EXE's final name makes it discoverable."""
-    versioned.parent.mkdir(parents=True, exist_ok=True)
-    distribution.mkdir(parents=True, exist_ok=True)
-    token = uuid.uuid4().hex
+    token = '.asanize-' + uuid.uuid4().hex
     resources = versioned.with_suffix('')
-    staged_resources = resources.parent / ('.asanize-' + token)
-    pending = versioned.with_suffix(f'.{token}.tmp')
+    release_stage = versioned.parent / token
+    staged_resources = release_stage / resources.name
+    pending = release_stage / versioned.name
     # Inherit the share's permissions. TemporaryDirectory is private on Windows 3.13+.
-    stage = distribution / f'.asanize-{token}'
-    stage.mkdir()
-    try:
+    stage = distribution / token
+    with ExitStack() as directories, ExitStack() as cleanup:
+        for folder in (release_stage, stage):
+            ensure_directory(folder.parent, directories)
+            folder.mkdir()
+            cleanup.callback(shutil.rmtree, folder)
         delivery = stage / 'new'
         write_launcher(delivery, user_data_root, release_folder=versioned.parent)
         shutil.copytree(dist / resources.name, staged_resources)
         shutil.copyfile(dist / 'Asanize.exe', pending)
         # Publish the fixed launcher only once its exact target is available.
-        staged_resources.rename(resources)
-        try:
+        with ExitStack() as rollback:
+            staged_resources.rename(resources)
+            rollback.callback(resources.rename, staged_resources)
             pending.rename(versioned)
-            try:
-                with install_files(delivery, distribution, stage / 'previous', public=True):
-                    pass
-            except BaseException:
-                versioned.rename(pending)
-                raise
-        except BaseException:
-            resources.rename(staged_resources)
-            raise
-    finally:
-        if staged_resources.exists():
-            shutil.rmtree(staged_resources)
-        pending.unlink(missing_ok=True)
-        shutil.rmtree(stage)
+            rollback.callback(versioned.rename, pending)
+            with install_files(delivery, distribution, stage / 'previous', public=True):
+                pass
+            rollback.pop_all()
+        directories.pop_all()
 
 
 def install_package(package, dist, previous, publication=None, user_data_root=None):
@@ -256,28 +269,21 @@ def build(mode):
         config.update(releaseFolder=str(versioned.parent), distributionFolder=str(distribution))
     else:
         config['distributionFolder'] = ''
-    work = ROOT / 'build'
-    work.mkdir(parents=True, exist_ok=True)
-    os.environ.update(build_environment(ROOT))
-    license_file = pyinstaller_license()
-    progress(2, '単体試験')
-    run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
-    # Keep the publication staging area on the same volume as dist for rollback.
-    stage = work / 'staging'
+    # Only clean up a staging directory created by this invocation.
+    stage = ROOT / STAGING
     stage.mkdir(parents=True)
     try:
-        package = stage / 'package'
-        with tempfile.TemporaryDirectory(dir=work, prefix='compile-') as folder:
-            scratch = Path(folder)
-            progress(5, 'WebView2 SDK  /  同梱 DLL')
-            prepare_webview2.prepare(scratch / 'native')
-            progress(15, 'C# ホスト')
-            build_native(scratch, config, oauth)
-            progress(35, 'PyInstaller  /  Asanize.exe')
-            freeze(scratch, scratch / 'package')
-            shutil.move(scratch / 'package/Asanize', package)
-        progress(85, 'ランチャーとライセンス')
-        missing = assemble(package, config['userDataRoot'], license_file, mode)
+        progress(2, 'ビルド用ライブラリの確認')
+        ensure_build_dependencies()
+        progress(5, 'WebView2 SDK  /  同梱 DLL')
+        prepare_webview2.prepare(stage / 'native')
+        progress(15, 'C# ホスト')
+        build_native(stage, config, oauth)
+        progress(35, 'PyInstaller  /  Asanize.exe')
+        freeze(stage)
+        progress(85, 'ランチャーとビルド情報')
+        package = stage / 'package/Asanize'
+        assemble(package, config['userDataRoot'], mode)
         progress(95, '版別 EXE と配布ランチャーを配置' if publication else 'dist を更新')
         install_package(package, dist, stage / 'previous', publication, config['userDataRoot'])
     finally:
@@ -287,9 +293,6 @@ def build(mode):
     if publication:
         print(f'  リリース   {versioned}')
         print(f'  配布用     {distribution / "Asanize_START.cmd"}')
-    if missing:
-        print(paint('  配布前に不足しているライセンス・NOTICEを補ってください。', 93))
-        print('  ' + '、'.join(missing))
     if oauth:
         print('  OAuth クライアント情報を含みます。配布先を限定してください。')
 
@@ -315,6 +318,6 @@ if __name__ == '__main__':
     except (KeyboardInterrupt, EOFError):
         print('\n  ビルドを中止しました。')
         raise SystemExit(130)
-    except (OSError, ValueError, RuntimeError, metadata.PackageNotFoundError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(paint(f'\n  ビルド失敗    {error}', 91), file=sys.stderr)
         raise SystemExit(1)

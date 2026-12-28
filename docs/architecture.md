@@ -70,12 +70,16 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードでC#ホストを生成する。ローカルとUNC共有のどちらでも、作業先はプロジェクトの build とする。子プロセスの一時フォルダー、PyInstallerとpipのキャッシュもこの配下に指定する。`scripts/Asanize.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Asanize.exe`、同じ階層のEXEを開く `Asanize_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
+`scripts/build.py` は両モードで `requirements-build.txt` にある全ライブラリの指定版と導入状況を一覧表示する。未導入または版が異なるものがあれば、インストール前に一括で確認する。単体試験はビルドとは別に実行できる。
+
+ローカルとUNC共有のどちらでも、子プロセスの一時ファイルとPyInstallerの中間ファイルは `build/staging` に置き、成功・中止・失敗のいずれでも最後に削除する。PyInstallerとpipのキャッシュは `build` 内に残す。C#ホストを生成し、`scripts/Asanize.spec` でPythonの依存解析後にホストを組み込む。`dist` に `Asanize.exe`、版別フォルダー、同じ階層のEXEを開く `Asanize_START.cmd`、`build-info.json` を配置する。開発モードではここまでで完了する。
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.22.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `releaseFolder` に `Asanize_v0.6.23.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
 - `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置する。版別EXEの配置後にCMDを差し替え、PowerShellや独自の演出を介さず、そのEXEを直接起動する。
+
+配置に失敗した場合は、今回変更したファイルを元に戻し、配置用の一時ファイルと一時フォルダーを削除する。復元できなかった場合は、元のファイルを退避して保存先を表示する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
 
@@ -203,7 +207,7 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | 技術 | 使用箇所・参照 |
 |---|---|
 | Python標準ライブラリ | 起動待機、WebView2のDLL検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
-| PyInstaller 6.22.3 | Potionのビルド構成を参考にonedir/windowed配布。既存のPyInstallerを使い、未導入時だけ `requirements-build.txt` の固定版を導入 |
+| PyInstaller 6.22.3 | Potionのビルド構成を参考にonedir/windowed配布。`requirements-build.txt` で依存ライブラリを含めて版を固定 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
@@ -211,11 +215,11 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | PowerShell 5.1 / CMD | ビルドと開発用プレビュー。配布ランチャーはCMDのみ。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
 | VBA2SRC（MIT） | ビルドモードの切り替え、版別EXEと固定ランチャーの配置、進捗・結果表示を参考にした。ビルドコードの流用はない |
-| Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
+| Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
 
 [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) の `lib/net462/` から `Microsoft.Web.WebView2.Core.dll` と `Microsoft.Web.WebView2.WinForms.dll`、`runtimes/win-x64/native/` から `WebView2Loader.dll` を収録した。SDK原本のライセンスとNOTICEは `licenses/WebView2-LICENSE.txt` と `licenses/WebView2-NOTICE.txt` に保存する。
 
-WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` に配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
+ドキュメント、ライセンス、NOTICEは別途共有する。ビルダーはこれらをコピーせず、不足の確認や警告も行わない。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 
