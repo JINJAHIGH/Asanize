@@ -1,4 +1,4 @@
-Petal modifications (2026-12-22): Potion renderer reused under MIT;
+Asanize modifications (2026-12-22): Potion renderer reused under MIT;
 labels, accent color and version changed; logo omitted pending permission;
 tray/resident behavior removed; startup mutex, bounded wait and failure handling added.
 No Asana brand artwork is included.

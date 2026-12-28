@@ -8,7 +8,7 @@ $configPath = Join-Path $output 'paths.public.json'
 # The full build has already prepared the SDK and public settings in Python.
 if (!$Prepared) {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
-    & $Python (Join-Path $root 'petal/release.py') --public-config $configPath
+    & $Python (Join-Path $root 'asanize/release.py') --public-config $configPath
     if ($LASTEXITCODE -ne 0) { throw '配布用のフォルダー設定を生成できませんでした。' }
     & $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
     if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
@@ -23,7 +23,7 @@ foreach ($setting in @('userDataRoot','releaseFolder','distributionFolder')) {
     if ($setting -eq 'distributionFolder' -and $path -ceq '') { continue }
     if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path) -or $path -ne $path.Trim() -or
         $path -match '(^|[\\/])\.\.([\\/]|$)|[<>"|?*\x00-\x1f]|^([a-z]:($|[^\\/])|[\\/](?![\\/]))|^(?![a-z]:).*:|^[a-z]:.*:') {
-        throw "petal_config.py の $setting に有効なフォルダーを指定してください。"
+        throw "asanize_config.py の $setting に有効なフォルダーを指定してください。"
     }
 }
 if ($config.userDataRoot -notmatch '^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
@@ -32,13 +32,13 @@ if ($config.userDataRoot -notmatch '^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)')
 $sdk = if ($Prepared) { $output } else { Join-Path $root 'build/webview2-sdk' }
 $notificationPng = Join-Path $root 'build/app.notification-color.png'
 $generator = Join-Path $PSScriptRoot 'build-icons.ps1'
-$inputs = Get-Item -LiteralPath $generator, (Join-Path $root 'assets/petal.png')
+$inputs = Get-Item -LiteralPath $generator, (Join-Path $root 'assets/asanize.png')
 $latest = ($inputs | Sort-Object LastWriteTimeUtc -Descending)[0].LastWriteTimeUtc
-if ([IO.File]::GetLastWriteTimeUtc((Join-Path $root 'assets/petal.ico')) -lt $latest -or
+if ([IO.File]::GetLastWriteTimeUtc((Join-Path $root 'assets/asanize.ico')) -lt $latest -or
     [IO.File]::GetLastWriteTimeUtc($notificationPng) -lt $latest) {
     & $generator -NotificationPng $notificationPng
 }
-$exe = Join-Path $output 'Petal.exe'
+$exe = Join-Path $output 'Asanize.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
 $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll',
     'System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll',
@@ -48,8 +48,8 @@ $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System
     (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
 $refs += @('System.Web.dll','System.Net.Http.dll','System.Security.dll')
 $options = @('/platform:x64', '/optimize+')
-$options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/petal.ico'))
-$options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/petal.ico'))
+$options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asanize.ico'))
+$options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asanize.ico'))
 $options += ('/resource:"{0}",app.notification-color.png' -f $notificationPng)
 $options += ('/resource:"{0}",paths.public.json' -f $configPath)
 if ($EmbedOAuth) {
@@ -60,9 +60,9 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
-$options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'petal/native/inbox.js'))
+$options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asanize/native/inbox.js'))
 foreach ($name in @('hub.html', 'features.js', 'effects.js', 'guards.js', 'oauth.js')) {
-    $options += ('/resource:"{0}",{1}' -f (Join-Path $root "petal/native/$name"), $name)
+    $options += ('/resource:"{0}",{1}' -f (Join-Path $root "asanize/native/$name"), $name)
 }
 foreach ($library in @('dash_prompt', 'comments')) {
     foreach ($category in (Get-ChildItem -LiteralPath (Join-Path $root "templates/$library") -Directory)) {
@@ -77,8 +77,8 @@ $parameters.GenerateExecutable = $true
 $parameters.GenerateInMemory = $false
 $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
-# Launcher.cs is compiled separately by Petal_START.cmd.
-$sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'petal/native') -File -Filter '*.cs' |
+# Launcher.cs is used only for the legacy development preview.
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'asanize/native') -File -Filter '*.cs' |
     Where-Object Name -ne 'Launcher.cs' | Select-Object -ExpandProperty FullName)
 $sources += (Join-Path $output 'Version.cs')
 if ($TransferTests) {
@@ -100,6 +100,7 @@ if ($TransferTests) {
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
 Add-Type -Path $sources -CompilerParameters $parameters
 if (!$Prepared) {
+    Copy-Item -LiteralPath (Join-Path $sdk 'WebView2Loader.dll') -Destination $output -Force
     foreach ($name in @('WebView2-LICENSE.txt', 'WebView2-NOTICE.txt')) {
         $source = Join-Path $root "licenses/$name"
         if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $output }

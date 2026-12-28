@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Drawing
 # Convert the cleaned, user-supplied PNG into a multi-resolution ICO. No network/runtime dependency.
-$source = [Drawing.Image]::FromFile((Join-Path $root 'assets/petal.png'))
+$source = [Drawing.Image]::FromFile((Join-Path $root 'assets/asanize.png'))
 $frames = [Collections.Generic.List[byte[]]]::new()
 $sizes = @(16,24,32,48,64,128,256)
 try {
@@ -38,7 +38,7 @@ try {
         } finally { $graphics.Dispose(); $bitmap.Dispose(); $stream.Dispose() }
     }
 } finally { $source.Dispose() }
-$file = [IO.File]::Create((Join-Path $root 'assets/petal.ico'))
+$file = [IO.File]::Create((Join-Path $root 'assets/asanize.ico'))
 $writer = [IO.BinaryWriter]::new($file)
 try {
     $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)

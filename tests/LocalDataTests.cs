@@ -149,7 +149,7 @@ internal static class LocalDataTests
         var file = Path.Combine(root,"prefs.json");
         var scope = new TransferScope { settings=true, templates=true, favorites=true };
         a.Export(file,scope);
-        Check(File.ReadAllText(file).Contains("Petal/preferences/1"), "Petal export format");
+        Check(File.ReadAllText(file).Contains("Asanize/preferences/1"), "Asanize export format");
         Check(!retiredKeys.Any(File.ReadAllText(file).Contains), "Retired option exported");
         var target = ExistingUser(root, "to");
         var b = new LocalData(target);
@@ -163,7 +163,7 @@ internal static class LocalDataTests
         b.Import(file,scope);
         Check(b.Templates.Single().body=="local","Local edit lost");
         scope.preferFile=true;
-        File.WriteAllText(file, File.ReadAllText(file).Replace("Petal/preferences/1","Asana-WA/preferences/1")
+        File.WriteAllText(file, File.ReadAllText(file).Replace("Asanize/preferences/1","Asana-WA/preferences/1")
             .Replace("\"settings\":{", "\"settings\":{"+retired));
         Check(File.ReadAllText(file).Contains(retired), "Missing old options in import fixture");
         b.Import(file,scope);
@@ -179,66 +179,26 @@ internal static class LocalDataTests
         Invalid(()=>b.Import(file,scope),"Missing section");
         string folder = Path.Combine(root,"startup-test");
         var startup = new StartupLink(folder,root,p.Settings);
-        startup.Initialize();
-        Check(!startup.Enabled && startup.Warning != null, "Missing launcher must not register");
+        Check(!startup.Enabled && !Directory.Exists(folder), "No automatic startup");
         Invalid(()=>startup.Set(true),"Missing launcher");
-        File.WriteAllText(Path.Combine(root,"Petal_START.cmd"),"");
-        startup.Initialize();
-        Check(startup.Enabled && startup.Warning == null, "Default startup and retry");
-        string link = Path.Combine(folder,"Petal.lnk");
-        File.WriteAllText(link,"old");
-        new StartupLink(folder,root,target.Settings).Initialize();
-        Check(File.ReadAllText(link)=="old","Initialization overwrote existing link");
-        startup.Set(true);
-        Check(startup.Enabled && new FileInfo(link).Length>100, "Shortcut overwrite");
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        Check(shell.CreateShortcut(link).TargetPath == Path.Combine(root,"Petal_START.cmd"), "Wrong startup target");
         string distribution = Directory.CreateDirectory(Path.Combine(root, "配布 用")).FullName;
-        string launcher = Path.Combine(distribution, "Petal_START.cmd");
+        string launcher = Path.Combine(distribution, "Asanize_START.cmd");
         File.WriteAllText(launcher, "");
         var published = new StartupLink(folder, root, p.Settings, distribution);
-        published.Initialize();
-        Check(shell.CreateShortcut(link).TargetPath == launcher, "Old launcher not redirected to distribution");
-        startup.Initialize();
-        Check(shell.CreateShortcut(link).TargetPath == launcher, "Development launch replaced published registration");
-        dynamic direct = shell.CreateShortcut(link);
-        direct.TargetPath = Path.Combine(root, "Petal.exe");
-        direct.Save();
-        published.Initialize();
-        Check(shell.CreateShortcut(link).TargetPath == launcher, "Direct executable link not migrated");
-        dynamic other = shell.CreateShortcut(link);
-        other.TargetPath = Path.Combine(root, "Petal.exe");
-        other.Description = "Custom shortcut";
-        other.Save();
-        published.Initialize();
-        Check(shell.CreateShortcut(link).Description == "Custom shortcut", "User shortcut overwritten");
-        File.Delete(link);
-        published.Initialize();
-        Check(!published.Enabled, "Manually removed shortcut re-created");
+        Check(!published.Enabled, "Startup defaults off");
         published.Set(true);
-        Check(shell.CreateShortcut(link).TargetPath == launcher, "Startup setting bypassed distribution launcher");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        string link = Path.Combine(folder,"Asanize.lnk");
+        Check(shell.CreateShortcut(link).TargetPath == launcher, "Startup setting bypassed launcher");
         published.Set(false);
-        string oldLink = Path.Combine(folder, "Asana WebApp.lnk");
-        dynamic previous = shell.CreateShortcut(oldLink);
-        previous.TargetPath = Path.Combine(root, "Asana-WebApp_START.cmd");
-        previous.Save();
-        published.Initialize();
-        Check(!published.Enabled && File.Exists(oldLink), "Legacy migration ignored opt-out");
-        var legacy = new StartupLink(folder, root, Directory.CreateDirectory(Path.Combine(root, "legacy")).FullName, distribution);
-        legacy.Initialize();
-        Check(!File.Exists(oldLink) && legacy.Enabled && shell.CreateShortcut(link).TargetPath == launcher,
-              "Legacy startup migration");
-        startup.Set(false); startup.Set(false);
-        Check(!startup.Enabled,"Shortcut removal");
-        new StartupLink(folder,root,p.Settings).Initialize();
-        Check(!startup.Enabled,"Startup re-enabled after explicit opt-out");
+        Check(!new StartupLink(folder,root,p.Settings).Enabled, "Opt-out");
         Check(ReleaseChecks.Latest(folder)==null && ReleaseChecks.Hour==3600000, "Update interval / empty folder");
         File.WriteAllText(Path.Combine(folder,"build-info.json"),"{\"version\":\"9.0.0\"}");
-        File.WriteAllText(Path.Combine(folder,"Petal_v9.0.0.zip"),"");
-        File.WriteAllText(Path.Combine(folder,"Petal_v9.0.0-beta.exe"),"");
+        File.WriteAllText(Path.Combine(folder,"Asanize_v9.0.0.zip"),"");
+        File.WriteAllText(Path.Combine(folder,"Asanize_v9.0.0-beta.exe"),"");
         Check(ReleaseChecks.Latest(folder)==null,"Non-release files triggered an update");
-        File.WriteAllText(Path.Combine(folder,"Petal_v0.9.1.exe"),"");
-        File.WriteAllText(Path.Combine(folder,"Petal_v0.10.0.exe"),"");
+        File.WriteAllText(Path.Combine(folder,"Asanize_v0.9.1.exe"),"");
+        File.WriteAllText(Path.Combine(folder,"Asanize_v0.10.0.exe"),"");
         File.WriteAllText(Path.Combine(folder,"other-7.0.0.exe"),"");
         Check(ReleaseChecks.Latest(folder)==new Version(0,10,0),"Numerical version order");
     }
@@ -406,11 +366,11 @@ internal static class LocalDataTests
             dashIcon=false, commentIcon=false, privacy=true, windowsNotifications=false, backgroundNotifications=false,
             apiPollSeconds=30, markReadOnClick=false, clipboard=false, developer=true,
             confirmComplete=true, confirmComment=true, confirmDeleteTask=true, confirmCreateTask=true, confirmRemoveMember=true,
-            confirmRename=true, confirmInvite=true, confirmDash=true, confirmDeleteComment=true
+            confirmDueUpdate=true, confirmDueClear=true, confirmRename=true, confirmInvite=true, confirmDash=true, confirmDeleteComment=true
         };
         var groups = new[] {
             "startup autoUpdate homepage startupMode startupPages",
-            "confirmations confirmComplete confirmComment confirmDeleteTask confirmCreateTask confirmRemoveMember confirmRename confirmInvite confirmDash confirmDeleteComment",
+            "confirmations confirmComplete confirmComment confirmDeleteTask confirmCreateTask confirmRemoveMember confirmDueUpdate confirmDueClear confirmRename confirmInvite confirmDash confirmDeleteComment",
             "appearance theme animations detailCompletionOnly rocket",
             "tabs tabs vertical compact autoName",
             "dash dashIcon", "comments commentIcon",
@@ -448,7 +408,7 @@ internal static class LocalDataTests
 
     internal static void Run()
     {
-        string root = Path.Combine(Path.GetTempPath(), "Petal-data-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "Asanize-data-" + Guid.NewGuid().ToString("N"));
         try {
             VerifyStartup(root);
             VerifyMigration(Path.Combine(root, "migration"));

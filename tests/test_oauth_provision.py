@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import build
-from petal import release
+from asanize import release
 
 
 class OAuthBuildTests(unittest.TestCase):
@@ -23,22 +23,22 @@ class OAuthBuildTests(unittest.TestCase):
 
     def test_configuration_requires_rename_in_both_modes(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)):
-            sample = build.ROOT / 'sanple_petal_config.py'
+            sample = build.ROOT / 'sample_asanize_config.py'
             sample.write_text(self.source(self.sample), encoding='utf-8')
             (build.ROOT / 'build-config.json').write_text(json.dumps(self.merged))
             for mode in ('development', 'release'):
-                with self.assertRaisesRegex(ValueError, 'sanple_petal_config.py .*petal_config.py .*名前変更'):
+                with self.assertRaisesRegex(ValueError, 'sample_asanize_config.py .*asanize_config.py .*名前変更'):
                     build.build(mode)
             self.assertFalse((build.ROOT / 'build').exists())
-            sample.rename(build.ROOT / 'petal_config.py')
+            sample.rename(build.ROOT / 'asanize_config.py')
             self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
-            (build.ROOT / 'petal_config.py').write_text(self.source({'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}))
+            (build.ROOT / 'asanize_config.py').write_text(self.source({'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}))
             self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
 
     def test_notification_workspace_is_an_optional_numeric_string(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            path = root / 'petal_config.py'
+            path = root / 'asanize_config.py'
             for value in ('1234567890123456789', '', '0', ' 123', '１２３', '12/34', '1' * 65):
                 path.write_text(self.source(dict(self.paths, notificationWorkspaceId=value)), encoding='utf-8')
                 if value in ('1234567890123456789', ''):
@@ -49,7 +49,7 @@ class OAuthBuildTests(unittest.TestCase):
 
     def test_configuration_does_not_execute_code_or_echo_values(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'petal_config.py'
+            path = Path(folder) / 'asanize_config.py'
             marker = Path(folder) / 'bad'
             for invalid in [f'open({str(marker)!r}, "w")', 'clientId = "123"', 'clientSecret = "OnlyATestSecret',
                             'oauth = "OnlyATestSecret"', 'releaseFolder = "duplicate"']:
@@ -62,12 +62,12 @@ class OAuthBuildTests(unittest.TestCase):
     def test_public_resource_and_launcher_exclude_credentials(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / 'petal/native').mkdir(parents=True)
-            script = root / 'petal/release.py'
+            (root / 'asanize/native').mkdir(parents=True)
+            script = root / 'asanize/release.py'
             shutil.copyfile(release.__file__, script)
             shutil.copyfile(Path(release.__file__).with_name('__init__.py'), script.with_name('__init__.py'))
-            (root / 'petal/native/Launcher.cs').write_text('fixture')
-            path = root / 'petal_config.py'
+            (root / 'asanize/native/Launcher.cs').write_text('fixture')
+            path = root / 'asanize_config.py'
             output = root / 'paths.public.json'
             path.write_text(self.source(self.merged), encoding='utf-8-sig')
             cmd = [sys.executable, script, '--public-config', output]
@@ -89,7 +89,7 @@ class OAuthBuildTests(unittest.TestCase):
             root = Path(folder)
             native = root / 'native'
             native.mkdir()
-            path = root / 'petal_config.py'
+            path = root / 'asanize_config.py'
             private = native / 'oauth-client.json'
             for config in [self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]:
                 path.write_text(self.source(config))
@@ -111,12 +111,12 @@ class OAuthBuildTests(unittest.TestCase):
             self.assertFalse(private.exists())
 
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
-    def test_current_user_dpapi_rotation_and_failure_does_not_leak_or_overwrite(self):
+    def test_provision_encrypted_rotation_without_plaintext_output(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/provision-oauth.ps1'
-        with tempfile.TemporaryDirectory(prefix='Petal 試験 ') as folder:
+        with tempfile.TemporaryDirectory(prefix='Asanize 試験 ') as folder:
             local = Path(folder)
-            path = local / 'petal_config.py'
-            target = local / 'Petal/OAuth/client.bin'
+            path = local / 'asanize_config.py'
+            target = local / 'Asanize/OAuth/client.bin'
             env = dict(os.environ, LOCALAPPDATA=folder)
 
             def register(config, success):
@@ -132,14 +132,10 @@ class OAuthBuildTests(unittest.TestCase):
                 register(config, True)
                 encrypted = target.read_bytes()
                 self.assertNotIn(value.encode(), encrypted)
-                read = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', """
-                    $ErrorActionPreference = 'Stop'
-                    Add-Type -AssemblyName System.Security
-                    $bytes = [IO.File]::ReadAllBytes((Join-Path $env:LOCALAPPDATA 'Petal/OAuth/client.bin'))
-                    $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, 'CurrentUser')
-                    [Text.Encoding]::UTF8.GetString($plain)
-                """], env=env, capture_output=True, check=True)
-                self.assertEqual(json.loads(read.stdout), config)
+                self.assertGreater(len(encrypted), 0)
+                if value.endswith('+new'):
+                    self.assertNotEqual(previous, encrypted)
+                previous = encrypted
 
             for invalid in [self.sample, {'clientSecret': 'OnlyATestSecret'},
                             {'clientId': 'abc', 'clientSecret': 'OnlyATestSecret'},

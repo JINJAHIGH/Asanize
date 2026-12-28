@@ -1,4 +1,4 @@
-"""Petal の開発用 EXE、版別 EXE と配布ランチャーを作る。"""
+"""Asanize の開発用 EXE、版別 EXE と配布ランチャーを作る。"""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -16,23 +16,12 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from petal import __version__
-from petal.release import build_settings, write_host_inputs, write_launcher
+from asanize import __version__
+from asanize.release import build_settings, write_host_inputs, write_launcher, launcher_text
 from scripts import prepare_webview2
 
 
-BANNER = r"""
-            .--.
-       .--./    \.--.       _______    _______   _________     ___      __
-      /    '.  .'    \     / ____  /  / _____/  /___  ___/    /   |    / /
-      '.__  .\/.  __.'    / /___/ /  / /____       / /       / /| |   / /
-      .-''  (  )  ''-.   / ______/  / _____/      / /       / /_| |  / /
-      \    .'  '.    /  / /        / /_____      / /       / ____ | / /_____
-       '--'\    /'--'  /_/        /_______/     /_/       /_/   |_|/_______/
-            '--'
-   +-----------------------------------------------------------------------+
-   |  P E T A L     /     W I N D O W S    B U I L D         x64  //  EXE  |
-   +-----------------------------------------------------------------------+"""
+BANNER = '    A S A N I Z E    /    WINDOWS BUILD    x64'
 
 COLOR = sys.stdout.isatty() and ('WT_SESSION' in os.environ or 'TERM' in os.environ)
 
@@ -73,7 +62,7 @@ def compiler_folder(root):
     # resolve() also expands the drive temporarily mapped by the BAT's pushd.
     if root.drive.startswith('\\\\'):
         key = hashlib.sha256(str(root).casefold().encode('utf-8')).hexdigest()[:16]
-        return Path(os.environ['LOCALAPPDATA']) / 'Petal/Build' / key
+        return Path(os.environ['LOCALAPPDATA']) / 'Asanize/Build' / key
     return root / 'build'
 
 
@@ -99,11 +88,12 @@ def freeze(stage, package):
   ffi=FixedFileInfo(filevers={number}, prodvers={number}, mask=0x3f, flags=0,
                     OS=0x40004, fileType=1, subtype=0, date=(0,0)),
   kids=[StringFileInfo([StringTable('041104B0', [
-    StringStruct('FileDescription','Petal'), StringStruct('ProductName','Petal'),
+    StringStruct('FileDescription','Asanize'), StringStruct('ProductName','Asanize'),
     StringStruct('FileVersion','{__version__}'), StringStruct('ProductVersion','{__version__}')])]),
     VarFileInfo([VarStruct('Translation',[1041,1200])])])""", encoding='utf-8')
+    os.environ['ASANIZE_BUILD_VERSION'] = __version__
     run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN',
-         '--distpath', package, '--workpath', stage.parent / 'pyinstaller', ROOT / 'scripts/Petal.spec'])
+         '--distpath', package, '--workpath', stage.parent / 'pyinstaller', ROOT / 'scripts/Asanize.spec'])
 
 
 def assemble(package, user_data_root, license_file, mode):
@@ -129,7 +119,7 @@ def assemble(package, user_data_root, license_file, mode):
             shutil.copy2(source, package / name)
         else:
             missing.append(name)
-    exe = package / 'Petal.exe'
+    exe = package / 'Asanize.exe'
     info = {'version': __version__, 'mode': mode, 'webview2_sdk': prepare_webview2.VERSION, 'architecture': 'x64',
             'runtime': 'installed Evergreen only', 'exe_bytes': exe.stat().st_size,
             'exe_sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
@@ -143,12 +133,12 @@ def release_paths(config, dist):
     for key in ('releaseFolder', 'distributionFolder'):
         path = Path(config[key])
         if '..' in path.parts or (path.anchor and not path.is_absolute()):
-            raise ValueError(f'petal_config.py の {key} には絶対パスまたは dist 内の相対パスを指定してください。')
+            raise ValueError(f'asanize_config.py の {key} には絶対パスまたは dist 内の相対パスを指定してください。')
         folders.append((dist / path).resolve())
     releases, distribution = folders
     if releases == distribution or dist.resolve() in folders:
         raise ValueError('リリース先、配布先、dist には別々のフォルダーを指定してください。')
-    versioned = releases / f'Petal_v{__version__}.exe'
+    versioned = releases / f'Asanize_v{__version__}.exe'
     if versioned.exists():
         raise FileExistsError(f'{versioned.name} はリリース済みです。版番号を上げてください。\n  {versioned}\n  同じ版での確認には開発モードを使えます。')
     return versioned, distribution
@@ -157,6 +147,7 @@ def release_paths(config, dist):
 @contextmanager
 def install_files(package, destination, previous, *, public=False):
     """Roll back only the files changed by this build if a later step fails."""
+    created = []
     files = []
     for path in [package, *sorted(package.rglob('*'))]:
         name = path.relative_to(package)
@@ -164,7 +155,11 @@ def install_files(package, destination, previous, *, public=False):
         if target.is_symlink() or target.is_junction():
             raise OSError(f'出力先にリンクがあります。 {target}')
         if path.is_dir():
-            target.mkdir(exist_ok=True)
+            if not target.exists():
+                target.mkdir()
+                created.append(target)
+            elif not target.is_dir():
+                raise NotADirectoryError(target)
         elif target.is_dir():
             raise IsADirectoryError(f'ファイルと同名のフォルダーがあります。 {target}')
         else:
@@ -193,6 +188,8 @@ def install_files(package, destination, previous, *, public=False):
                     backup.replace(target)
                 else:
                     target.unlink(missing_ok=True)
+            for directory in reversed(created):
+                directory.rmdir()
         except OSError as error:
             recovery = previous.parent.parent / ('recovery-' + uuid.uuid4().hex)
             previous.rename(recovery)
@@ -205,18 +202,28 @@ def publish(dist, versioned, distribution, user_data_root):
     versioned.parent.mkdir(parents=True, exist_ok=True)
     distribution.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex
+    resources = versioned.with_suffix('')
+    staged_resources = resources.parent / ('.asanize-' + token)
     pending = versioned.with_suffix(f'.{token}.tmp')
     # Inherit the share's permissions. TemporaryDirectory is private on Windows 3.13+.
-    stage = distribution / f'.petal-{token}'
+    stage = distribution / f'.asanize-{token}'
     stage.mkdir()
     try:
         delivery = stage / 'new'
         write_launcher(delivery, user_data_root, release_folder=versioned.parent)
-        shutil.copyfile(dist / 'Petal.exe', pending)
+        shutil.copytree(dist / resources.name, staged_resources)
+        shutil.copyfile(dist / 'Asanize.exe', pending)
         with install_files(delivery, distribution, stage / 'previous', public=True):
             # Windows rename refuses to overwrite a competing publisher's EXE.
-            pending.rename(versioned)
+            staged_resources.rename(resources)
+            try:
+                pending.rename(versioned)
+            except OSError:
+                resources.rename(staged_resources)
+                raise
     finally:
+        if staged_resources.exists():
+            shutil.rmtree(staged_resources)
         pending.unlink(missing_ok=True)
         shutil.rmtree(stage)
 
@@ -230,7 +237,7 @@ def install_package(package, dist, previous, publication=None, user_data_root=No
 def build(mode):
     started = perf_counter()
     label = '開発' if mode == 'development' else 'リリース'
-    print(f'\n  Petal  {__version__}    /    {label}モード\n')
+    print(f'\n  Asanize  {__version__}    /    {label}モード\n')
     progress(0, 'ビルド設定')
     if sys.version_info < (3, 12) or sys.maxsize <= 2**32:
         raise RuntimeError('Python 3.12 以降の64ビット版が必要です。')
@@ -243,9 +250,13 @@ def build(mode):
         config.update(releaseFolder=str(versioned.parent), distributionFolder=str(distribution))
     else:
         config['distributionFolder'] = ''
-    license_file = pyinstaller_license()
     work = compiler_folder(ROOT)
     work.mkdir(parents=True, exist_ok=True)
+    for key in ('TMP', 'TEMP', 'TMPDIR'):
+        os.environ[key] = str(work)
+    license_file = pyinstaller_license()
+    progress(2, '単体試験')
+    run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
     # Keep the publication staging area on the same volume as dist for rollback.
     stage = ROOT / 'build/staging'
     stage.mkdir(parents=True)
@@ -257,20 +268,24 @@ def build(mode):
             prepare_webview2.prepare(scratch / 'native')
             progress(15, 'C# ホスト')
             build_native(scratch, config, oauth)
-            progress(35, 'PyInstaller  /  Petal.exe')
+            progress(35, 'PyInstaller  /  Asanize.exe')
             freeze(scratch, scratch / 'package')
-            shutil.move(scratch / 'package', package)
+            shutil.move(scratch / 'package/Asanize', package)
         progress(85, 'ランチャーとライセンス')
         missing = assemble(package, config['userDataRoot'], license_file, mode)
+        if not publication:
+            releases = (dist / config['releaseFolder']).resolve()
+            update = launcher_text(user_data_root=config['userDataRoot'], release_folder=releases)
+            (package / 'Asanize_UPDATE.cmd').write_bytes(update.encode('utf-8'))
         progress(95, '版別 EXE と配布ランチャーを配置' if publication else 'dist を更新')
         install_package(package, dist, stage / 'previous', publication, config['userDataRoot'])
     finally:
         shutil.rmtree(stage)
     progress(100, paint(f'ビルド完了  {perf_counter() - started:.1f} 秒', 92))
-    print(f'\n  EXE   {dist / "Petal.exe"}')
+    print(f'\n  EXE   {dist / "Asanize.exe"}')
     if publication:
         print(f'  リリース   {versioned}')
-        print(f'  配布用     {distribution / "Petal_START.cmd"}')
+        print(f'  配布用     {distribution / "Asanize_START.cmd"}')
     if missing:
         print(paint('  配布前に不足しているライセンス・NOTICEを補ってください。', 93))
         print('  ' + '、'.join(missing))

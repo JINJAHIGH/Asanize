@@ -5,45 +5,45 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
-from petal import runtime
+from asanize import runtime
 
 
 class RuntimeTests(unittest.TestCase):
-    def test_waits_for_own_host_and_cleans_payload_after_exit(self):
+    def test_waits_for_own_host_without_temp_extraction(self):
         child = MagicMock()
         child.__enter__.return_value = child
         payloads = []
 
         def spawn(command, **kwargs):
-            payloads.append(Path(kwargs['env']['PETAL_PAYLOAD_DIR']))
+            payloads.append(Path(kwargs['env']['ASANIZE_PAYLOAD_DIR']))
             self.assertTrue(payloads[0].is_dir())
             self.assertEqual(command[0], 'own-host.exe')
             self.assertNotIn('shell', kwargs)
-            (payloads[0] / 'WebView2Loader.dll').write_bytes(b'fixture')
+            self.assertEqual(kwargs['cwd'], payloads[0])
             child.wait.return_value = 7
             return child
 
         with patch.object(runtime, 'host_path', return_value=Path('own-host.exe')), patch.object(runtime.subprocess, 'Popen', side_effect=spawn):
             self.assertEqual(runtime.main(), 7)
         child.wait.assert_called_once()
-        self.assertFalse(payloads[0].exists())
+        self.assertEqual(payloads, [Path('.')])
 
     def test_restart_runs_fresh_executable_only_after_host_exit(self):
         child = MagicMock()
         child.__enter__.return_value = child
         child.wait.return_value = runtime.RESTART_EXIT_CODE
         with patch.object(runtime.sys, 'frozen', True, create=True), \
-             patch.object(runtime.sys, 'argv', ['Petal.exe', '--test-mode']), \
+             patch.object(runtime.sys, 'argv', ['Asanize.exe', '--test-mode']), \
              patch.object(runtime, 'host_path', return_value=Path('own-host.exe')), \
-             patch.dict(os.environ, PETAL_READY_EVENT='old-ready'), \
+             patch.dict(os.environ, ASANIZE_READY_EVENT='old-ready'), \
              patch.object(runtime.subprocess, 'Popen', side_effect=[child, MagicMock()]) as spawn:
             self.assertEqual(runtime.main(), 0)
         child.wait.assert_called_once()
         host, restart = spawn.call_args_list
-        self.assertFalse(Path(host.kwargs['env']['PETAL_PAYLOAD_DIR']).exists())
+        self.assertEqual(host.kwargs['env']['ASANIZE_PAYLOAD_DIR'], '.')
         self.assertEqual(restart.args[0], [runtime.sys.executable, '--test-mode'])
         self.assertEqual(restart.kwargs['env']['PYINSTALLER_RESET_ENVIRONMENT'], '1')
-        self.assertNotIn('PETAL_READY_EVENT', restart.kwargs['env'])
+        self.assertNotIn('ASANIZE_READY_EVENT', restart.kwargs['env'])
         self.assertNotIn('shell', restart.kwargs)
 
     def test_start_failure_reports_error_and_returns_failure(self):
@@ -69,8 +69,8 @@ class RuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(runtime.sys, 'frozen', True, create=True), \
              patch.object(runtime.sys, '_MEIPASS', directory, create=True), \
-             patch.object(runtime.sys, 'argv', ['Petal_v1.0.0.exe']), \
-             patch.dict(os.environ, PETAL_READY_EVENT='old-ready'), \
+             patch.object(runtime.sys, 'argv', ['Asanize_v1.0.0.exe']), \
+             patch.dict(os.environ, ASANIZE_READY_EVENT='old-ready'), \
              patch.object(os, 'startfile', create=True) as launch, \
              patch.object(runtime.subprocess, 'Popen', return_value=child) as spawn:
             paths = runtime.host_path().with_name('paths.public.json')
@@ -80,10 +80,27 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.main(), 0)
             child.wait.assert_called_once()
             spawn.assert_called_once()
-            launch.assert_called_once_with(destination / 'Petal_START.cmd', cwd=os.environ['SystemRoot'], show_cmd=0)
+            launch.assert_called_once_with(destination / 'Asanize_START.cmd', cwd=os.environ['SystemRoot'], show_cmd=0)
             self.assertEqual(os.environ['PYINSTALLER_RESET_ENVIRONMENT'], '1')
-            self.assertNotIn('PETAL_READY_EVENT', os.environ)
+            self.assertNotIn('ASANIZE_READY_EVENT', os.environ)
+
+    def test_development_update_uses_version_selector(self):
+        child = MagicMock()
+        child.__enter__.return_value = child
+        child.wait.return_value = runtime.UPDATE_EXIT_CODE
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(runtime.sys, 'frozen', True, create=True), \
+             patch.object(runtime.sys, '_MEIPASS', directory, create=True), \
+             patch.object(runtime.sys, 'argv', ['Asanize.exe']), \
+             patch.dict(os.environ), patch.object(os, 'startfile', create=True) as launch, \
+             patch.object(runtime.subprocess, 'Popen', return_value=child):
+            paths = runtime.host_path().with_name('paths.public.json')
+            paths.parent.mkdir()
+            paths.write_text(json.dumps({'distributionFolder': ''}))
+            self.assertEqual(runtime.main(), 0)
+            child.wait.assert_called_once()
+            self.assertEqual(launch.call_args.args[0], Path(runtime.sys.executable).parent / 'Asanize_UPDATE.cmd')
 
     def test_frozen_host_path_does_not_depend_on_current_directory(self):
         with patch.object(runtime.sys, 'frozen', True, create=True), patch.object(runtime.sys, '_MEIPASS', 'C:/bundle', create=True):
-            self.assertEqual(runtime.host_path(), Path('C:/bundle/native/Petal.exe'))
+            self.assertEqual(runtime.host_path(), Path('C:/bundle/native/Asanize.exe'))

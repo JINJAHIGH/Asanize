@@ -8,15 +8,15 @@ WinFormsとMicrosoft WebView2を使い、タブごとにWebView2を保持して�
 
 ## プロセス・終了・常駐
 
-PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホストを起動して待機する。ホストにはWebView2のCore/WinForms/Loader DLLがリソースとして含まれる。管理DLLはメモリから解決し、ネイティブLoaderはPythonが管理する一時フォルダへ展開する。ホスト終了後に起動部が片付けて終了する。
+PyInstaller onedir/windowed の起動部が、同階層にある版別フォルダー内の WinForms ホストを起動して終了を待つ。WebView2 の管理DLLはホストに埋め込み、WebView2Loader.dll はホストと同じ場所から読み込む。起動時にTempへ実行ファイルを展開しない。初回タブの読み込みと並行して Opening.cs が約3秒間、テーマに合わせた背景上に花を描画する。
 
 最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了と一時フォルダーの片付けを待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Petal_START.cmd` を通してその時点の最新版を選び、開発版は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
+「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了を待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Asanize_START.cmd` を通してその時点の最新版を選び、開発版は更新検出時（終了コード 0x415742）に Asanize_UPDATE.cmd で最新版を選び、通常時は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
 
-「接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
+「Asana サーバー接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
 
 名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。非表示のタブもWebViewをサスペンドせず保持する。
 
@@ -34,15 +34,17 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 ### Asana 画面との連携と初期化
 
-`features.js` はアカウントメニューと設定のサイドバーを隣接項目のラベルで判別する。「Petal 設定」を選ぶと、その画面の閉じるボタンまたは Esc で元のメニューや設定を閉じ、背景の描画を待ってからホストに表示を要求する。日本語版 Asana の設定内では、通知の見出し「ブラウザー通知」を「Petal通知」に、説明の「ブラウザーで受信」を「Petalで受信」に置き換える。Asana の通知設定値は変えない。
+`features.js` はアカウントメニューと設定のサイドバーを隣接項目のラベルで判別する。「Asanize 設定」を選ぶと、その画面の閉じるボタンまたは Esc で元のメニューや設定を閉じ、背景の描画を待ってからホストに表示を要求する。日本語版 Asana の設定内では、通知の見出し「ブラウザー通知」を「Asanize通知」に、説明の「ブラウザーで受信」を「Asanizeで受信」に置き換える。Asana の通知設定値は変えない。
 
-`guards.js` には確認用の9項目と完了ボタンの表示制限だけを渡す。ページ上のクリックやキー入力を対象に、該当する操作のみ確認する。続行時にはページと操作対象が残っていることを確認し、同じ操作を1回だけ通す。タスク名は自動保存に備え、最初の編集時に確認する。リストで完了ボタンを隠したときは、空いた領域にタスク名を広げる。設定をオフにするとイベント監視を解除し、元の表示に戻す。
+`guards.js` には確認用の11項目、操作ごとの停止期限、許可済みのタスクIDと完了ボタンの表示制限を渡す。ページ上のクリックやキー入力を対象に、該当する操作のみ確認する。続行時にはページと操作対象が残っていることを確認し、同じ操作を1回だけ通す。許可時に「1時間オフにする」「アプリを閉じるまでオフにする」「二度と表示しない」を選べます。対象はその操作だけです。通知領域への格納では終了しません。「二度と表示しない」は基本設定で再度オンにできます。
+
+新しい名前の入力中は確認しません。タスクIDを取得できる場合、一度許可したタスクの名前変更はアプリ終了まで再確認しません。タスク名は自動保存に備え、最初の編集時に確認する。リストで完了ボタンを隠したときは、空いた領域にタスク名を広げる。設定をオフにするとイベント監視を解除し、元の表示に戻す。
 
 ホームページは設定画面とホストで HTTPS の asana.com とそのサブドメインに限定する。起動時のページセットや前回のタブ復元とは区別する。旧版の外部ホームページは読み込み時に初期値に戻す。外部ホームページを含む設定ファイルのインポートは中止する。
 
 設定のリセットでは、選択した項目の変更内容を表示し、確認後に項目の ID をホストへ送る。ResetData.cs は全設定と8種類の個別設定だけを受け付ける。個別リセットは現在の設定のコピーに選択範囲の初期値を適用し、個人テンプレートと認証情報を保持する。Dash とコメントは一時非表示の期限と並び順を別々に管理する。通知取得と Windows の自動起動の設定は、該当項目か全設定を選んだときだけ初期化する。
 
-全データ削除では利用者の確認入力後に通常の終了処理を行い、タブの終了を取り消した場合は削除を中止する。全ウィンドウを閉じて通知取得を止め、WebView2 の BrowserProcessExited を待ってから Petal 専用のブラウザーデータ、OAuth 接続情報、個人データを削除する。保存先が上書きされている場合やリンクを検出した場合は削除を止める。個人用フォルダーでは既知のファイル名だけを対象とする。
+全データ削除では利用者の確認入力後に通常の終了処理を行い、タブの終了を取り消した場合は削除を中止する。全ウィンドウを閉じて通知取得を止め、WebView2 の BrowserProcessExited を待ってから Asanize 専用のブラウザーデータ、OAuth 接続情報、個人データを削除する。保存先が上書きされている場合やリンクを検出した場合は削除を止める。個人用フォルダーでは既知のファイル名だけを対象とする。
 
 ### テーマと起動時のページ
 
@@ -52,15 +54,15 @@ SessionPages.cs は前回のページを開く設定のときだけ、ウィン�
 
 effects.js は features.js と同じオリジン検査の後に実行する。コメントの送信操作後、下書きが空になるか入力欄が消えたときに送信ロケットを再生する。スクリプト自体はコメントを送信しない。演出をオフにしたときは進行中の表示を除去し、古いタイマーで再表示されないようにする。
 
-### 基本・外観・通知・プライバシー・Petal について
+### 基本・外観・通知・プライバシー・Asanize について
 
-「通知」では API の取得間隔を選択できる。「Petal について」では `developer` がオンのときだけ、アプリ名の横に「開発モード」を白文字で表示する。背景色は反転したロゴの色に合わせる。
+「通知」では API の取得間隔を選択できる。「Asanize について」では `developer` がオンのときだけ、アプリ名の横に「開発モード」を白文字で表示する。背景色は反転したロゴの色に合わせる。
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
-更新確認は既定でオン。`releaseFolder` 直下の `Petal_vX.Y.Z.exe` だけを対象に、ランチャーと同じくバージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
+更新確認は既定でオン。`releaseFolder` 直下の `Asanize_vX.Y.Z.exe` だけを対象に、ランチャーと同じくバージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
 
-スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。リリース版では `distributionFolder` の `Petal_START.cmd` をリンク先、起動元のEXEをアイコンに使う。旧版のPetalが登録済みなら起動時にリンク先を更新する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。
+Windowsへのサインイン時の起動は既定でオフです。「基本」でオンにしたときだけスタートアップにランチャー用のショートカットを登録します。オフにするか、起動設定をリセットすると削除します。
 
 個人設定の引き継ぎでは `Preferences.cs` が選択範囲と形式を検証し、保存先を既定の設定ファイル名と検証済み個人IDから組み立てる。旧版の設定の読み込みとインポートでは、廃止したタスク完了演出の設定を無視する。保存とエクスポートには現行の設定だけを含める。書き込み失敗時は先に書いたファイルの復旧を試みる。設定の競合はプロパティ単位、テンプレートの競合はID単位で判定する。
 
@@ -68,16 +70,16 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Petal.exe`、同じ階層のEXEを開く `Petal_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
+`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Asanize.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Asanize.exe`、同じ階層のEXEを開く `Asanize_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Petal_v0.6.16.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
-- `distributionFolder` に固定名の `Petal_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
+- `releaseFolder` に `Asanize_v0.6.17.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
 
-`petal_config.py` は両モードで必須。ファイルがなければ、`sanple_petal_config.py` の名前変更を案内して停止する。旧JSONは読み込まない。設定ファイルは実行せず、各項目に直接代入した文字列を読む。実設定はGitから除外し、ホストの公開設定 `paths.public.json` とOAuth情報を分離する。`userDataRoot` はドライブ名付き絶対パスまたはUNCパスを指定する。`releaseFolder` と `distributionFolder` はこれらに加えて `dist` 基準の相対パスを使える。既定の出力先はそれぞれ `dist/releases`、`dist/distribution`。旧設定に `distributionFolder` がない場合にも既定値を使う。
+`asanize_config.py` は両モードで必須。ファイルがなければ、`sample_asanize_config.py` の名前変更を案内して停止する。旧JSONは読み込まない。設定ファイルは実行せず、各項目に直接代入した文字列を読む。実設定はGitから除外し、ホストの公開設定 `paths.public.json` とOAuth情報を分離する。`userDataRoot` はドライブ名付き絶対パスまたはUNCパスを指定する。`releaseFolder` と `distributionFolder` はこれらに加えて `dist` 基準の相対パスを使える。既定の出力先はそれぞれ `dist/releases`、`dist/distribution`。旧設定に `distributionFolder` がない場合にも既定値を使う。
 
 通常版の `StoragePaths.Open()` は、起動時に `userDataRoot` と `Environment.UserName` を組み合わせる。以下の表は `<userDataRoot>\<Windowsユーザー名>` を基準とする。Asanaアカウントを切り替えたりログアウトしたりしても自動では消去しない。Windowsユーザー名が同じ場合は同じ保存先になるので、ネットワーク共有では利用者ごとのアクセス権を設定する。試験版は専用ディレクトリの `TestSettings\Fixture` を使い、旧データの移行も行わない。
 
@@ -94,11 +96,11 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 個人データはアプリ独自の暗号化を行わない。JSONとMarkdownの書き込みでは同じフォルダーの一時ファイルを使う。起動時に個人用フォルダーへアクセスできない場合や設定ファイルが破損して読めない場合は通知の内容を隠し、クリップボードの提案を止める。別のローカル保存先には切り替えない。
 
-通常起動時に `StoragePaths.AdoptDirectory` が旧版のローカル保存先から `WebView2` と `OAuth` を `%LOCALAPPDATA%\Petal` に移す。既定の `D:\Petal\Users` を使う場合は、旧版のユーザーフォルダーから現在のユーザーの `Settings` だけを移す。移行先が既存の場合は上書きしない。旧版のテンプレートファイルの移行や任意の `userDataRoot` 間の自動移行は行わない。
+通常起動時に `StoragePaths.AdoptDirectory` が旧版のローカル保存先から `WebView2` と `OAuth` を `%LOCALAPPDATA%\Asanize` に移す。既定の `D:\Asanize\Users` を使う場合は、旧版のユーザーフォルダーから現在のユーザーの `Settings` だけを移す。移行先が既存の場合は上書きしない。旧版のテンプレートファイルの移行や任意の `userDataRoot` 間の自動移行は行わない。
 
 旧ローカル保存先直下の `settings.json`、`favorites.json` と通知設定には従来の初回移行を適用する。移行先の一時ファイルへコピーして内容を照合し、新しいファイルを確定してから旧ファイルを削除する。移行先と名前が重複したファイルやリンクは上書きせず、旧保存先に残す。
 
-Petal 0.6.8 でタスクの閲覧履歴の収集・保存・表示を廃止した。`StoragePaths.Migrate` は旧ローカル保存先の `task-history.json` を取り込まない。`Settings` に残る同名のファイルは読み書きせず、自動削除もしない。利用者が「全データの削除」を実行したときだけ、現在の個人用 `Settings` にある旧履歴ファイルを削除対象に含める。
+Asanize 0.6.8 でタスクの閲覧履歴の収集・保存・表示を廃止した。`StoragePaths.Migrate` は旧ローカル保存先の `task-history.json` を取り込まない。`Settings` に残る同名のファイルは読み書きせず、自動削除もしない。利用者が「全データの削除」を実行したときだけ、現在の個人用 `Settings` にある旧履歴ファイルを削除対象に含める。
 
 ### タブのタスク名表示
 
@@ -140,15 +142,15 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 `AppSession` は全ウィンドウで1つの `NotificationBridge` を共有する。設定の「通知」は個別通知・新着マーク通知の切り替えに同じ `SetInboxOption` を使う。有効化の確認と保存が成功してから受信処理を切り替え、開いている全設定画面の2つの値を更新する。設定画面には専用の `inbox` メッセージを送り、テンプレートの下書きや他の要求の応答を維持する。「Windows通知を試験」と「通知について」は、設定画面の「通知」から使える。`NotifyIcon` は常駐とメニューを担当し、Windowsへの表示要求は `WindowsToasts.cs` からWinRTの [ToastNotification](https://learn.microsoft.com/ja-jp/uwp/api/windows.ui.notifications.toastnotification) を使って送る。
 
-通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Petal」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名の表示には影響しない。
+通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Asanize」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名の表示には影響しない。
 
 ビルド設定の `notificationWorkspaceId` は空文字列か数字のIDを指定する。空の場合は全件を対象とする。指定時はAPIで本人の所属先を絞り込み、該当なしの場合は他のワークスペースに切り替えない。タブ由来の通知は現在のURLで対象を確認してから受信トレイの監視を開始する。
 
 ### Web通知
 
-[WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Petalのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
+[WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Asanizeのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
 
-1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。起動時に権限を問い合わせる画面は出さない。未設定のサイトから届く要求は保存せずに拒否する。「通知について」で利用者が明示的に選んだ場合だけ、AsanaのWeb通知の許可またはブロックをアプリ専用プロファイルに保存する。
+1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.asanize.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。起動時に権限を問い合わせる画面は出さない。未設定のサイトから届く要求は保存せずに拒否する。「通知について」で利用者が明示的に選んだ場合だけ、AsanaのWeb通知の許可またはブロックをアプリ専用プロファイルに保存する。
 2. `NotificationReceived` で `Handled` を設定し、送信元と現在のページが許可対象の場合だけ処理する。通知オブジェクトとタブを保持し、表示完了を待つための保留は行わない。同じ空でない `Tag` の通知は置き換える。`ShouldRenotify` が偽の置き換えでは音とバナーを抑える。`IsSilent` で消音し、`RequiresInteraction` では閉じるボタン付きのリマインダーを指定する。
 3. Windowsへの送信成功時に `ReportShown` を呼ぶ。これはバナーを目視できたことを保証しない。クリック時は `BrowserTab.Owner` から移動後のウィンドウとタブを表示し、`ReportClicked` を呼んでページの処理に渡す。表示報告済みの通知を閉じたときは `ReportClosed` を呼ぶ。ページ側の `CloseRequested` には終了を重ねて報告しない。
 
@@ -157,11 +159,11 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 `Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオンで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時にはAPI通知がオンの場合だけ接続を試みる。テストモードと接続解除後は自動接続しない。
 
 - 有効なOAuthクライアント情報がある場合だけ、ローカルの作業用JSONに `clientId` と `clientSecret` を書き出し、UIホストに `oauth-client.json` として埋め込む。作業用JSONはコンパイル後に削除する。値はコマンド引数、試験ホスト、プレビュー、ランチャーに含めない。配布用EXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。
-- `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Petal\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
+- `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Asanize\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
 - `OAuthWindow.cs` は通常タブと同じ環境で独立した認証用WebView2を作り、Full permissions、OOB、ランダムなstateとPKCE S256を使う。認可は利用者の操作で行い、操作時・遷移中はポップアップを隠す。`OAuthHost.cs` は既存ウィンドウ内で通常タブや設定画面の上に認証コントロールを重ね、背面の操作を抑止する。アイコンと接続先ホストをヘッダーに表示し、閉じると背面の状態を復元する。認証ページに設定画面の通信処理や通常タブ用のスクリプトを組み込まない。URLにコードがある場合はstateの照合を必須とする。Asanaの認可ページにのみコードが表示される場合、`oauth.js` が認可結果の表示を読み取る。画面にstateが返らない場合の照合はPKCEによる。認可コードを独自に保存しない。画面構成が変わると手入力や実装の見直しが必要になる。
 - `AsanaApi.cs` は送信先をAsanaに固定し、リダイレクトとCookieを使わず `/-/oauth_token` へPOSTする。アクセストークンとリフレッシュトークンは `grant.bin` にDPAPIで保護して保存する。有効期限の60秒前から更新し、401では一度だけ再取得を試みる。「接続を解除」は端末のトークンを削除し自動接続を抑止する。WebセッションとAsana側の認可は独立している。
 - 401に対して更新を試み、更新が400・401で拒否されるか再試行も401なら、使えないトークンを破棄する。通知用タイマーを止め、全ウィンドウの上部にバナーを表示し、アプリ全体で認証画面を1つだけ開く。取り消しや認証直後の再失効時は手動の「再接続」を待つ。成功時はバナーを消し、通知設定に従って取得を再開する。通信障害・403・429だけでは再認証を開始しない。
-- `GET /users/me` のワークスペースを対象に `ApiFeed.cs` が `GET /users/me/notifications` を既定で10秒に1回、順番に取得する。通知の設定で取得間隔（apiPollSeconds）を変更すると、既読判定や再試行の待機状態を保ったままタイマーに反映する。初回は過去分を除外し、次回以降はワークスペースごとの時刻とIDで新しい未読分だけを送る。1回50件。必要なら次の順番で続きのページを取り、サーバーから返ったURIにはアクセスしない。429ではRetry-Afterを優先し、その他の一時障害には待機時間を延ばして対応する。
+- `GET /users/me` のワークスペースを対象に `ApiFeed.cs` が `GET /users/me/notifications` を既定で1秒に1回、順番に取得する。通知の設定で取得間隔（apiPollSeconds）を変更すると、既読判定や再試行の待機状態を保ったままタイマーに反映する。初回は過去分を除外し、次回以降はワークスペースごとの時刻とIDで新しい未読分だけを送る。1回50件。必要なら次の順番で続きのページを取り、サーバーから返ったURIにはアクセスしない。429ではRetry-Afterを優先し、その他の一時障害には待機時間を延ばして対応する。
 - 対象はOAuthで許可した本人。タブを切り替えても変わらない。投稿本文がなければ定型文、リンク先は数値IDを検査したタスクかプロジェクト。API 由来の Windows 通知をクリックしたときだけ、既定オンの markReadOnClick に従って通知のワークスペースと通知 ID 1件を /users/me/notifications/markRead に送る。HTTP 200 でも failed_gids を検査する。個別のAPI失敗は設定ページに表示し、応答本文や本人情報はログに残さない。
 - [OAuth仕様](https://developers.asana.com/docs/oauth)、[通知API](https://developers.asana.com/reference/getnotificationsforuser)、[呼び出し制限](https://developers.asana.com/docs/rate-limits)を参照。
 
@@ -188,7 +190,7 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 ### Windowsへの登録と保持期間
 
-通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\Petal.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。`Icon.ToBitmap()` での再変換を避け、埋め込んだ通知用PNGをそのまま `%LOCALAPPDATA%\Petal\Notifications\app.notification-color.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
+通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\Asanize.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。`Icon.ToBitmap()` での再変換を避け、埋め込んだ通知用PNGをそのまま `%LOCALAPPDATA%\Asanize\Notifications\app.notification-color.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
 
 通知センターで単色の赤いマークが青緑に反転する現象への対策として、通知用PNGの外周8pxの完全に透明な箇所に、ごく薄い白と黒を配置する。配布EXEの128pxアイコンにあるマークの色・形・透過度を保ち、縮小後にも明暗の両方が残るようにする。[同様の現象の報告](https://github.com/CommunityToolkit/WindowsCommunityToolkit/discussions/4723)と[低い不透明度の縁を使う回避例](https://stackoverflow.com/questions/74197971/windows-toast-notification-application-icon-colors-inverted)を参考にした。Windowsやテーマによって実際の描画は変わり得る。
 
@@ -201,12 +203,12 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | 技術 | 使用箇所・参照 |
 |---|---|
 | Python標準ライブラリ | 起動待機、WebView2のDLL検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
-| PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。既存のPyInstallerを使い、未導入時だけ `requirements-build.txt` の固定版を導入 |
+| PyInstaller 6.22.3 | Potionのビルド構成を参考にonedir/windowed配布。既存のPyInstallerを使い、未導入時だけ `requirements-build.txt` の固定版を導入 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
 | WebView2 SDK 1.0.4402.50 | `vendor/webview2/` の3つのDLLをSHA-256で照合。ビルド時のNuGet通信は不要。Runtimeは既存のEvergreenを使用 |
-| PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
+| PowerShell 5.1 / CMD | 配布版の選択・ビルド。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
 | VBA2SRC（MIT） | ビルドモードの切り替え、版別EXEと固定ランチャーの配置、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
@@ -235,7 +237,7 @@ TabMotion.cs は経過時間から選択ハイライトの座標と開閉時の�
 
 「タブを整理」は同一ウィンドウの右クリックしたタブを基準に、以降、ほかの全タブ、重複のいずれかを対象とする。重複判定は許可されたページの完全なURL比較で、クエリとフラグメントを含む。右クリックしたタブ、選択タブ、並び順の先頭の順で保持し、閉じる直前にも重複を再確認する。閉じる処理は通常のタブと共通で、キャンセルされた時点で残りの操作を中止する。
 
-タブのドラッグはタブコントロール内のマウスイベントとCaptureだけを使い、イベント時点の座標からドロップ位置を求める。システム全体の入力フックは使わない。小さな移動はクリックとして扱い、Esc/キャプチャ喪失で解除する。左右移動（縦型では上下移動）と切り離しはタブの右クリックメニューからも可能。Asanaページではアプリが追加した2種類のテンプレートボタン以外の右クリックメニューは変更しない。
+隣のタブの中央を越えるたびに順番を更新し、160msでヘッダーを移動する。タブのドラッグはタブコントロール内のマウスイベントとCaptureだけを使い、イベント時点の座標からドロップ位置を求める。システム全体の入力フックは使わない。小さな移動はクリックとして扱い、Esc/キャプチャ喪失で解除する。左右移動（縦型では上下移動）と切り離しはタブの右クリックメニューからも可能。Asanaページではアプリが追加した2種類のテンプレートボタン以外の右クリックメニューは変更しない。
 
 `AppSession`（ApplicationContext）が全BrowserForm・共有Environment・単一のNotifyIcon・通知ブリッジ・二重起動イベントを管理する。切り離し時は同じWebView2コントロールとその子HWNDを別Formのcontentへ移す。Controllerやページは作り直さず、Navigateもしない。SDKのWinFormsコントロール自身の親管理を使用し、外部EdgeのHWNDをSetParentする旧試作とは異なる。非同期イベントはBrowserTab.Ownerを参照するため、移動後のリンク・通知・終了操作は新しいウィンドウに届く。
 

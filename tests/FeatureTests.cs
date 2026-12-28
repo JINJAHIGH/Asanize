@@ -31,8 +31,8 @@ internal static class FeatureTests
     {
         string folder = System.IO.Path.Combine(Program.PayloadDirectory, "update-fixture");
         System.IO.Directory.CreateDirectory(folder);
-        string build = System.IO.Path.Combine(folder, "Petal_v4.0.0.exe");
-        string newer = System.IO.Path.Combine(folder, "Petal_v4.1.0.exe");
+        string build = System.IO.Path.Combine(folder, "Asanize_v4.0.0.exe");
+        string newer = System.IO.Path.Combine(folder, "Asanize_v4.1.0.exe");
         int calls = 0;
         try {
             using (var checks = new ReleaseChecks(folder, v => calls++)) {
@@ -73,7 +73,7 @@ internal static class FeatureTests
         try {
             await WaitFor(hub,"data.inbox.stories && !data.inbox.reader && data.settings.markReadOnClick","Notification defaults");
             const string interval = "document.querySelector('[data-setting=apiPollSeconds]')";
-            await WaitFor(hub,interval + ".value==='10'","Default API interval");
+            await WaitFor(hub,interval + ".value==='1'","Default API interval");
             foreach (int seconds in new[] { 30, 10 }) {
                 await core.ExecuteScriptAsync(interval + ".value=" + seconds + ";" + interval + ".dispatchEvent(new Event('change'))");
                 await WaitFor(hub,"!pending && data.settings.apiPollSeconds===" + seconds,"Change API interval");
@@ -179,10 +179,12 @@ internal static class FeatureTests
                     Check(actual.GetPixel(x,y)==expected.GetPixel(x,y), "OAuth popup icon differs from EXE");
         }
         var auth = overlay.Card.Controls.OfType<WebView2>().Single();
-        Check(auth.CoreWebView2.Source.StartsWith("https://tests.petal.invalid/") &&
-            await auth.CoreWebView2.ExecuteScriptAsync("!window.__petalPageTools && !window.data")=="true",
+        await WaitFor(auth, "location.origin==='https://tests.asanize.invalid' && document.readyState==='complete'",
+            "OAuth fixture did not finish navigating");
+        Check(auth.CoreWebView2.Source.StartsWith("https://tests.asanize.invalid/") &&
+            await auth.CoreWebView2.ExecuteScriptAsync("!window.__asanizePageTools && !window.data")=="true",
             "OAuth WebView must be separate from settings and page tools");
-        await auth.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('petal.oauth.action')");
+        await auth.CoreWebView2.ExecuteScriptAsync("window.chrome.webview.postMessage('asanize.oauth.action')");
         for (int i=0; i<20 && owner.OAuthVisible; i++) await Task.Delay(30);
         Check(!owner.OAuthVisible && hub.Enabled && !prompt.IsCompleted, "OAuth did not hide after interaction");
         for (int i=0; i<80 && !owner.OAuthVisible; i++) await Task.Delay(40);
@@ -242,23 +244,23 @@ internal static class FeatureTests
     {
         var field = typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         var core = view.CoreWebView2;
-        await WaitFor(view,"!!window.__petalGuards","Page guards missing");
+        await WaitFor(view,"!!window.__asanizeGuards","Page guards missing");
         var result = await core.ExecuteScriptAsync(System.IO.File.ReadAllText(System.IO.Path.Combine(Program.PayloadDirectory,"guards.js")));
         Check(result=="\"ok\"","Operation confirmation: "+result);
         await core.ExecuteScriptAsync(System.IO.File.ReadAllText(System.IO.Path.Combine(Program.PayloadDirectory,"menu.js")));
-        await WaitFor(view,"window.petalMenus?.ready()","Asana settings entry placement or duplicate");
-        Check(await core.ExecuteScriptAsync("petalMenus.labels()")=="true","Asana notification labels or unintended text change");
+        await WaitFor(view,"window.asanizeMenus?.ready()","Asana settings entry placement or duplicate");
+        Check(await core.ExecuteScriptAsync("asanizeMenus.labels()")=="true","Asana notification labels or unintended text change");
         foreach (var item in new[]{"account","hacks"}) {
-            await core.ExecuteScriptAsync("petalMenus."+item+".click()");
+            await core.ExecuteScriptAsync("asanizeMenus."+item+".click()");
             var hub = await WaitForPopup(form,field);
-            await WaitFor(view,"petalMenus.closed('"+item+"')","Asana menu remained open: "+item);
-            await WaitFor(hub,"current==='settings' && !panel.hidden","Asana menu did not open Petal settings");
+            await WaitFor(view,"asanizeMenus.closed('"+item+"')","Asana menu remained open: "+item);
+            await WaitFor(hub,"current==='settings' && !panel.hidden","Asana menu did not open Asanize settings");
             await WaitFor(hub,@"!motion() || (getComputedStyle(panel).animationDelay.split(',').every(t=>parseFloat(t)===.2)
                 && parseFloat(getComputedStyle(byId('backdrop')).animationDuration)===.2)","Blur and popup timing");
             await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
             await WaitClosed(form,field);
         }
-        await core.ExecuteScriptAsync("petalMenus.dispose()");
+        await core.ExecuteScriptAsync("asanizeMenus.dispose()");
         Program.Log("verify-guards-and-asana-settings-entries");
     }
 
@@ -270,7 +272,7 @@ internal static class FeatureTests
             const home=byId('homepage');
             home.value='https://app.asana.com.example.org/';
             home.dispatchEvent(new Event('change'));
-            return controls.length===9 && controls.every(b=>b.ariaChecked==='false') &&
+            return controls.length===11 && controls.every(b=>b.ariaChecked==='false') &&
                 !home.validity.valid && !pending && data.inbox.stories && data.settings.markReadOnClick;
         })()")=="true","Confirmation defaults or external homepage");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=confirmComplete]').click()");
@@ -330,7 +332,7 @@ internal static class FeatureTests
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         await VerifyAutomaticChecks();
         var core = hub.CoreWebView2;
-        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,Dash テンプレート,コメント定型文,Petal について'", "Navigation order");
+        await WaitFor(hub, "[...document.querySelectorAll('#nav button')].map(b=>b.textContent).join(',')==='基本,外観,通知,プライバシー,Dash テンプレート,コメント定型文,Asanize について'", "Navigation order");
         Check(await core.ExecuteScriptAsync("!Object.hasOwn(data,'history') && !Object.hasOwn(data.settings,'history')")=="true",
             "Browsing history was sent to the settings view");
         await VerifyNewSettings(hub);
@@ -370,7 +372,7 @@ internal static class FeatureTests
             Check((await session.Notifications.StatusAsync(core.Profile)).Contains("サイトの通知権限　"+state), "Saved permission "+permissionId);
         }
         await core.Profile.SetPermissionStateAsync(Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Notifications,
-            "https://tests.petal.invalid", Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Default);
+            "https://tests.asanize.invalid", Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Default);
         await core.ExecuteScriptAsync("document.querySelector('#dismiss-notice').click()");
         bool original = session.Data.Settings.privacy;
         foreach (bool state in new[] { !original, original }) {
@@ -455,17 +457,17 @@ internal static class FeatureTests
             await core.ExecuteScriptAsync(@"(()=>{
                 byId('add-page').click();
                 const input=document.querySelector('#startup-pages .page-row:last-child input');
-                input.value='https://tests.petal.invalid/two';
+                input.value='https://tests.asanize.invalid/two';
                 input.dispatchEvent(new Event('change'));
             })()");
             await WaitFor(hub,"!pending && data.settings.startupPages.length===2","Startup page not added");
             var saved = new LocalData(StoragePaths.Open()).Settings;
             Check(saved.homepage=="https://app.asana.com/one" && saved.startupMode=="pages" &&
-                saved.startupPages.SequenceEqual(new[]{saved.homepage,"https://tests.petal.invalid/two"}),
+                saved.startupPages.SequenceEqual(new[]{saved.homepage,"https://tests.asanize.invalid/two"}),
                 "Startup page list did not persist in the selected order");
             await core.ExecuteScriptAsync("document.querySelector('#startup-pages .page-row button').click()");
             await WaitFor(hub,@"!pending && data.settings.startupPages.length===1 &&
-                data.settings.startupPages[0]==='https://tests.petal.invalid/two' &&
+                data.settings.startupPages[0]==='https://tests.asanize.invalid/two' &&
                 document.querySelector('#startup-pages .page-row button').disabled","Wrong startup page removed");
             await core.ExecuteScriptAsync("document.querySelector('[name=startupMode][value=home]').click()");
             await WaitFor(hub,"!pending && data.settings.startupMode==='home' && byId('startup-pages').hidden",
@@ -490,7 +492,7 @@ internal static class FeatureTests
             Check(await core.ExecuteScriptAsync(@"(()=>{
                 nav.querySelector('[data-page=info]').click();
                 for(let i=0;i<9;i++) byId('about-logo').click();
-                return byId('heading').textContent==='Petal について' && !page.innerText.includes('開発モード') &&
+                return byId('heading').textContent==='Asanize について' && !page.innerText.includes('開発モード') &&
                     !pending && !nav.querySelector('[data-page=developer]') && !document.querySelector('.confetti') &&
                     !document.getAnimations().length;
             })()")=="true","Developer mode entered too early or animations persisted");
@@ -504,6 +506,14 @@ internal static class FeatureTests
                     getComputedStyle(badge).backgroundColor==='rgb(8, 199, 184)';
             })()")=="true","Developer mode badge missing or wrong colors");
             await CaptureSettings(hub,"developer");
+            await core.ExecuteScriptAsync("nav.querySelector('[data-page=developer]').click();page.querySelector('button').click()");
+            await Task.Delay(350);
+            var overlay=hub.FindForm().Controls.Cast<System.Windows.Forms.Control>().SingleOrDefault(c=>c.GetType().Name=="Opening");
+            Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
+            await Task.Delay(3000);
+            Check(overlay.IsDisposed && hub.Visible, "Opening should restore settings");
+            await core.ExecuteScriptAsync("nav.querySelector('[data-page=info]').click()");
+            Program.Log("verify-opening-preview");
             await core.ExecuteScriptAsync("for(let i=0;i<5;i++) byId('about-logo').click()");
             await WaitFor(hub,"!pending && !data.settings.developer && !nav.querySelector('[data-page=developer]') && "+
                 "!page.innerText.includes('開発モード') && getComputedStyle(byId('app-icon')).filter==='none'","Developer mode not disabled");
@@ -575,9 +585,9 @@ internal static class FeatureTests
             Check(await view.CoreWebView2.ExecuteScriptAsync(@"(()=>{
                 const fire=el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
                 return fire(document.querySelector('.CopilotInputObjectiveCard-input')) && fire(document.querySelector('#reply')) &&
-                    !fire(document.querySelector('[data-petal-" + icon + @"] img'));
+                    !fire(document.querySelector('[data-asanize-" + icon + @"] img'));
             })()")=="true","Only the template icon should suppress the context menu");
-        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-petal-"+icon+"]').click()");
+        } else await view.CoreWebView2.ExecuteScriptAsync("document.querySelector('[data-asanize-"+icon+"]').click()");
         for (int i=0;i<60;i++) {
             await Task.Delay(40);
             var menu=field.GetValue(form) as System.Windows.Forms.ContextMenuStrip;
@@ -612,7 +622,7 @@ internal static class FeatureTests
         var menu = await OpenTemplateMenu(form,tab.View,icon);
         Check(!first.Visible && menu != first, icon+" did not replace the previous menu");
         string repeat = @"(() => {
-            const mark = document.querySelector('[data-petal-" + icon + @"] img');
+            const mark = document.querySelector('[data-asanize-" + icon + @"] img');
             mark.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
             mark.click();
         })()";
@@ -702,7 +712,7 @@ internal static class FeatureTests
             var saved=comments?data.CommentIconHiddenUntil:data.DashIconHiddenUntil;
             Check(minutes==0 ? saved==DateTime.MaxValue :
                 saved>=before.AddMinutes(minutes) && saved<=DateTime.UtcNow.AddMinutes(minutes),"Persisted hide deadline");
-            string hidden="!document.querySelector('[data-petal-"+icon+"]') && !!document.querySelector('[data-petal-"+other+"]')";
+            string hidden="!document.querySelector('[data-asanize-"+icon+"]') && !!document.querySelector('[data-asanize-"+other+"]')";
             await WaitFor(tab.View,hidden,"Hide only "+icon);
             await tab.View.CoreWebView2.ExecuteScriptAsync("document.querySelector('#reply').parentNode.append(document.createElement('span'))");
             await Task.Delay(250);
@@ -714,7 +724,7 @@ internal static class FeatureTests
             } else {
                 // Hide both, then restore just one through the library. The other must stay hidden.
                 session.SetTemplateIcon(!comments,DateTime.MaxValue);
-                await WaitFor(tab.View,"!document.querySelector('[data-petal-dash],[data-petal-comment]')","Both icons hidden");
+                await WaitFor(tab.View,"!document.querySelector('[data-asanize-dash],[data-asanize-comment]')","Both icons hidden");
                 form.ShowHub(page);
                 hub=await WaitForPopup(form,field);
                 await WaitFor(hub,"byId('restore-template-icon')?.offsetWidth>0","Restore unavailable when hidden");
@@ -725,10 +735,10 @@ internal static class FeatureTests
                 data=new LocalData(StoragePaths.Open());
                 Check((comments?data.CommentIconHiddenUntil:data.DashIconHiddenUntil)==DateTime.MinValue &&
                     (comments?data.DashIconHiddenUntil:data.CommentIconHiddenUntil)==DateTime.MaxValue,"Independent restore not persisted");
-                await WaitFor(tab.View,"document.querySelector('[data-petal-"+icon+"]') && !document.querySelector('[data-petal-"+other+"]')","Restored wrong icon");
+                await WaitFor(tab.View,"document.querySelector('[data-asanize-"+icon+"]') && !document.querySelector('[data-asanize-"+other+"]')","Restored wrong icon");
                 session.SetTemplateIcon(!comments,DateTime.MinValue);
             }
-            await WaitFor(tab.View,"document.querySelectorAll('[data-petal-comment]').length===1 && document.querySelectorAll('[data-petal-dash]').length===1","Icon not restored");
+            await WaitFor(tab.View,"document.querySelectorAll('[data-asanize-comment]').length===1 && document.querySelectorAll('[data-asanize-dash]').length===1","Icon not restored");
         }
         Program.Log("verify-"+icon+"-context-hide-restore");
     }
@@ -740,7 +750,7 @@ internal static class FeatureTests
         var tabs=TransferTests.Tabs(form);
         var anchor=tabs.Single();
         var close=typeof(BrowserForm).GetMethod("CloseTab",BindingFlags.NonPublic|BindingFlags.Instance);
-        const string url="https://tests.petal.invalid/tabs.html?";
+        const string url="https://tests.asanize.invalid/tabs.html?";
         next.startupMode="pages";
         next.startupPages=new[]{url+"first",url+"second"};
         next.homepage=Options.DefaultHome;
@@ -760,7 +770,7 @@ internal static class FeatureTests
             await TransferTests.Ready(tabs.Last());
             Check(tabs.Last().View.CoreWebView2.Source.Split('#')[0]==url.TrimEnd('?'),"Damaged session did not fall back to isolated homepage");
             await (Task<bool>)close.Invoke(form,new object[]{tabs.Last()});
-            session.Data.StorePages(@"{""pages"":[""https://tests.petal.invalid/tabs.html?recovered""],""active"":0,""prompt"":true}");
+            session.Data.StorePages(@"{""pages"":[""https://tests.asanize.invalid/tabs.html?recovered""],""active"":0,""prompt"":true}");
             bool confirmed=false;
             using(var timer=new System.Windows.Forms.Timer { Interval=120 }) {
                 timer.Tick+=delegate {
@@ -789,7 +799,7 @@ internal static class FeatureTests
     // Optional visual regression samples of the synthetic test page only.
     static async Task CaptureSettings(WebView2 hub,string name)
     {
-        if (!Program.TestMode || Environment.GetEnvironmentVariable("PETAL_SETTINGS_CHECK")!="1") return;
+        if (!Program.TestMode || Environment.GetEnvironmentVariable("ASANIZE_SETTINGS_CHECK")!="1") return;
         await Task.Delay(200);
         using (var file=System.IO.File.Create(System.IO.Path.Combine(Program.PayloadDirectory,name+".png")))
             await hub.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,file);
@@ -806,22 +816,22 @@ internal static class FeatureTests
             send.onclick=()=>{el.value='';};
             el.parentElement.append(send);
         })()");
-        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-petal-rocket]')")=="true","Unexpected default send effect");
-        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,true)");
-        await WaitFor(view,"document.querySelector('#mockSend [data-petal-rocket]')","Rocket missing");
+        Check(await core.ExecuteScriptAsync("!document.querySelector('[data-asanize-rocket]')")=="true","Unexpected default send effect");
+        await core.ExecuteScriptAsync("window.__asanizePageTools.configureEffects(true,true)");
+        await WaitFor(view,"document.querySelector('#mockSend [data-asanize-rocket]')","Rocket missing");
         await core.ExecuteScriptAsync("document.querySelector('#mockSend').click()");
-        await WaitFor(view,"document.querySelectorAll('[data-petal-effect]').length>1 && document.querySelector('[data-petal-rocket]').style.opacity==='0'",
+        await WaitFor(view,"document.querySelectorAll('[data-asanize-effect]').length>1 && document.querySelector('[data-asanize-rocket]').style.opacity==='0'",
             "Missing rocket launch or smoke");
-        await WaitFor(view,"!document.querySelector('[data-petal-effect]')","Launch did not finish");
-        await WaitFor(view,"document.querySelector('[data-petal-effect]')","Landing missing");
-        await WaitFor(view,"!document.querySelector('[data-petal-effect]') && !document.querySelector('[data-petal-rocket]').style.opacity",
+        await WaitFor(view,"!document.querySelector('[data-asanize-effect]')","Launch did not finish");
+        await WaitFor(view,"document.querySelector('[data-asanize-effect]')","Landing missing");
+        await WaitFor(view,"!document.querySelector('[data-asanize-effect]') && !document.querySelector('[data-asanize-rocket]').style.opacity",
             "Rocket did not return");
         await core.ExecuteScriptAsync("document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click()");
-        await WaitFor(view,"document.querySelector('[data-petal-effect]')","Repeated launch missing");
-        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(false,true)");
-        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-petal-rocket],[data-petal-effect]') &&
+        await WaitFor(view,"document.querySelector('[data-asanize-effect]')","Repeated launch missing");
+        await core.ExecuteScriptAsync("window.__asanizePageTools.configureEffects(false,true)");
+        Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-asanize-rocket],[data-asanize-effect]') &&
             !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
-        await core.ExecuteScriptAsync("window.__petalPageTools.configureEffects(true,false)");
+        await core.ExecuteScriptAsync("window.__asanizePageTools.configureEffects(true,false)");
         Program.Log("verify-rocket-smoke-landing-interrupt");
     }
 
@@ -840,9 +850,9 @@ internal static class FeatureTests
           const reply=document.querySelector('#reply');
           reply.focus();reply.setSelectionRange(1,3);
         })()");
-        await WaitFor(tab.View,"document.querySelectorAll('[data-petal-comment]').length===1 && document.querySelector('#reply+button+[data-petal-comment] img')","Comment button not beside appreciation");
+        await WaitFor(tab.View,"document.querySelectorAll('[data-asanize-comment]').length===1 && document.querySelector('#reply+button+[data-asanize-comment] img')","Comment button not beside appreciation");
         await WaitFor(tab.View,@"(img=>img.naturalWidth>0 && img.src.startsWith('data:image/png;base64,') &&
-            img.src===document.querySelector('[data-petal-dash] img')?.src)(document.querySelector('[data-petal-comment] img'))",
+            img.src===document.querySelector('[data-asanize-dash] img')?.src)(document.querySelector('[data-asanize-comment] img'))",
             "Both inline buttons should use the app mark");
         await VerifyTemplateMenu(form,session,tab,field,true);
         await VerifyTemplateMenu(form,session,tab,field,false);
@@ -867,7 +877,7 @@ internal static class FeatureTests
         await WaitFor(hub,"scope==='recent' && selected===data.recentComments[0]","Quick item not in recent filter");
         await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
         await WaitClosed(form,field);
-        const string ctrl="document.querySelector('[data-petal-comment]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))";
+        const string ctrl="document.querySelector('[data-asanize-comment]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))";
         await core.ExecuteScriptAsync(ctrl);
         hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='comments' && document.querySelector('.toolbar .primary')","Ctrl picker missing");
@@ -878,7 +888,7 @@ internal static class FeatureTests
         await WaitFor(hub,"scope==='personal' && document.querySelector('.preview-text h2')?.textContent==='置換試験'","Comment save failed");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
         await WaitClosed(form,field);
-        await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.petal.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
+        await WaitFor(tab.View,@"(v=>/\d{4}\/\d\d\/\d\d/.test(v) && v.includes('タスク A担当 Ahttps://tests.asanize.invalid/1/123/project/456/task/789') && !v.includes('?foo') && !v.includes('{{'))(document.querySelector('#reply').value)","Variables not expanded");
         Check(await core.ExecuteScriptAsync("document.execCommand('undo') && document.querySelector('#reply').value==='abcd'")=="true","Expanded comment undo");
         var comment=session.Data.Recent(true).First();
         Check(comment.StartsWith("comment:personal:"),"Comment insertion order");
@@ -926,7 +936,7 @@ internal static class FeatureTests
         await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')?.textContent==='Dash に挿入'","Dash arrow picker missing");
         await hub.CoreWebView2.ExecuteScriptAsync("byId('close').click()");
         await WaitClosed(form,field);
-        await core.ExecuteScriptAsync("document.querySelector('[data-petal-dash]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))");
+        await core.ExecuteScriptAsync("document.querySelector('[data-asanize-dash]').dispatchEvent(new MouseEvent('click',{ctrlKey:true}))");
         hub=await WaitForPopup(form,field);
         await WaitFor(hub,"current==='templates' && document.querySelector('.actions .primary')","Dash target");
         await hub.CoreWebView2.ExecuteScriptAsync("document.querySelector('.actions .primary').click()");
@@ -961,7 +971,7 @@ internal static class FeatureTests
         })()");
         for(int i=0;i<60 && tab.Header.Text!="タスク A";i++)await Task.Delay(60);
         Check(tab.Header.Text=="タスク A","Task name from open details not reflected");
-        Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-petal-dash]').length===1 && !document.querySelector('.CommentComposer [data-petal-dash]')")=="true","Dash not isolated");
+        Check(await core.ExecuteScriptAsync("document.querySelectorAll('[data-asanize-dash]').length===1 && !document.querySelector('.CommentComposer [data-asanize-dash]')")=="true","Dash not isolated");
         Check(await core.ExecuteScriptAsync(BrowserForm.InsertScript("test"))=="false","Insertion without a target was allowed");
         await VerifyInsertions(form,session,tab);
         await VerifyEffects(tab.View);
@@ -977,7 +987,7 @@ internal static class FeatureTests
         var comment=ModernMenu.HighlightColor("コメント定型文",true);
         Check(yellow.R>=yellow.G && yellow.G>yellow.B && comment.B>comment.G && comment.G>comment.R &&
               purple.B>purple.R && purple.B>purple.G && yellow!=purple &&
-              ModernMenu.HighlightColor("接続テスト",true)==ModernMenu.HighlightColor("接続テスト",false),
+              ModernMenu.HighlightColor("Asana サーバー接続テスト",true)==ModernMenu.HighlightColor("Asana サーバー接続テスト",false),
               "Application menu highlight colors");
         var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
             .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
@@ -987,7 +997,7 @@ internal static class FeatureTests
         foreach (var menu in new[] {appMenu, tray}) {
             var items = menu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToArray();
             Check(!items.Any(i => i.Text == "閲覧履歴"), "Browsing history command still present");
-            Check(items.Skip(items.Length-3).Select(i=>i.Text).SequenceEqual(new[] {"接続テスト","再起動","終了"}),
+            Check(items.Skip(items.Length-3).Select(i=>i.Text).SequenceEqual(new[] {"Asana サーバー接続テスト","再起動","終了"}),
                 "Wrong application menu command order");
             if (menu == tray) form.Hide();
             items[items.Length-3].PerformClick();
@@ -995,7 +1005,7 @@ internal static class FeatureTests
             Check(form.Visible && tabs.Count==2 && tabs[0]==tab && tabs[1].Header.Selected,
                 "Connectivity test did not select a new tab");
             await TransferTests.Ready(tabs[1]);
-            Check(tabs[1].View.CoreWebView2.Source=="https://tests.petal.invalid/tabs.html?connectivity-test",
+            Check(tabs[1].View.CoreWebView2.Source=="https://tests.asanize.invalid/tabs.html?connectivity-test",
                 "Unexpected connectivity fixture URL");
             await form.CloseGroup(tab,BrowserForm.TabGroup.After);
             Check(tabs.Single()==tab && tab.Header.Selected, "Original tab not preserved");

@@ -1,9 +1,9 @@
 @echo off
 setlocal DisableDelayedExpansion
 pushd "%~dp0.."
-python -m petal.release --preview
+python -m asanize.release --preview
 if errorlevel 1 goto failed
-call build\Petal_PREVIEW.cmd
+call build\Asanize_PREVIEW.cmd
 popd
 exit /b 0
 :failed

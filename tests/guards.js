@@ -1,10 +1,10 @@
 // Synchronous WebView2 fixture called from FeatureTests on the local test page.
 (() => {
     'use strict';
-    if (location.origin!=='https://tests.petal.invalid') return 'isolated page required';
-    const configure=window.__petalGuards;
+    if (location.origin!=='https://tests.asanize.invalid') return 'isolated page required';
+    const configure=window.__asanizeGuards;
     const fixture=document.createElement('section');
-    const dialog=()=>document.querySelector('dialog[data-petal-guard][open]');
+    const dialog=()=>document.querySelector('dialog[data-asanize-guard][open]');
     function answer(yes) { dialog().querySelectorAll('button')[yes?1:0].click(); }
     function assert(ok,message) { if (!ok) throw new Error(message); }
     const key=(el,name,init={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...init}));
@@ -41,7 +41,7 @@
             configure({[action]:true});
             configure({[action]:true});
             (btn.firstElementChild || btn).click();
-            assert(dialog()?.dataset.petalGuard===action && clicks===1,action+' intercepted');
+            assert(dialog()?.dataset.asanizeGuard===action && clicks===1,action+' intercepted');
             assert(document.activeElement.textContent==='キャンセル',action+' safe default focus');
             answer(false);
             assert(!dialog() && clicks===1,action+' cancel');
@@ -58,7 +58,7 @@
             let calls=0;
             btn.onclick=()=>calls++;
             (btn.querySelector('path,span') || btn).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
-            assert(!calls && dialog()?.dataset.petalGuard==='confirmComplete','completion icon');
+            assert(!calls && dialog()?.dataset.asanizeGuard==='confirmComplete','completion icon');
             answer(true);
             assert(calls===1 && !dialog(),'completion click resumed');
         }
@@ -66,12 +66,43 @@
         newTitle.focus();
         assert(edit(newTitle) && !dialog(),'rename prompt in new-task form');
         key(newTitle,'Enter');
-        assert(dialog()?.dataset.petalGuard==='confirmCreateTask','quick create keyboard');
+        assert(dialog()?.dataset.asanizeGuard==='confirmCreateTask','quick create keyboard');
         answer(false);
+        const empty=title.cloneNode();
+        empty.value='';
+        title.after(empty);
+        empty.focus();
+        assert(edit(empty),'first letter of new title');
+        empty.value='A';
+        assert(edit(empty) && !dialog(),'second letter of new title');
+        empty.remove();
+        const picker=document.createElement('div');
+        picker.className='DueDatePicker';
+        picker.innerHTML='<button role="gridcell">12</button><button>クリア</button>';
+        fixture.append(picker);
+        configure({...all,confirmDueUpdate:true,confirmDueClear:true});
+        for (const [index,action] of ['confirmDueUpdate','confirmDueClear'].entries()) {
+            picker.children[index].click();
+            assert(dialog()?.dataset.asanizeGuard===action && dialog().querySelector('select').length===4,action);
+            answer(false);
+        }
+        picker.children[0].click();
+        dialog().querySelector('select').value='hour';
+        answer(true);
+        picker.children[0].click();
+        assert(!dialog(),'one hour suppression');
+        configure({...all,confirmDueUpdate:true,until:{confirmDueUpdate:Date.now()-100}});
+        picker.children[0].click();
+        assert(dialog(),'expired one hour suppression');
+        dialog().querySelector('select').value='session';
+        answer(true);
+        picker.children[0].click();
+        assert(!dialog(),'session suppression');
+        title.dataset.taskId='12345';
         title.focus();
         assert(!dialog() && key(title,'Enter') && edit(title,'insertLineBreak') && !dialog(),'focus or enter intercepted');
         title.setSelectionRange(1,2);
-        assert(!edit(title) && dialog()?.dataset.petalGuard==='confirmRename','rename prompt');
+        assert(!edit(title) && dialog()?.dataset.asanizeGuard==='confirmRename','rename prompt');
         answer(false);
         assert(!dialog() && title.value==='Original','cancel title edit');
         title.focus();
@@ -82,14 +113,17 @@
         title.blur();
         title.focus();
         title.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,cancelable:true}));
-        assert(dialog()?.dataset.petalGuard==='confirmRename','IME start in new title edit session');
+        assert(!dialog(),'task already allowed');
+        title.dataset.taskId='67890';
+        edit(title);
+        assert(dialog()?.dataset.asanizeGuard==='confirmRename','IME start in new title edit session');
         key(document.activeElement,'Escape');
         assert(!dialog() && title.value==='OAiginal','escape');
         for (const [target,action] of [[comment,'confirmComment'],[dash,'confirmDash'],[fixture.firstElementChild,'confirmComplete']]) {
             let calls=0;
             target.onkeydown=()=>calls++;
             key(target,'Enter',{ctrlKey:true});
-            assert(dialog()?.dataset.petalGuard===action && !calls,action+' keyboard');
+            assert(dialog()?.dataset.asanizeGuard===action && !calls,action+' keyboard');
             answer(true);
             assert(!dialog() && calls===1,action+' keyboard resume');
         }
@@ -111,14 +145,14 @@
         form.onsubmit=e=>{e.preventDefault();sent++;};
         fixture.append(form);
         form.requestSubmit();
-        assert(dialog()?.dataset.petalGuard==='confirmInvite' && sent===1,'form submit intercepted');
+        assert(dialog()?.dataset.asanizeGuard==='confirmInvite' && sent===1,'form submit intercepted');
         answer(true);
         assert(sent===2 && !dialog(),'form submit resumed once');
         form.remove();
         buttons[3].click();
         dialog().remove();
         buttons[3].click();
-        assert(dialog()?.dataset.petalGuard==='confirmCreateTask','removed dialog blocked page');
+        assert(dialog()?.dataset.asanizeGuard==='confirmCreateTask','removed dialog blocked page');
         answer(false);
         let deleted=false;
         buttons[2].onclick=()=>deleted=true;
@@ -151,7 +185,7 @@
         slot.replaceChildren();
         assert(name.offsetWidth===start+46,'recycled list row kept an empty slot');
         configure({});
-        assert(name.offsetWidth===start && !cell.querySelector('[data-petal-hidden-completion]'),'list spacing not restored');
+        assert(name.offsetWidth===start && !cell.querySelector('[data-asanize-hidden-completion]'),'list spacing not restored');
         assert(buttons[0].style.display==='inline-flex' && !buttons[10].style.display,'display not restored');
         return 'ok';
     } catch (error) {

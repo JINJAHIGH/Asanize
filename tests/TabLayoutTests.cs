@@ -42,7 +42,7 @@ internal static class TabLayoutTests
         try {
             icon.PerformClick();
             TransferTests.Check(menu.Visible && menu.SourceControl == icon &&
-                menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Available && i.Text == "設定…") &&
+                menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Available && i.Text == "Asanize 設定") &&
                 menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Available && i.Text == "縦型タブ" && i.Checked == vertical),
                 "Application icon did not open the tab menu with the current layout");
             icon.PerformClick();
@@ -302,6 +302,16 @@ internal static class TabLayoutTests
             form.DropIndex(second.PointToScreen(new Point(8, second.Height-2))) == 2, "Vertical drop targets ignore the Y axis");
         TransferTests.Check(first.Parent.Parent.Right <= other.View.Parent.Left,
             "Vertical bar overlaps the selected page");
+        var press = new MouseEventArgs(MouseButtons.Left, 1, 8, 8, 0);
+        TransferTests.Call(form, "StartTabDrag", other, press);
+        var offset = second.PointToClient(first.PointToScreen(new Point(8, 4)));
+        TransferTests.Call(form, "MoveTabDrag", other, new MouseEventArgs(MouseButtons.Left, 0, offset.X, offset.Y, 0));
+        TransferTests.Check(tabs[0] == other && second.Capture, "Order must change before release");
+        await Task.Delay(220);
+        TransferTests.Check(second.Top < first.Top && other.View.CoreWebView2 == core, "Animated drag lost target or view");
+        TransferTests.Call(form, "CancelTabDrag", true);
+        TransferTests.Check(tabs[0] == anchor && first.Top < second.Top, "Drag cancellation");
+        Program.Log("verify-live-reorder-before-release");
         var organize = first.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "タブを整理");
         TransferTests.Check(organize.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)
             .SequenceEqual(new[] { "以降のタブを閉じる", "以外を閉じる", "重複を整理" }), "Incorrect bulk actions");

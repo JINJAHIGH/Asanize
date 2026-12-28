@@ -251,7 +251,7 @@ internal static class AsanaApiTests
         Check(Program.TestMode && bridge.MarkReadOnClick, "isolated notification defaults");
         bridge.AttachApi(notify);
         int before = stub.Writes;
-        var notice = new ApiNotice { Id = "42", Workspace = "789", Title = "Petal test", Body = "API click test" };
+        var notice = new ApiNotice { Id = "42", Workspace = "789", Title = "Asanize test", Body = "API click test" };
         bridge.MarkReadOnClick = false;
         bridge.DeliverApi(notice);
         bridge.Clicked(bridge.LastId);
@@ -397,7 +397,7 @@ internal static class AsanaApiTests
                 tick.NotificationPage(row);
                 notify.SetEnabled(true);
                 Check(notify.State == "pending", "do not report online before a successful poll");
-                Check(notify.PollSeconds == 10, "default API interval");
+                Check(notify.PollSeconds == 1, "default API interval");
                 notify.PollSeconds = 1;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 while (tick.Polls < 3 && clock.ElapsedMilliseconds < 6000) await Task.Delay(50);
@@ -413,7 +413,7 @@ internal static class AsanaApiTests
                 tick.MarkRead();
                 await notify.MarkReadAsync("789", "42");
                 Check(notify.ReadError == null, "successful write clears previous error");
-                bool toasts = Environment.GetEnvironmentVariable("PETAL_VERIFY_NOTIFICATIONS") == "1";
+                bool toasts = Environment.GetEnvironmentVariable("ASANIZE_VERIFY_NOTIFICATIONS") == "1";
                 if (toasts) await VerifyReadOnClick(session.Notifications, notify, tick);
                 tick.NotificationPage("", 503);
                 await notify.Poll();

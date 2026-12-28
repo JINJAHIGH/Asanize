@@ -2,11 +2,11 @@ AGENTS.md
 /.venv-build/
 /build/
 /dist/
-/assets/petal.ico
+/assets/*.ico
 *.exe
-Petal-*.zip
+Asanize-*.zip
 *.spec
-!/scripts/Petal.spec
+!/scripts/Asanize.spec
 __pycache__/
 *.pyc
 *.log
@@ -14,4 +14,5 @@ __pycache__/
 .env
 *.local.*
 /build-config.json
-/petal_config.py
+/*_config.py
+!/sample_asanize_config.py

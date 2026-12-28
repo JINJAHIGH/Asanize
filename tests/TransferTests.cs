@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.Core;
 internal static class TransferTests
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    static readonly bool VerifyNotifications = Environment.GetEnvironmentVariable("PETAL_VERIFY_NOTIFICATIONS") == "1";
+    static readonly bool VerifyNotifications = Environment.GetEnvironmentVariable("ASANIZE_VERIFY_NOTIFICATIONS") == "1";
     internal static List<BrowserTab> Tabs(BrowserForm form) { return (List<BrowserTab>)typeof(BrowserForm).GetField("tabs", Private).GetValue(form); }
     internal static void Call(BrowserForm form, string method, params object[] args) { typeof(BrowserForm).GetMethod(method, Private).Invoke(form, args); }
     internal static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -55,7 +55,7 @@ internal static class TransferTests
     internal static async Task Ready(BrowserTab tab)
     {
         for (int i = 0; i < 500; i++) {
-            if (tab.View.CoreWebView2 != null && tab.View.CoreWebView2.Source.StartsWith("https://tests.petal.invalid/")) {
+            if (tab.View.CoreWebView2 != null && tab.View.CoreWebView2.Source.StartsWith("https://tests.asanize.invalid/")) {
                 if (await tab.View.CoreWebView2.ExecuteScriptAsync("document.readyState === 'complete' && !!document.querySelector('input')") == "true") return;
             }
             await Task.Delay(20);
@@ -122,7 +122,7 @@ internal static class TransferTests
 
     static void VerifyNotificationIcon()
     {
-        const string registration = @"Software\Classes\AppUserModelId\Petal.Desktop.Test";
+        const string registration = @"Software\Classes\AppUserModelId\Asanize.Desktop.Test";
         Uri icon;
         using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(registration)) {
             Check(key != null, "Test notification identity was not registered");
@@ -166,12 +166,12 @@ internal static class TransferTests
                         "Notification margin lost its light/dark contrast at " + width + "px");
                 }
             }
-            // Sample the interior of each of the six red petals in the supplied mark.
+            // Sample the interior of each of the six red asanizes in the supplied mark.
             foreach (var point in new[] { new Point(62, 30), new Point(32, 47), new Point(92, 47),
                 new Point(32, 80), new Point(92, 80), new Point(62, 96) }) {
                 Color pixel = bitmap.GetPixel(point.X, point.Y);
                 Check(pixel.A > 240 && pixel.R > 200 && pixel.G < 130 && pixel.B < 130,
-                    "Missing red petal in the decoded notification icon");
+                    "Missing red asanize in the decoded notification icon");
             }
         }
         Program.Log("verify-registered-notification-icon-128");
@@ -240,17 +240,17 @@ internal static class TransferTests
 
     static async Task VerifyWebNotifications(NotificationBridge bridge, BrowserTab tab, BrowserTab other)
     {
-        const string page = "https://tests.petal.invalid/1/123/home";
-        const string inbox = "https://tests.petal.invalid/1/123/inbox/456";
+        const string page = "https://tests.asanize.invalid/1/123/home";
+        const string inbox = "https://tests.asanize.invalid/1/123/inbox/456";
         Check(NotificationBridge.Workspace(page) == "123" && NotificationBridge.Workspace(inbox) == "123" &&
             NotificationBridge.Workspace(page.Replace("/123/", "/124/")) == "124", "Workspace scope lost");
         Check(BrowserForm.InboxLink("\"" + inbox + "\"", page) == inbox, "Valid inbox link rejected");
         foreach (string url in new[] { inbox + "?next=evil", inbox + "#fragment", inbox.Replace("/123/", "/124/"),
             inbox.Replace("invalid/", "invalid.example/"), inbox.Replace("inbox", "task"), "javascript:void(0)" })
             Check(BrowserForm.InboxLink("\"" + url + "\"", page) == null, "Unexpected inbox destination accepted");
-        Check(NotificationBridge.Trusted("https://tests.petal.invalid/tabs.html"), "Test origin rejected");
-        foreach (string url in new[] { "http://tests.petal.invalid/", "https://tests.petal.invalid:8443/",
-            "https://tests.petal.invalid.example/", "https://tests.petal.invalid@example.invalid/", "about:blank" })
+        Check(NotificationBridge.Trusted("https://tests.asanize.invalid/tabs.html"), "Test origin rejected");
+        foreach (string url in new[] { "http://tests.asanize.invalid/", "https://tests.asanize.invalid:8443/",
+            "https://tests.asanize.invalid.example/", "https://tests.asanize.invalid@example.invalid/", "about:blank" })
             Check(!NotificationBridge.Trusted(url), "Untrusted origin accepted: " + url);
 
         var first = tab.Owner;
@@ -278,7 +278,7 @@ internal static class TransferTests
             window.events = [];
             window.notices = [];
             window.sendNotice = function (id) {
-                const n = new Notification('Petal test ' + id, {
+                const n = new Notification('Asanize test ' + id, {
                     body: 'Synthetic notification', tag: 'integration-test', silent: true
                 });
                 notices[id] = n;
@@ -318,11 +318,11 @@ internal static class TransferTests
         await Task.Delay(150);
         Check(!first.Visible && !second.Visible, "Windows did not remain hidden before activation test");
         int previousClicks = bridge.Clicks;
-        WindowsToasts.Activate("Petal.Desktop", id); // Production callbacks must not reach the harness.
+        WindowsToasts.Activate("Asanize.Desktop", id); // Production callbacks must not reach the harness.
         await Task.Delay(150);
         Check(bridge.Clicks == previousClicks && !first.Visible && !second.Visible, "Wrong app ID activated a notification");
-        WindowsToasts.Activate("Petal.Desktop.Test", id);
-        WindowsToasts.Activate("Petal.Desktop.Test", id); // A duplicate COM/WinRT callback should be ignored.
+        WindowsToasts.Activate("Asanize.Desktop.Test", id);
+        WindowsToasts.Activate("Asanize.Desktop.Test", id); // A duplicate COM/WinRT callback should be ignored.
         await WaitForPage(core, "events.includes('click3')", "No click event after transfer");
         Check(bridge.Clicks == previousClicks + 1 && second.Visible && !first.Visible && tab.View.Visible && !other.View.Visible,
             "Click did not reveal the current owner and tab exactly once");
@@ -340,7 +340,7 @@ internal static class TransferTests
 
     static async Task PrepareInboxPage(CoreWebView2 core, string inbox)
     {
-        Check(Program.TestMode && core.Source.StartsWith("https://tests.petal.invalid/", StringComparison.Ordinal),
+        Check(Program.TestMode && core.Source.StartsWith("https://tests.asanize.invalid/", StringComparison.Ordinal),
             "Inbox fixture must run on the local virtual host");
         Check(await core.ExecuteScriptAsync(@"
             (() => {
@@ -370,7 +370,7 @@ internal static class TransferTests
 
     static async Task VerifyHiddenReader(BrowserTab tab, string inbox)
     {
-        Check(Program.TestMode && inbox == "https://tests.petal.invalid/1/123/inbox/456", "Fixture URL");
+        Check(Program.TestMode && inbox == "https://tests.asanize.invalid/1/123/inbox/456", "Fixture URL");
         string folder = Directory.CreateDirectory(Path.Combine(Program.PayloadDirectory,"1","123","inbox")).FullName;
         File.WriteAllText(Path.Combine(folder,"456"), "fixture");
         var core = tab.View.CoreWebView2;
@@ -550,11 +550,11 @@ internal static class TransferTests
             try { flow.Callback(new Uri(endpoint + query)); throw new Exception("OAuth callback accepted"); }
             catch (ApiFailure) { }
         }
-        Check(Program.TestMode && core.Source.StartsWith("https://tests.petal.invalid/"), "OAuth fixture origin");
+        Check(Program.TestMode && core.Source.StartsWith("https://tests.asanize.invalid/"), "OAuth fixture origin");
         string script;
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("oauth.js"))
         using (var reader = new StreamReader(stream)) script = reader.ReadToEnd();
-        script = script.Replace("https://app.asana.com","https://tests.petal.invalid").Replace("location.pathname","'/-/oauth_authorize'");
+        script = script.Replace("https://app.asana.com","https://tests.asanize.invalid").Replace("location.pathname","'/-/oauth_authorize'");
         foreach (var pair in new [] {
             new [] { "Authorization code <input type=password value=not-a-code>", "" },
             new [] { "認可コード <input readonly value=fixture-code>", "code:fixture-code" },
@@ -578,7 +578,7 @@ internal static class TransferTests
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
-        await VerifyHiddenReader(Tabs(first)[0], "https://tests.petal.invalid/1/123/inbox/456");
+        await VerifyHiddenReader(Tabs(first)[0], "https://tests.asanize.invalid/1/123/inbox/456");
         await AsanaApiTests.Run(session);
         await VerifyOAuth(Tabs(first)[0].View.CoreWebView2);
         LocalDataTests.Run();
