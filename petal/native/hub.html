@@ -621,7 +621,7 @@ const resetSheet=byId('reset-sheet');
 byId('cancel-reset').onclick=()=>resetSheet.close();
 for (const [id,title,description] of [
   ['all','すべての設定',
-    '起動、操作の確認、外観、タブ、入力欄のメニュー、通知、プライバシーを初期値に戻します。Windows 起動時の自動起動、クリップボードのリンク提案、API 通知とクリック時の既読化がオンになり、通知にタスク名と本文が表示されます。\n\nログイン情報、テンプレート、定型文、お気に入りは残ります。'],
+    '起動、操作の確認、外観、タブ、入力欄のメニュー、通知、プライバシーを初期値に戻します。Windows 起動時の自動起動、クリップボードのリンク提案、クリック時の既読化がオンになります。API 通知と受信トレイの読み取りはオフになり、通知にタスク名と本文が表示されます。\n\nログイン情報、テンプレート、定型文、お気に入りは残ります。'],
   ['startup','起動とホームページ',
     'Windows へのサインイン時に Petal を起動し、アップデートを自動で確認します。起動時のページ指定と前回のタブの復元を解除し、ホームページを https://app.asana.com/ に戻します。'],
   ['confirmations','操作の確認',
@@ -635,7 +635,7 @@ for (const [id,title,description] of [
   ['comments','コメントメニュー',
     'コメント入力欄にアイコンを再表示し、クイックメニューの並び順を初期値に戻します。定型文やお気に入りは残ります。'],
   ['notifications','通知の設定',
-    'API 通知、Windows 通知、バックグラウンド通知、クリック時の既読化をオンにします。新着マークの通知と通知のプライバシーモードはオフになり、タスク名と本文が表示されます。API の接続情報は残ります。'],
+    'Windows 通知、バックグラウンド通知、クリック時の既読化をオンにします。API 通知、受信トレイの読み取り、新着マークの通知、通知のプライバシーモードはオフになり、タスク名と本文が表示されます。API の接続情報は残ります。'],
   ['privacy','プライバシー設定',
     'クリップボードのリンク提案をオンにします。通知のプライバシーモードは変わりません。']
 ]) {
@@ -1010,7 +1010,8 @@ function startupSettings(group,row) {
   startup.append(modes,pages);
 }
 function switchValue(key) {
-  if (key==='unread') return data.inbox.unread && !data.inbox.stories;
+  if (key==='reader') return data.inbox.reader && !data.inbox.stories;
+  if (key==='unread') return data.inbox.unread && !data.inbox.stories && !data.inbox.reader;
   if (key==='commentIcon') return data.commentIconVisible;
   if (key==='dashIcon') return data.dashIconVisible;
   if (key==='startup') return data.startup;
@@ -1019,7 +1020,12 @@ function switchValue(key) {
 function unreadDescription() {
   return data.inbox.stories
     ? 'API経由で通知を取得する間は、新着マークの通知を一時停止します。'
+    : data.inbox.reader ? '受信トレイの読み取り中は、新着マークだけの通知を一時停止します。'
     : '新着マーク（●）が付いたときだけ、本文なしで通知';
+}
+function readerDescription() {
+  return data.inbox.stories ? 'API経由で通知を取得する間は、読み取りを一時停止します。'
+    : '開いているワークスペースの受信トレイをバックグラウンドで読み取り、新着の件名と本文を通知';
 }
 let apiSequence=0;
 function apiTools(parent) {
@@ -1192,7 +1198,8 @@ function settingsPage() {
     return;
   }
   const inbox = group('受信トレイ');
-  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories);
+  toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories || data.inbox.reader);
+  toggle(inbox,'reader','history','green','受信トレイを読み取って通知',readerDescription(),data.inbox.stories);
   toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を定期的に確認');
   const interval=name(element('select'),'APIの通知取得間隔');
   interval.dataset.setting='apiPollSeconds';
@@ -1536,8 +1543,12 @@ function refreshControls() {
     if (key==='compact') el.disabled=!options.tabs || !options.vertical;
     if (key==='autoName') el.disabled=!options.tabs;
     if (key==='backgroundNotifications') el.disabled=!options.windowsNotifications;
-    if (key==='unread') {
+    if (key==='reader') {
       el.disabled=data.inbox.stories;
+      el.closest('.setting').querySelector('.muted').textContent=readerDescription();
+    }
+    if (key==='unread') {
+      el.disabled=data.inbox.stories || data.inbox.reader;
       el.closest('.setting').querySelector('.muted').textContent=unreadDescription();
     }
     if (key==='rocket') el.disabled=!options.animations;

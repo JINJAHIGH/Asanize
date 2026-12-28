@@ -46,8 +46,10 @@ class PackageInstallTests(unittest.TestCase):
         self.assertEqual(self.versioned.read_text(), 'next')
         self.assertEqual(previous.read_text(), 'keep')
         self.assertTrue((self.delivery / 'Petal_START.cmd').is_file())
-        self.assertTrue((self.delivery / 'Petal.ico').is_file())
-        self.assertEqual((self.delivery / 'LICENSE').read_text(), 'next')
+        self.assertEqual({p.name for p in self.delivery.iterdir()}, {'other', 'Petal_START.cmd'})
+        launcher = (self.delivery / 'Petal_START.cmd').read_text(encoding='utf-8')
+        self.assertIn('MIT License', launcher)
+        self.assertIn('Apache License', launcher)
         self.assertEqual((self.delivery / 'other').read_text(), 'preserve')
         self.assertFalse(list(self.delivery.glob('*.exe')))
         with self.assertRaisesRegex(FileExistsError, 'リリース済み'):

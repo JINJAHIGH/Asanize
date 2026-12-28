@@ -249,6 +249,10 @@ internal static class AsanaApiTests
     static async Task VerifyReadOnClick(NotificationBridge bridge, ApiNotifications notify, Stub stub)
     {
         Check(Program.TestMode && bridge.MarkReadOnClick, "isolated notification defaults");
+        var confirm = bridge.ConfirmEnable;
+        bridge.ConfirmEnable = (owner, prompt) => true;
+        try { bridge.SetInboxOption("stories", true, null); }
+        finally { bridge.ConfirmEnable = confirm; }
         bridge.AttachApi(notify);
         int before = stub.Writes;
         var notice = new ApiNotice { Id = "42", Workspace = "789", Title = "Petal test", Body = "API click test" };
@@ -424,7 +428,10 @@ internal static class AsanaApiTests
                 Check(notify.ReadError == null, "writes disabled when polling is off");
                 tick.Complete();
                 notify.Disconnect();
-                if (toasts) session.Notifications.AttachApi(null);
+                if (toasts) {
+                    session.Notifications.AttachApi(null);
+                    session.Notifications.SetInboxOption("stories", false, null);
+                }
                 Check(store.Disconnected && !File.Exists(file), "disconnect controller");
             }
         } finally {

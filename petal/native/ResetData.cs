@@ -127,7 +127,7 @@ internal sealed partial class LocalData
                         File.Delete(file);
         var names = new[] { "settings.json", LegacyHistoryFile, "favorites.json", "recent-templates.json",
             "quick-templates.json", "comment-icon.json", "dash-icon.json", "notify-unread.enabled",
-            "notify-stories.enabled", "notify-stories.disabled", ".startup-" + Environment.MachineName };
+            "notify-reader.enabled", "notify-stories.enabled", "notify-stories.disabled", ".startup-" + Environment.MachineName };
         foreach (string file in Directory.EnumerateFiles(paths.Settings)) {
             string name = Regex.Replace(Path.GetFileName(file), @"\.[a-f0-9]{32}\.tmp\z", "");
             if (names.Contains(name) || Regex.IsMatch(name, @"\Aopen-pages-[^\\/.]+\.json\z")) File.Delete(file);

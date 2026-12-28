@@ -134,7 +134,7 @@ internal sealed class InboxReader : IDisposable
         string page = core.Source;
         if (!NotificationBridge.Trusted(page)) return null;
         string json = await Execute(core, @"(() => {
-            if (location.origin !== 'https://app.asana.com') return null;
+            if (location.origin !== '__ORIGIN__') return null;
             const workspace = location.pathname.match(/^\/1\/(\d+)\//)?.[1];
             const links = Array.from(document.querySelectorAll('a[href*=""/inbox/""]')).filter(a =>
                 a.origin === location.origin && !a.search && !a.hash && !a.username && !a.password &&
@@ -142,7 +142,7 @@ internal sealed class InboxReader : IDisposable
             const nav = links.filter(a => a.closest('nav,[role=navigation],[class*=Sidebar]'));
             const urls = new Set((nav.length ? nav : links).map(a => a.href.replace(/\/$/, '')));
             return urls.size === 1 ? [...urls][0] : null;
-        })()");
+        })()".Replace("__ORIGIN__", Program.TestMode ? "https://tests.petal.invalid" : "https://app.asana.com"));
         if (tab.Closed || tab.Crashed || core.Source != page) return null;
         return BrowserForm.InboxLink(json, page);
     }
@@ -178,6 +178,9 @@ internal sealed class InboxReader : IDisposable
             e.State = CoreWebView2PermissionState.Deny;
         };
         core.NotificationReceived += delegate(object s, CoreWebView2NotificationReceivedEventArgs e) { e.Handled = true; };
+#if TRANSFER_TESTS
+        core.SetVirtualHostNameToFolderMapping("tests.petal.invalid", Program.PayloadDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
+#endif
         core.Navigate(url);
         opened = DateTime.UtcNow;
         Status = "読み込み中";

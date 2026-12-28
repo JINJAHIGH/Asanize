@@ -71,7 +71,7 @@ internal static class FeatureTests
         bool approve = false;
         bridge.ConfirmEnable = (owner, message) => { confirmations++; return approve; };
         try {
-            await WaitFor(hub,"data.inbox.stories && data.settings.markReadOnClick","Notification defaults");
+            await WaitFor(hub,"!data.inbox.stories && !data.inbox.reader && data.settings.markReadOnClick","Notification defaults");
             const string interval = "document.querySelector('[data-setting=apiPollSeconds]')";
             await WaitFor(hub,interval + ".value==='10'","Default API interval");
             foreach (int seconds in new[] { 30, 10 }) {
@@ -85,10 +85,7 @@ internal static class FeatureTests
             Check(!bridge.MarkReadOnClick && !new LocalData(StoragePaths.Open()).Settings.markReadOnClick,"Saved click option");
             await core.ExecuteScriptAsync("document.querySelector('[data-setting=markReadOnClick]').click()");
             await WaitFor(hub,"!pending && data.settings.markReadOnClick","Read option on");
-            await core.ExecuteScriptAsync("document.querySelector('[data-setting=stories]').click()");
-            await WaitFor(hub,"!pending && !data.inbox.stories","Disable default subscription");
-            Check(System.IO.File.Exists(System.IO.Path.Combine(directory,"notify-stories.disabled")),"Missing explicit opt-out");
-            foreach (var id in new[] { "stories", "unread" }) {
+            foreach (var id in new[] { "stories", "reader", "unread" }) {
                 string file = System.IO.Path.Combine(directory, "notify-" + id + ".enabled");
                 string control = "document.querySelector('[data-setting="+id+"]')";
                 string value = "!pending && " + control + ".getAttribute('aria-checked')===";
@@ -107,7 +104,7 @@ internal static class FeatureTests
                 await WaitFor(hub,value+"'false'","Privacy switch failed to disable");
                 Check(!System.IO.File.Exists(file),"Settings disable did not persist");
             }
-            Check(confirmations==4,"Enable confirmation missing or disabling asked unexpectedly");
+            Check(confirmations==6,"Enable confirmation missing or disabling asked unexpectedly");
             const string unread = "document.querySelector('[data-setting=unread]')";
             const string stories = "document.querySelector('[data-setting=stories]')";
             const string active = "!pending && data.inbox.unread && !data.inbox.stories && !" + unread +
@@ -133,6 +130,14 @@ internal static class FeatureTests
             bridge.SetInboxOption("stories",false,null);
             await WaitFor(hub, active, "Native API deactivation failed to restore the saved preference");
             Check(bridge.UnreadActive, "Unread notices did not resume");
+            bridge.SetInboxOption("reader",true,null);
+            Check(bridge.ReaderActive && !bridge.UnreadActive,"Reader must pause mark notifications");
+            bridge.SetInboxOption("stories",true,null);
+            Check(!bridge.ReaderActive && !bridge.UnreadActive,"API must pause reader and mark notifications");
+            bridge.SetInboxOption("stories",false,null);
+            Check(bridge.ReaderActive && !bridge.UnreadActive,"Reader preference lost");
+            bridge.SetInboxOption("reader",false,null);
+            await WaitFor(hub,active,"Disabling reader must resume unread notifications");
             await core.ExecuteScriptAsync(unread + ".click()");
             await WaitFor(hub, "!pending && !data.inbox.unread", "Unread preference cleanup");
             Program.Log("verify-api-suspends-and-restores-unread-switch");
@@ -263,7 +268,7 @@ internal static class FeatureTests
             home.value='https://app.asana.com.example.org/';
             home.dispatchEvent(new Event('change'));
             return controls.length===9 && controls.every(b=>b.ariaChecked==='false') &&
-                !home.validity.valid && !pending && data.inbox.stories && data.settings.markReadOnClick;
+                !home.validity.valid && !pending && !data.inbox.stories && data.settings.markReadOnClick;
         })()")=="true","Confirmation defaults or external homepage");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=confirmComplete]').click()");
         await WaitFor(hub,"!pending && data.settings.confirmComplete && !data.settings.confirmComment","Independent confirmation preference");
@@ -276,8 +281,8 @@ internal static class FeatureTests
         Check(saved.rocket && saved.confirmComplete && saved.detailCompletionOnly,"New settings not persisted");
         await core.ExecuteScriptAsync("page.querySelector('[data-setting=rocket]').scrollIntoView({block:'end'})");
         await CaptureSettings(hub,"appearance");
-        await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click();page.querySelector('[data-setting=stories]').click()");
-        await WaitFor(hub,"!pending && !data.inbox.stories","Disable API before selective reset");
+        await core.ExecuteScriptAsync("nav.querySelector('[data-page=notifications]').click()");
+        await WaitFor(hub,"!pending && !data.inbox.stories","API off before selective reset");
         Check(await core.ExecuteScriptAsync(@"(()=>{
             nav.querySelector('[data-page=settings]').click();
             byId('erase-data').click();
@@ -306,12 +311,12 @@ internal static class FeatureTests
         await CaptureSettings(hub,"reset-confirm");
         await core.ExecuteScriptAsync("byId('proceed').click()");
         await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && data.settings.detailCompletionOnly && data.settings.rocket && !data.inbox.stories","Reset only confirmations");
-        Check(System.IO.File.Exists(System.IO.Path.Combine(StoragePaths.Open().Settings,"notify-stories.disabled")),"Unrelated reset enabled API");
+        Check(!System.IO.File.Exists(System.IO.Path.Combine(StoragePaths.Open().Settings,"notify-stories.enabled")),"Unrelated reset enabled API");
         const string reset = "byId('dismiss-notice').click();byId('reset-settings').click();";
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=notifications]').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && data.inbox.stories && data.settings.detailCompletionOnly && data.settings.rocket","Reset only notifications");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.inbox.stories && !data.inbox.reader && data.settings.detailCompletionOnly && data.settings.rocket","Reset only notifications");
         await core.ExecuteScriptAsync(reset+"resetSheet.querySelector('[data-reset=all]').click();byId('proceed').click()");
-        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && !data.settings.rocket && data.inbox.stories","Reset all settings");
+        await WaitFor(hub,"!pending && byId('notice').open && !data.settings.confirmComplete && !data.settings.detailCompletionOnly && !data.settings.rocket && !data.inbox.stories","Reset all settings");
         await core.ExecuteScriptAsync("byId('dismiss-notice').click()");
         Program.Log("verify-confirmation-settings-appearance-reset");
     }

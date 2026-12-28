@@ -200,7 +200,7 @@ def install_files(package, destination, previous, *, public=False):
         raise
 
 
-def publish(dist, files, versioned, distribution, user_data_root):
+def publish(dist, versioned, distribution, user_data_root):
     """Stage on each destination volume. The EXE's final name makes it discoverable."""
     versioned.parent.mkdir(parents=True, exist_ok=True)
     distribution.mkdir(parents=True, exist_ok=True)
@@ -212,11 +212,6 @@ def publish(dist, files, versioned, distribution, user_data_root):
     try:
         delivery = stage / 'new'
         write_launcher(delivery, user_data_root, release_folder=versioned.parent)
-        shutil.copy2(ROOT / 'assets/petal.ico', delivery / 'Petal.ico')
-        for name in files:
-            if name.parts[0] in ('licenses', 'LICENSE'):
-                (delivery / name).parent.mkdir(exist_ok=True, parents=True)
-                shutil.copy2(dist / name, delivery / name)
         shutil.copyfile(dist / 'Petal.exe', pending)
         with install_files(delivery, distribution, stage / 'previous', public=True):
             # Windows rename refuses to overwrite a competing publisher's EXE.
@@ -227,9 +222,9 @@ def publish(dist, files, versioned, distribution, user_data_root):
 
 
 def install_package(package, dist, previous, publication=None, user_data_root=None):
-    with install_files(package, dist, previous) as files:
+    with install_files(package, dist, previous):
         if publication:
-            publish(dist, files, *publication, user_data_root)
+            publish(dist, *publication, user_data_root)
 
 
 def build(mode):

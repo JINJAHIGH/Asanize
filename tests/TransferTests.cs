@@ -78,10 +78,12 @@ internal static class TransferTests
         var oauth=Path.Combine(Program.PayloadDirectory,"TestOAuth");
         Directory.CreateDirectory(oauth);
         File.WriteAllText(Path.Combine(oauth,"grant.bin"),"synthetic");
+        File.WriteAllText(Path.Combine(paths.Settings,"notify-reader.enabled"),"1");
         Check(await session.EraseAndExit(),"Deletion cancelled");
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(Program.PayloadDirectory,"profile")).Any() &&
             !File.Exists(Path.Combine(oauth,"grant.bin")) && !Directory.GetFiles(paths.Settings,"*.json").Any() &&
             !File.Exists(Path.Combine(paths.Settings,"notify-stories.disabled")) &&
+            !File.Exists(Path.Combine(paths.Settings,"notify-reader.enabled")) &&
             Directory.GetFiles(dash,"*.md").Single()==keep && !new LocalData(paths).Comments.Any(t=>!t.shared),
             "Deletion scope or cleanup");
         File.Delete(keep);
@@ -349,6 +351,38 @@ internal static class TransferTests
         Check(core.Source == inbox, "Synthetic inbox did not update its URL");
     }
 
+    static async Task VerifyHiddenReader(BrowserTab tab, string inbox)
+    {
+        Check(Program.TestMode && inbox == "https://tests.petal.invalid/1/123/inbox/456", "Fixture URL");
+        string folder = Directory.CreateDirectory(Path.Combine(Program.PayloadDirectory,"1","123","inbox")).FullName;
+        File.WriteAllText(Path.Combine(folder,"456"), "fixture");
+        var core = tab.View.CoreWebView2;
+        await core.ExecuteScriptAsync("history.replaceState(null,'','/1/123/task/1');document.body.insertAdjacentHTML('afterbegin','<nav id=fixtureNav><a href=/1/123/inbox/456>Inbox</a></nav>')");
+        Check(await InboxReader.LinkAsync(tab) == inbox, "Inbox navigation discovery");
+        var received = new List<string>();
+        using (var reader = new InboxReader(() => tab, (t,url,row) => received.Add(row.Key))) {
+            var field = typeof(InboxReader).GetField("reader", Private);
+            Microsoft.Web.WebView2.WinForms.WebView2 view = null;
+            for (int i=0; i<100; i++) {
+                view = (Microsoft.Web.WebView2.WinForms.WebView2)field.GetValue(reader);
+                if (view != null && view.CoreWebView2 != null && view.CoreWebView2.Source == inbox &&
+                    await view.CoreWebView2.ExecuteScriptAsync("!!document.body") == "true") break;
+                await Task.Delay(50);
+            }
+            Check(view != null && !view.Visible && view.CoreWebView2.Source == inbox, "Hidden inbox navigation " + reader.Status);
+            await PrepareInboxPage(view.CoreWebView2, inbox);
+            const string path = "/1/123/inbox/456/item/17/story/";
+            await view.CoreWebView2.ExecuteScriptAsync("addStory('" + path + "111')");
+            for (int i=0; i<80 && !reader.Ready; i++) await Task.Delay(50);
+            Check(reader.Ready && received.Count==0, "Hidden inbox baseline " + reader.Status);
+            await view.CoreWebView2.ExecuteScriptAsync("document.title='● Test';addStory('" + path + "112')");
+            for (int i=0; i<80 && received.Count==0; i++) await Task.Delay(50);
+            Check(received.Single()==path+"112", "Hidden inbox new message");
+        }
+        await core.ExecuteScriptAsync("fixtureNav.remove();history.replaceState(null,'','/tabs.html')");
+        Program.Log("verify-hidden-inbox-baseline-and-arrival");
+    }
+
     static async Task VerifyInboxStories(NotificationBridge bridge, BrowserTab tab, string inbox)
     {
         const string prefix = "/1/123/inbox/456/item/17/story/";
@@ -503,6 +537,7 @@ internal static class TransferTests
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
+        await VerifyHiddenReader(Tabs(first)[0], "https://tests.petal.invalid/1/123/inbox/456");
         await AsanaApiTests.Run(session);
         await VerifyOAuth(Tabs(first)[0].View.CoreWebView2);
         LocalDataTests.Run();

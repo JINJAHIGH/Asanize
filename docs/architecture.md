@@ -54,13 +54,13 @@ effects.js は features.js と同じオリジン検査の後に実行する。�
 
 ### 基本・外観・通知・プライバシー・Petal について
 
-「通知」では API の取得頻度を「定期的に」と表示し、取得間隔は変えない。「Petal について」では `developer` がオンのときだけ、アプリ名の横に「開発モード」を白文字で表示する。背景色は反転したロゴの色に合わせる。
+「通知」では API の取得間隔を選択できる。「Petal について」では `developer` がオンのときだけ、アプリ名の横に「開発モード」を白文字で表示する。背景色は反転したロゴの色に合わせる。
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
 更新確認は既定でオン。`releaseFolder` 直下の `Petal_vX.Y.Z.exe` だけを対象に、ランチャーと同じくバージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
 
-スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。リリース版では `distributionFolder` の `Petal_START.cmd` をリンク先、`Petal.ico` をアイコンに使う。旧版のPetalが登録済みなら起動時にリンク先を更新する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。
+スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。リリース版では `distributionFolder` の `Petal_START.cmd` をリンク先、起動元のEXEをアイコンに使う。旧版のPetalが登録済みなら起動時にリンク先を更新する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。
 
 個人設定の引き継ぎでは `Preferences.cs` が選択範囲と形式を検証し、保存先を既定の設定ファイル名と検証済み個人IDから組み立てる。旧版の設定の読み込みとインポートでは、廃止したタスク完了演出の設定を無視する。保存とエクスポートには現行の設定だけを含める。書き込み失敗時は先に書いたファイルの復旧を試みる。設定の競合はプロパティ単位、テンプレートの競合はID単位で判定する。
 
@@ -72,8 +72,8 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Petal_v0.6.14.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
-- `distributionFolder` に固定名の `Petal_START.cmd`、`Petal.ico`、`Petal_START.NOTICE.txt`、`LICENSE`、`licenses/` を配置する。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
+- `releaseFolder` に `Petal_v0.6.15.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `distributionFolder` に固定名の `Petal_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
 
@@ -88,6 +88,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 | `Settings\settings.json` | タブの向き、折りたたみ、タスク名優先、通知のプライバシー、クリップボードの提案。初期値は横型、縦型に切り替えたときの自動折りたたみはオン、通知のプライバシーはオフ、タスク名優先、リンク提案、自動更新確認、Windows通知、バックグラウンド通知はオン |
 | `Settings\favorites.json` | 共用・個人用テンプレートのお気に入り識別子。共用では種類、カテゴリ、ファイル名を使う |
 | `Settings\notify-stories.enabled` | API 通知を明示的に有効にした場合に作成。無効にすると notify-stories.disabled に切り替える |
+| `Settings\notify-reader.enabled` | 受信トレイの読み取りを有効にした場合に作成 |
 | `Settings\notify-unread.enabled` | 新着マークによる通知を有効にした場合に作成 |
 | `Settings\.migrated-v1` | 旧保存先からの初回移行の処理を終えた印。以後、同じ保存先への再取り込みを防ぐ |
 
@@ -151,7 +152,7 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 ### 本文付き個別通知とOAuth
 
-`Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオンで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時には通知がオフでも接続を試みる。テストモードと接続解除後は自動接続しない。
+`Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオフで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時にはAPI通知がオンの場合だけ接続を試みる。テストモードと接続解除後は自動接続しない。
 
 - 有効なOAuthクライアント情報がある場合だけ、ローカルの作業用JSONに `clientId` と `clientSecret` を書き出し、UIホストに `oauth-client.json` として埋め込む。作業用JSONはコンパイル後に削除する。値はコマンド引数、試験ホスト、プレビュー、ランチャーに含めない。配布用EXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。
 - `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Petal\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
@@ -162,9 +163,9 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 - 対象はOAuthで許可した本人。タブを切り替えても変わらない。投稿本文がなければ定型文、リンク先は数値IDを検査したタスクかプロジェクト。API 由来の Windows 通知をクリックしたときだけ、既定オンの markReadOnClick に従って通知のワークスペースと通知 ID 1件を /users/me/notifications/markRead に送る。HTTP 200 でも failed_gids を検査する。個別のAPI失敗は設定ページに表示し、応答本文や本人情報はログに残さない。
 - [OAuth仕様](https://developers.asana.com/docs/oauth)、[通知API](https://developers.asana.com/reference/getnotificationsforuser)、[呼び出し制限](https://developers.asana.com/docs/rate-limits)を参照。
 
-### 旧本文付き通知のバックアップ（無効）
+### 受信トレイを読み取って通知
 
-以下は旧版の動作記録。通常ビルドでは `LEGACY_INBOX_BACKUP` を定義せず、`InboxReader` を起動しない。API障害時にも切り替えない。旧方式のローカル試験、本文なしの新着マーク通知のクリック先確認は残している。
+初期値はオフ。オンにすると `Settings/notify-reader.enabled` に記録し、新着マークだけの通知を休止する。API通知がオンの間は読み取りを停止する。API障害時にも自動で切り替えない。
 
 1. 開いているワークスペースごとに1つの `InboxReader` を共有する。ナビゲーションにある同一オリジンの受信トレイへのリンクを読み取り、ワークスペースが一致した場合に限り同じWebView2環境で非表示の受信トレイを開く。各ワークスペースの最後のタブを破棄するか、機能をオフにするか、アプリを終了すると対応するWebViewも破棄する。
 2. ホストで約1.8秒ごとに [ExecuteScriptAsync](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/how-to/javascript) を実行し、`inbox.js` で表示済みの受信トレイの先頭最大30行から投稿リンク、件名、説明、本文、時刻表示を読む。ページの書き換え・自動クリック・スクロール・定期再読み込みはしない。別ページへの移動、新規ウィンドウ、ダウンロードを許可しない。再接続時には初期表示から再開する。
@@ -210,7 +211,7 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) の `lib/net462/` から `Microsoft.Web.WebView2.Core.dll` と `Microsoft.Web.WebView2.WinForms.dll`、`runtimes/win-x64/native/` から `WebView2Loader.dll` を収録した。SDK原本のライセンスとNOTICEは `licenses/WebView2-LICENSE.txt` と `licenses/WebView2-NOTICE.txt` に保存する。
 
-WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` とリリース時の配布フォルダーの `licenses` に配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
+WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` に配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 

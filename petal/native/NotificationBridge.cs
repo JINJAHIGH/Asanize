@@ -42,8 +42,8 @@ internal sealed class NotificationBridge : IDisposable
     readonly Dictionary<BrowserTab, DateTime> loaded = new Dictionary<BrowserTab, DateTime>();
     readonly Dictionary<BrowserTab, string> workspaces = new Dictionary<BrowserTab, string>();
     readonly Dictionary<string, Inbox> inboxes = new Dictionary<string, Inbox>();
-    bool unreadEnabled, storiesEnabled;
-    readonly string option, storiesOption, storiesDisabled;
+    bool unreadEnabled, storiesEnabled, readerEnabled;
+    readonly string option, storiesOption, storiesDisabled, readerOption;
     readonly StoragePaths paths;
     CoreWebView2Environment apiEnvironment;
     Func<BrowserForm> apiOwner;
@@ -63,7 +63,8 @@ internal sealed class NotificationBridge : IDisposable
         apiEnvironment = environment;
         apiOwner = owner;
         openNotice = open;
-        ConnectApi(false);
+        AttachApi(ApiNotifications.Create(environment, DeliverApi, owner));
+        if (storiesEnabled) ConnectApi(false);
     }
 
     void ConnectApi(bool manual)
@@ -150,7 +151,8 @@ internal sealed class NotificationBridge : IDisposable
         Submit(new Item(), "Petal " + version, "新しいバージョンがあります。設定の「Petal について」をご確認ください。", true, false, false);
     }
     // Keep the saved preference intact while API notifications take priority.
-    internal bool UnreadActive { get { return unreadEnabled && !storiesEnabled; } }
+    internal bool ReaderActive { get { return readerEnabled && !storiesEnabled; } }
+    internal bool UnreadActive { get { return unreadEnabled && !storiesEnabled && !readerEnabled; } }
     internal bool UnreadEnabled
     {
         get { return unreadEnabled; }
@@ -169,9 +171,9 @@ internal sealed class NotificationBridge : IDisposable
         reveal = show;
         windows = new WindowsToasts(Clicked, id => Finish(id, true), Failed);
         unreadEnabled = !paths.Unavailable && File.Exists(option);
-        // Older versions recorded only an explicit opt-in. Remember opt-outs now
-        // that notification polling is enabled by default.
-        storiesEnabled = !paths.Unavailable && !File.Exists(storiesDisabled);
+        readerOption = Path.Combine(paths.Settings, "notify-reader.enabled");
+        readerEnabled = !paths.Unavailable && File.Exists(readerOption);
+        storiesEnabled = !paths.Unavailable && File.Exists(storiesOption) && !File.Exists(storiesDisabled);
         MarkReadOnClick = true;
         debounce.Tick += delegate {
             debounce.Stop();
@@ -208,7 +210,7 @@ internal sealed class NotificationBridge : IDisposable
     }
 
     internal event Action InboxSettingsChanged;
-    internal object InboxSettings { get { return new { stories = storiesEnabled, unread = UnreadEnabled }; } }
+    internal object InboxSettings { get { return new { stories = storiesEnabled, reader = readerEnabled, unread = UnreadEnabled }; } }
 
     internal Func<IWin32Window, string, bool> ConfirmEnable = (owner, message) =>
         MessageBox.Show(owner, message, "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
@@ -218,20 +220,23 @@ internal sealed class NotificationBridge : IDisposable
     internal void SetInboxOption(string id, bool enable, IWin32Window owner)
     {
         bool stories = id == "stories";
-        if (!stories && id != "unread") throw new InvalidOperationException("通知の種類を確認してください。");
-        if (!stories && storiesEnabled) return;
-        if ((stories ? storiesEnabled : UnreadEnabled) == enable) return;
+        bool reader = id == "reader";
+        if (!stories && !reader && id != "unread") throw new InvalidOperationException("通知の種類を確認してください。");
+        if (!stories && (storiesEnabled || (!reader && readerEnabled))) return;
+        if ((stories ? storiesEnabled : reader ? readerEnabled : UnreadEnabled) == enable) return;
         if (enable) {
             string prompt = stories
                 ? "OAuthで接続した本人の全ワークスペースを順番に確認し、新しい未読通知を表示します。\n" +
-                  "API経由の通知取得がオンの間は、新着マーク通知を休止します。\n" +
+                  "API経由の通知取得がオンの間は、受信トレイの読み取りと新着マーク通知を休止します。\n" +
                   "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。"
+                : reader ? "開いているワークスペースの受信トレイをバックグラウンドで読み取り、新着の件名と本文を通知します。新着マークだけの通知は休止します。"
                 : "Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
                   "マークが残っている間の追加通知はありません。";
             if (!ConfirmEnable(owner, prompt + "\nAsana の「Petal通知」の種類別設定とは独立して動作します。有効にしますか？")) return;
         }
-        SaveOption(stories ? storiesOption : option, enable);
+        SaveOption(stories ? storiesOption : reader ? readerOption : option, enable);
         if (stories) SetStoriesEnabled(enable);
+        else if (reader) SetReaderEnabled(enable);
         else UnreadEnabled = enable;
         var changed = InboxSettingsChanged;
         if (changed != null) changed();
@@ -241,8 +246,10 @@ internal sealed class NotificationBridge : IDisposable
     {
         SaveOption(option, false);
         UnreadEnabled = false;
-        SaveOption(storiesOption, true);
-        if (!storiesEnabled) SetStoriesEnabled(true, false);
+        SaveOption(readerOption, false);
+        if (readerEnabled) SetReaderEnabled(false);
+        SaveOption(storiesOption, false);
+        if (storiesEnabled) SetStoriesEnabled(false);
         var changed = InboxSettingsChanged;
         if (changed != null) changed();
     }
@@ -266,22 +273,31 @@ internal sealed class NotificationBridge : IDisposable
         throw new InvalidOperationException("通知設定を保存できませんでした。");
     }
 
-    void SetStoriesEnabled(bool enable, bool userAction = true)
+    void SetReaderEnabled(bool enable)
+    {
+        readerEnabled = enable;
+        if (ReaderActive) StopUnread();
+        SyncReaders();
+    }
+
+    void SetStoriesEnabled(bool enable)
     {
         storiesEnabled = enable;
         if (enable) StopUnread();
-        if (enable && disconnected && userAction) RetryApi();
-        else if (api != null) {
-            if (enable) api.Start(true, userAction);
-            else api.SetEnabled(false);
-        }
+        if (enable) RetryApi();
+        else if (api != null) api.SetEnabled(false);
+        SyncReaders();
+    }
+
+    void SyncReaders()
+    {
         foreach (var key in inboxes.Keys.ToArray()) {
             var inbox = inboxes[key];
-            if (enable) StartReader(key, inbox);
+            if (ReaderActive) StartReader(key, inbox);
             else if (inbox.Reader != null) { inbox.Reader.Dispose(); inbox.Reader = null; }
         }
-        if (!enable)
-            foreach (var item in active.Values.Where(i => i.Story != null).ToArray()) Finish(item.Id, false);
+        foreach (var item in active.Values.Where(i => i.Story != null &&
+            (i.Tab == null ? !storiesEnabled : !ReaderActive)).ToArray()) Finish(item.Id, false);
     }
 
     internal BrowserTab FindTab(string key)
@@ -300,16 +316,13 @@ internal sealed class NotificationBridge : IDisposable
 
     void StartReader(string key, Inbox inbox)
     {
-#if LEGACY_INBOX_BACKUP
-        // Archived screen reader. Never enabled by a release or used as an API fallback.
-        if (!storiesEnabled || key == "" || Program.TestMode || inbox.Reader != null) return;
+        if (!ReaderActive || key == "" || inbox.Reader != null) return;
         inbox.Reader = new InboxReader(() => FindTab(key), DeliverStory);
-#endif
     }
 
     internal void DeliverStory(BrowserTab tab, string url, InboxMessage message)
     {
-        if ((!storiesEnabled && !Program.TestMode) || !IsLive(tab) ||
+        if ((!ReaderActive && !Program.TestMode) || !IsLive(tab) ||
             message.Key == null || Workspace(tab.View.CoreWebView2.Source) != Workspace(url)) return;
         if (message.Path == null) {
             if (message.CompactInbox != url || !InboxReader.ValidInbox(url)) return;
@@ -357,10 +370,12 @@ internal sealed class NotificationBridge : IDisposable
             "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
             "\nAPI経由で通知取得　" + (!storiesEnabled ? "無効" : ApiStatus) +
-            "　Windows 送信 " + StorySubmitted + " 件" +
+            "\n受信トレイの読み取り　" + (ReaderActive ? "有効　" + String.Join("、", inboxes.Values
+                .Where(i => i.Reader != null).Select(i => i.Reader.Status)) : readerEnabled ? "休止中" : "無効") +
+            "\nAPI・受信トレイ合計　Windows 送信 " + StorySubmitted + " 件" +
             "\nWeb 通知　受信 " + Received + " 件　Windows 送信 " + Submitted + " 件" +
             (QuietUpdates == 0 ? "" : "（うちバナーなしの更新 " + QuietUpdates + " 件）") +
-            "\n新着マーク　" + (storiesEnabled ? "休止中（API経由で通知取得がオン）" : UnreadActive ? "有効" : "無効") +
+            "\n新着マーク　" + (storiesEnabled ? "休止中（API経由で通知取得がオン）" : ReaderActive ? "休止中（受信トレイの読み取りがオン）" : UnreadActive ? "有効" : "無効") +
             "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
             "\n通知クリック　" + Clicks + " 件" +
             "\n送信失敗　" + Failures + " 件（直接試験を含む）" +

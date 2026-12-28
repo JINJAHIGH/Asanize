@@ -148,9 +148,11 @@ if ($skipIntro) {
 def write_launcher(folder, user_data_root=None, release_folder=None):
     folder.mkdir(parents=True, exist_ok=True)
     cmd = launcher_text(user_data_root=user_data_root, release_folder=release_folder)
-    (folder / 'Petal_START.cmd').write_bytes(cmd.encode('utf-8'))
     notice = ROOT / 'licenses/animation-NOTICE.txt'
-    if notice.is_file():
+    if release_folder is not None and notice.is_file():
+        cmd += ''.join('# ' + line + '\r\n' for line in notice.read_text(encoding='utf-8').splitlines())
+    (folder / 'Petal_START.cmd').write_bytes(cmd.encode('utf-8'))
+    if release_folder is None and notice.is_file():
         (folder / 'Petal_START.NOTICE.txt').write_bytes(notice.read_bytes())
 
 

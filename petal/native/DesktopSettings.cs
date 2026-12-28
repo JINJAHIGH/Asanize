@@ -64,7 +64,8 @@ internal sealed class StartupLink
                 if (legacy) return String.Equals(name, "Asana-WebApp_START.cmd", StringComparison.OrdinalIgnoreCase);
                 // Only retarget shortcuts created by Petal. A user can own another Petal.lnk.
                 return (string)shortcut.Description == "Petal" &&
-                    !String.Equals(target, launcher, StringComparison.OrdinalIgnoreCase) &&
+                    (!String.Equals(target, launcher, StringComparison.OrdinalIgnoreCase) ||
+                     ((string)shortcut.IconLocation).IndexOf("Petal.ico", StringComparison.OrdinalIgnoreCase) >= 0) &&
                     (String.Equals(name, "Petal_START.cmd", StringComparison.OrdinalIgnoreCase) ||
                      String.Equals(name, "Petal.exe", StringComparison.OrdinalIgnoreCase) ||
                      ReleaseChecks.ParseVersion(name) != null);
@@ -93,7 +94,8 @@ internal sealed class StartupLink
                     shortcut.TargetPath = launcher;
                     // cmd.exe needs a local working directory even when its target lives on a share.
                     shortcut.WorkingDirectory = published ? Environment.SystemDirectory : tool;
-                    shortcut.IconLocation = Path.Combine(tool, published ? "Petal.ico" : "Petal.exe") + ",0";
+                    shortcut.IconLocation = (Environment.GetEnvironmentVariable("PETAL_APP_EXE") ??
+                        Path.Combine(StoragePaths.Tool, "Petal.exe")) + ",0";
                     shortcut.Description = "Petal";
                     shortcut.Save();
                 } finally { Marshal.ReleaseComObject(shortcut); }

@@ -51,6 +51,17 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.main(), 1)
             notify.assert_called_once()
 
+    def test_host_failure_keeps_windows_error_code_without_private_path(self):
+        for code in (5, 1260, 112, 2):
+            error = OSError('private-path')
+            error.winerror = code
+            with patch.object(runtime.subprocess, 'Popen', side_effect=error), patch.object(runtime, 'failure') as notify:
+                self.assertEqual(runtime.main(), 1)
+                message = notify.call_args.args[0]
+                self.assertIn(f'WinError {code}', message)
+                self.assertIn('UIホスト', message)
+                self.assertNotIn('private-path', message)
+
     def test_release_restart_uses_published_launcher_after_host_exit(self):
         child = MagicMock()
         child.__enter__.return_value = child
