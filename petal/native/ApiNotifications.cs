@@ -13,7 +13,12 @@ internal sealed class ApiNotifications : IDisposable
     readonly OAuthStore store;
     readonly AsanaApi api;
     readonly Action<ApiNotice> deliver;
-    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 1000 };
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = Options.DefaultPollSeconds * 1000 };
+    internal int PollSeconds
+    {
+        get { return timer.Interval / 1000; }
+        set { timer.Interval = value * 1000; }
+    }
     readonly CancellationTokenSource lifetime = new CancellationTokenSource();
     CancellationTokenSource polling;
     ApiFeed feed;

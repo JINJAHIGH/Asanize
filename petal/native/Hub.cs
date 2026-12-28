@@ -265,6 +265,7 @@ internal sealed partial class BrowserForm
             hubView.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 startup = session.Startup.Enabled, version = ReleaseChecks.Current, result = session.Updates.Result,
+                pollIntervals = Options.PollIntervals,
                 inbox = session.Notifications.InboxSettings, settings = data.Settings, templates = data.Templates,
                 commentIconVisible = session.CommentIconVisible, dashIconVisible = session.DashIconVisible,
                 quickDash = data.QuickTemplates(false).Select(t => t.id).ToArray(), quickComments = data.QuickTemplates(true).Select(t => t.id).ToArray(),

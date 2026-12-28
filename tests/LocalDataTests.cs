@@ -404,7 +404,7 @@ internal static class LocalDataTests
             autoUpdate=false, tabs=false, vertical=true, compact=false, autoName=false,
             theme="dark", animations=false, detailCompletionOnly=true, rocket=true,
             dashIcon=false, commentIcon=false, privacy=true, windowsNotifications=false, backgroundNotifications=false,
-            markReadOnClick=false, clipboard=false, developer=true,
+            apiPollSeconds=30, markReadOnClick=false, clipboard=false, developer=true,
             confirmComplete=true, confirmComment=true, confirmDeleteTask=true, confirmCreateTask=true, confirmRemoveMember=true,
             confirmRename=true, confirmInvite=true, confirmDash=true, confirmDeleteComment=true
         };
@@ -414,7 +414,7 @@ internal static class LocalDataTests
             "appearance theme animations detailCompletionOnly rocket",
             "tabs tabs vertical compact autoName",
             "dash dashIcon", "comments commentIcon",
-            "notifications privacy windowsNotifications backgroundNotifications markReadOnClick",
+            "notifications privacy windowsNotifications backgroundNotifications markReadOnClick apiPollSeconds",
             "privacy clipboard", "all"
         };
         var defaults = new Options();

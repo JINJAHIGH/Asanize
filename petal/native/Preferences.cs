@@ -34,6 +34,7 @@ internal sealed partial class LocalData
         values.Remove("celebrationCount");
         var required = new[] {"vertical","compact","privacy","autoName","clipboard"};
         if (required.Any(k => !values.ContainsKey(k)) || values.Any(p =>
+            p.Key == "apiPollSeconds" ? !(p.Value is int) :
             p.Key == "startupPages" ? !(p.Value is System.Collections.IList) :
             p.Key == "startupMode" || p.Key == "homepage" || p.Key == "theme" ? !(p.Value is string) : !(p.Value is bool)))
             throw new InvalidOperationException("設定ファイルの形式が正しくありません。");

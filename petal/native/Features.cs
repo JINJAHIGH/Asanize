@@ -109,6 +109,7 @@ internal sealed partial class BrowserForm
         session.SettingsChanged();
         session.Updates.Enable(options.autoUpdate);
         session.Notifications.Privacy = options.privacy;
+        session.Notifications.PollSeconds = options.apiPollSeconds;
         session.Notifications.MarkReadOnClick = options.markReadOnClick;
         foreach (var form in session.Windows.ToArray()) {
             if (form.closing || form.IsDisposed) continue;

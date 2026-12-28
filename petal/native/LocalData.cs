@@ -19,6 +19,9 @@ internal sealed class Options
     public bool autoUpdate { get; set; }
     public bool windowsNotifications { get; set; }
     public bool backgroundNotifications { get; set; }
+    internal const int DefaultPollSeconds = 10;
+    internal static readonly int[] PollIntervals = { 1, 5, DefaultPollSeconds, 30, 60 };
+    public int apiPollSeconds { get; set; }
     public bool markReadOnClick { get; set; }
     public bool confirmComplete { get; set; }
     public bool confirmComment { get; set; }
@@ -46,6 +49,7 @@ internal sealed class Options
     {
         compact = clipboard = autoName = autoUpdate = windowsNotifications = backgroundNotifications = true;
         animations = tabs = dashIcon = commentIcon = true;
+        apiPollSeconds = DefaultPollSeconds;
         markReadOnClick = true;
         theme = "system"; homepage = DefaultHome; startupMode = "home"; startupPages = new string[0];
     }
@@ -74,6 +78,8 @@ internal sealed class Options
     {
         if (!new[]{"system","light","dark"}.Contains(theme) || !new[]{"home","restore","pages"}.Contains(startupMode))
             throw new InvalidOperationException("テーマと起動時の設定を確認してください。");
+        if (!PollIntervals.Contains(apiPollSeconds))
+            throw new InvalidOperationException("APIの通知取得間隔を選択してください。");
         if (!ValidHome(homepage))
             throw new InvalidOperationException("ホームページには asana.com またはそのサブドメインの HTTPS アドレスを指定してください。");
         if (startupPages == null || startupPages.Length > 32 ||

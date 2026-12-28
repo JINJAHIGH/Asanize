@@ -67,6 +67,7 @@ internal sealed partial class LocalData
             case "notifications":
                 next.windowsNotifications = defaults.windowsNotifications;
                 next.backgroundNotifications = defaults.backgroundNotifications;
+                next.apiPollSeconds = defaults.apiPollSeconds;
                 next.markReadOnClick = defaults.markReadOnClick;
                 next.privacy = defaults.privacy;
                 break;

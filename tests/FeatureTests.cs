@@ -72,6 +72,14 @@ internal static class FeatureTests
         bridge.ConfirmEnable = (owner, message) => { confirmations++; return approve; };
         try {
             await WaitFor(hub,"data.inbox.stories && data.settings.markReadOnClick","Notification defaults");
+            const string interval = "document.querySelector('[data-setting=apiPollSeconds]')";
+            await WaitFor(hub,interval + ".value==='10'","Default API interval");
+            foreach (int seconds in new[] { 30, 10 }) {
+                await core.ExecuteScriptAsync(interval + ".value=" + seconds + ";" + interval + ".dispatchEvent(new Event('change'))");
+                await WaitFor(hub,"!pending && data.settings.apiPollSeconds===" + seconds,"Change API interval");
+                Check(bridge.PollSeconds == seconds && new LocalData(StoragePaths.Open()).Settings.apiPollSeconds == seconds,
+                    "Apply and persist API interval");
+            }
             await core.ExecuteScriptAsync("document.querySelector('[data-setting=markReadOnClick]').click()");
             await WaitFor(hub,"!pending && !data.settings.markReadOnClick","Read option off");
             Check(!bridge.MarkReadOnClick && !new LocalData(StoragePaths.Open()).Settings.markReadOnClick,"Saved click option");

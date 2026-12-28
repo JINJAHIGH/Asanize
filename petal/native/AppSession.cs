@@ -62,6 +62,7 @@ internal sealed partial class AppSession : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         AddApplicationCommands(menu, null);
         Notifications.Privacy = Data.Settings.privacy;
+        Notifications.PollSeconds = Data.Settings.apiPollSeconds;
         Notifications.MarkReadOnClick = Data.Settings.markReadOnClick;
         Notifications.AllowDelivery = () => Data.Settings.windowsNotifications &&
             (Data.Settings.backgroundNotifications || Windows.Any(w => w.Visible && w.WindowState != FormWindowState.Minimized));

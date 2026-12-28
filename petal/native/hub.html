@@ -1194,6 +1194,14 @@ function settingsPage() {
   const inbox = group('受信トレイ');
   toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories);
   toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を定期的に確認');
+  const interval=name(element('select'),'APIの通知取得間隔');
+  interval.dataset.setting='apiPollSeconds';
+  for (const seconds of data.pollIntervals) {
+    interval.append(new Option(seconds+'秒',seconds));
+  }
+  interval.value=data.settings.apiPollSeconds;
+  interval.onchange=()=>change('apiPollSeconds',Number(interval.value));
+  row(inbox,'history','blue','APIの通知取得間隔','複数のワークスペースがある場合は、1つずつ順番に確認します。').append(interval);
   apiTools(inbox);
   const options = group('Windows 通知');
   toggle(options,'windowsNotifications','notification','blue','Windows 通知を受け取る','バナーと通知センターに新着を表示');
@@ -1542,6 +1550,8 @@ function refreshControls() {
   }
   const theme=page.querySelector('[data-setting=theme]');
   if (theme) theme.value=options.theme;
+  const interval=page.querySelector('[data-setting=apiPollSeconds]');
+  if (interval) interval.value=options.apiPollSeconds;
   const pages=byId('startup-pages');
   if (pages) {
     const visible=options.startupMode==='pages';

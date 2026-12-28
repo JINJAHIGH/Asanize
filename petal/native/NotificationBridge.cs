@@ -84,7 +84,10 @@ internal sealed class NotificationBridge : IDisposable
         }
         api = service;
         disconnected = false;
-        if (api != null) api.ConnectionChanged += ReportApiConnection;
+        if (api != null) {
+            api.PollSeconds = pollSeconds;
+            api.ConnectionChanged += ReportApiConnection;
+        }
         ReportApiConnection();
     }
 
@@ -131,6 +134,15 @@ internal sealed class NotificationBridge : IDisposable
     internal int ActiveCount { get { return active.Count; } }
     internal string LastId { get; private set; }
     internal bool Privacy { get; set; }
+    int pollSeconds = Options.DefaultPollSeconds;
+    internal int PollSeconds
+    {
+        get { return pollSeconds; }
+        set {
+            pollSeconds = value;
+            if (api != null) api.PollSeconds = value;
+        }
+    }
     internal bool MarkReadOnClick { get; set; }
     internal Func<bool> AllowDelivery;
     internal void UpdateAvailable(string version)

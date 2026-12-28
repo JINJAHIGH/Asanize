@@ -397,6 +397,8 @@ internal static class AsanaApiTests
                 tick.NotificationPage(row);
                 notify.SetEnabled(true);
                 Check(notify.State == "pending", "do not report online before a successful poll");
+                Check(notify.PollSeconds == 10, "default API interval");
+                notify.PollSeconds = 1;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 while (tick.Polls < 3 && clock.ElapsedMilliseconds < 6000) await Task.Delay(50);
                 Check(tick.Polls == 3 && clock.ElapsedMilliseconds >= 2700 && received.Single().Id == "42" &&
