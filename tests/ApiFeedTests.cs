@@ -25,8 +25,37 @@ internal static class ApiFeedTests
         Check(feed.Accept(page).Select(n => n.Id).SequenceEqual(ids), "unexpected notice IDs or order");
     }
 
+    static string Body(string type, string story, string actor = "A")
+    {
+        var feed = new ApiFeed(new[] { "10" }, null, "42");
+        Expect(feed, Page(""));
+        string fields = ",\"story_resource_subtype\":\"" + type + "\",\"story\":" + story;
+        if (actor != null) fields += ",\"created_by\":{\"name\":\"" + actor + "\"}";
+        return feed.Accept(Page(Row("1", 1, false, fields))).Single().Body;
+    }
+
+    static void Wording()
+    {
+        const string comment = @"{""text"":""確認 https://app.asana.com/1/1/profile/9"",
+            ""html_text"":""<body>確認 <a href='https://app.asana.com/1/1/profile/9' data-asana-gid='42' data-asana-type='user'>B &amp; C</a></body>""}";
+        Check(Body("comment_added", comment) == "A さんがあなたをメンションしました\n確認 @B & C", "self mention");
+        Check(Body("comment_added", comment, null) == "あなたをメンションしました\n確認 @B & C", "rule without actor");
+        Check(Body("comment_added", comment.Replace("'42'", "'43'")) == "A さんがコメントしました\n確認 @B & C", "other user");
+        Check(Body("comment_added", comment.Replace("'user'", "'task'")).StartsWith("A さんがコメントしました\n"), "non-user link");
+        Check(Body("comment_added", @"{""text"":""本文"",""html_text"":""<body>"",""created_by"":{""name"":""B""}}", null)
+            == "B さんがコメントしました\n本文", "malformed markup");
+        Check(Body("assigned", @"{""assignee"":{""gid"":""42""}}") == "A さんがこのタスクをあなたに割り当てました", "assigned to me");
+        Check(!Body("assigned", "null").Contains("あなた"), "unknown assignee");
+        Check(Body("marked_complete", "null") == "A さんがこのタスクを完了しました", "no story");
+        Check(Body("due_date_changed", "null").Contains("期日"), "date change");
+        Check(Body("comment_liked", "null").Contains("コメントに"), "comment like");
+        Check(Body("overdue_tasks_reminder", "null", null).Contains("期限超過"), "reminder");
+        Check(Body("future", @"{""text"":""本文""}") == "A\n本文", "unknown subtype");
+    }
+
     internal static void Run()
     {
+        Wording();
         var feed = new ApiFeed(new[] { null, "12#3", "" });
         Check(feed.NextPath() == null, "empty workspace list");
         feed.Skip();
@@ -38,6 +67,7 @@ internal static class ApiFeedTests
         feed = new ApiFeed(new[] { "10", "10", "20" });
         var path = feed.NextPath();
         Check(path.StartsWith("/users/me/notifications?workspace=10&") && path.Contains("story.text") &&
+            path.Contains("story_resource_subtype") && path.Contains("story.html_text") && path.Contains("story.assignee.gid") &&
             path.Contains("work_objects.name") && path.Contains("is_read"), "request path");
         Expect(feed, Page(Row("100", 1), "old"));
         Check(feed.NextPath().Contains("workspace=20&"), "workspace rotation");

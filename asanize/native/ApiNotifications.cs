@@ -217,7 +217,7 @@ internal sealed class ApiNotifications : IDisposable
             if (feed == null) {
                 var me = await api.Me(cancel);
                 cancel.ThrowIfCancellationRequested();
-                feed = new ApiFeed((me.workspaces ?? new AsanaApi.Space[0]).Where(s => s != null).Select(s => s.gid), WorkspaceId);
+                feed = new ApiFeed((me.workspaces ?? new AsanaApi.Space[0]).Where(s => s != null).Select(s => s.gid), WorkspaceId, me.gid);
             }
             string path = feed.NextPath();
             if (path == null) {

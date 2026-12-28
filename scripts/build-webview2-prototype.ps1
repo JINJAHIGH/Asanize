@@ -46,7 +46,7 @@ $refs = @('Microsoft.CSharp.dll','System.dll','System.Windows.Forms.dll','System
     (Join-Path $env:windir 'System32/WinMetadata/Windows.UI.winmd'),
     (Join-Path $env:windir 'System32/WinMetadata/Windows.Data.winmd'),
     (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
-$refs += @('System.Web.dll','System.Net.Http.dll','System.Security.dll')
+$refs += @('System.Web.dll','System.Net.Http.dll','System.Security.dll','System.Xml.dll')
 $options = @('/platform:x64', '/optimize+')
 $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asanize.ico'))
 $options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asanize.ico'))

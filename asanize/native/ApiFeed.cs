@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Web.Script.Serialization;
+using System.Xml;
 
 internal sealed class ApiNotice
 {
@@ -27,7 +28,13 @@ internal sealed class ApiFeed
         public string gid { get; set; }
         public string name { get; set; }
         public string resource_type { get; set; }
+    }
+    sealed class Story
+    {
         public string text { get; set; }
+        public string html_text { get; set; }
+        public Resource assignee { get; set; }
+        public Resource created_by { get; set; }
     }
     sealed class Row
     {
@@ -35,7 +42,8 @@ internal sealed class ApiFeed
         public string created_at { get; set; }
         public bool? is_read { get; set; }
         public Resource created_by { get; set; }
-        public Resource story { get; set; }
+        public string story_resource_subtype { get; set; }
+        public Story story { get; set; }
         public Resource[] work_objects { get; set; }
         internal DateTimeOffset Time;
     }
@@ -60,10 +68,12 @@ internal sealed class ApiFeed
 
     readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
     readonly Inbox[] inboxes;
+    readonly string userId;
     int index;
 
-    internal ApiFeed(IEnumerable<string> workspaceGids, string workspaceId = null)
+    internal ApiFeed(IEnumerable<string> workspaceGids, string workspaceId = null, string userId = null)
     {
+        this.userId = ValidGid(userId) ? userId : null;
         if (!String.IsNullOrEmpty(workspaceId)) workspaceGids = workspaceGids.Where(id => id == workspaceId);
         inboxes = workspaceGids.Where(ValidGid).Distinct().Select(id => new Inbox { Workspace = id }).ToArray();
     }
@@ -79,7 +89,8 @@ internal sealed class ApiFeed
         var inbox = inboxes[index];
         // Never use a next_page URI as the destination of an authenticated request.
         return "/users/me/notifications?workspace=" + inbox.Workspace +
-            "&limit=50&opt_fields=gid,created_at,is_read,created_by.name,story.text,work_objects.gid,work_objects.name,work_objects.resource_type" +
+            "&limit=50&opt_fields=gid,created_at,is_read,created_by.name,story_resource_subtype," +
+            "story.text,story.html_text,story.assignee.gid,story.created_by.name,work_objects.gid,work_objects.name,work_objects.resource_type" +
             (inbox.Offset == null ? "" : "&offset=" + Uri.EscapeDataString(inbox.Offset));
     }
 
@@ -132,18 +143,78 @@ internal sealed class ApiFeed
         return result;
     }
 
-    static ApiNotice Notice(string workspace, Row row)
+    // Asana returns profile URLs in plain text. Only typed user links identify mentions.
+    bool FormatMentions(string html, ref string text)
+    {
+        if (String.IsNullOrEmpty(html)) return false;
+        bool mentioned = false;
+        string formatted = text;
+        try {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+            using (var reader = XmlReader.Create(new System.IO.StringReader(html), settings)) {
+                while (reader.Read()) {
+                    if (reader.NodeType != XmlNodeType.Element || reader.Name != "a" ||
+                        reader.GetAttribute("data-asana-type") != "user") continue;
+                    if (userId != null && reader.GetAttribute("data-asana-gid") == userId) mentioned = true;
+                    string href = reader.GetAttribute("href");
+                    if (formatted == null || href == null || !href.StartsWith("https://app.asana.com/", StringComparison.Ordinal)) continue;
+                    string name = reader.ReadString().Trim();
+                    if (name.Length > 0) formatted = formatted.Replace(href, "@" + name.TrimStart('@'));
+                }
+            }
+        } catch (XmlException) { return false; }
+        text = formatted;
+        return mentioned;
+    }
+
+    static string WithText(string line, string text)
+    {
+        return String.IsNullOrWhiteSpace(text) ? line : line + "\n" + text;
+    }
+
+    string Body(Row row)
+    {
+        var story = row.story ?? new Story();
+        var actor = row.created_by == null ? null : row.created_by.name;
+        if (String.IsNullOrWhiteSpace(actor) && story.created_by != null) actor = story.created_by.name;
+        string who = String.IsNullOrWhiteSpace(actor) ? "" : actor.Trim() + " さんが";
+        string text = story.text;
+        switch (row.story_resource_subtype) {
+            case "comment_added":
+                bool mention = FormatMentions(story.html_text, ref text);
+                return WithText(who + (mention ? "あなたをメンションしました" : "コメントしました"), text);
+            case "assigned":
+                bool mine = userId != null && story.assignee != null && story.assignee.gid == userId;
+                return who + (mine ? "このタスクをあなたに割り当てました" : "このタスクの担当者を設定しました");
+            case "unassigned": return who + "このタスクの担当者を解除しました";
+            case "marked_complete": return who + "このタスクを完了しました";
+            case "marked_incomplete": return who + "このタスクを未完了に戻しました";
+            case "due_date_changed": return who + "このタスクの期日を変更しました";
+            case "name_changed": return who + "このタスクの名前を変更しました";
+            case "notes_changed": return who + "このタスクの説明を変更しました";
+            case "liked": return who + "このタスクに「いいね！」しました";
+            case "comment_liked": return who + "コメントに「いいね！」しました";
+            case "attachment_added": return who + "ファイルを添付しました";
+            case "daily_summary": return "今日が期日のタスクがあります";
+            case "overdue_tasks_reminder": return "期限超過のタスクがあります";
+            case "inbox_onboarding_integrations_story":
+            case "inbox_start_state":
+                return WithText("Asana さんがあなたにメッセージを送信しました", text);
+            default:
+                if (String.IsNullOrWhiteSpace(text)) text = "新しい通知があります。";
+                return String.IsNullOrWhiteSpace(actor) ? text : WithText(actor, text);
+        }
+    }
+
+    ApiNotice Notice(string workspace, Row row)
     {
         var work = (row.work_objects ?? new Resource[0]).Where(w => w != null && ValidGid(w.gid));
         var target = work.FirstOrDefault(w => w.resource_type == "task") ??
                      work.FirstOrDefault(w => w.resource_type == "project");
-        var text = row.story == null ? null : row.story.text;
-        var actor = row.created_by == null ? null : row.created_by.name;
-        if (String.IsNullOrWhiteSpace(text)) text = "新しい通知があります。";
         return new ApiNotice {
             Id = row.gid, Workspace = workspace,
             Title = target == null || String.IsNullOrWhiteSpace(target.name) ? "Asana の受信トレイ" : target.name,
-            Body = String.IsNullOrWhiteSpace(actor) ? text : actor + "\n" + text,
+            Body = Body(row),
             Url = target == null ? null : "https://app.asana.com/1/" + workspace + "/" + target.resource_type + "/" + target.gid
         };
     }
