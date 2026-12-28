@@ -13,13 +13,16 @@ from petal import release
 
 
 class OAuthBuildTests(unittest.TestCase):
-    paths = {'sharedTemplates': 'templates', 'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}
+    paths = {'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}
     sample = dict(paths, clientId='0000000000000000', clientSecret='YOUR_ASANA_CLIENT_SECRET')
     merged = dict(paths, clientId='12345678900001', clientSecret='OnlyATestSecret')
 
     def test_configuration_separates_private_settings_before_packaging(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'build-config.json'
+            self.assertEqual(build.build_settings(path.parent), (release.DEFAULT_PATHS, False))
+            path.write_text(json.dumps(dict(self.paths, sharedTemplates='old')), encoding='utf-8')
+            self.assertEqual(build.build_settings(path.parent), (self.paths, False))
             path.write_text(json.dumps(self.merged), encoding='utf-8-sig')
             self.assertEqual(build.build_settings(path.parent), (self.paths, True))
             for extra in ['clientId', 'clientSecret', 'oauth']:
@@ -76,18 +79,22 @@ class OAuthBuildTests(unittest.TestCase):
                 patch.object(build, 'run') as run:
             (build.ROOT / 'sample.build-config.json').write_text(json.dumps(self.sample))
             path = build.ROOT / 'build-config.json'
-            for config in [None, self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]:
+            for index, config in enumerate([None, self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]):
                 if config:
                     path.write_text(json.dumps(config))
                 public, enabled = build.build_settings(build.ROOT)
                 self.assertEqual(public, self.paths)
-                build.build_native(build.ROOT, 'python', enabled)
+                stage = build.ROOT / str(index)
+                stage.mkdir()
+                build.build_native(stage, public, enabled)
                 self.assertNotIn('-EmbedOAuth', run.call_args.args[0])
             path.write_text(json.dumps(self.merged))
-            build.build_native(build.ROOT, 'python', build.build_settings(build.ROOT)[1])
+            build.build_native(build.ROOT, *build.build_settings(build.ROOT))
+            public = (build.ROOT / 'native/paths.public.json').read_text(encoding='utf-8')
+            self.assertEqual(json.loads(public), self.paths)
             run.assert_called_with(['powershell', '-NoProfile', '-File',
                                     Path(folder) / 'scripts/build-webview2-prototype.ps1',
-                                    '-OutputDirectory', Path(folder) / 'native', '-Python', 'python', '-EmbedOAuth'])
+                                    '-OutputDirectory', Path(folder) / 'native', '-Prepared', '-EmbedOAuth'])
 
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
     def test_current_user_dpapi_rotation_and_failure_does_not_leak_or_overwrite(self):

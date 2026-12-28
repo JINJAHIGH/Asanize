@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from petal.release import launcher_text, write_launcher
+from petal.release import ROOT, launcher_text, write_launcher
 
 
 class LauncherTests(unittest.TestCase):
@@ -13,13 +13,17 @@ class LauncherTests(unittest.TestCase):
             self.assertIn(b'%~dp0Petal.exe', cmd)
             self.assertNotIn(str(folder).encode('utf-8'), cmd)
             self.assertNotIn(b'\r\r\n', cmd)
-            notice = (folder / 'Petal_START.NOTICE.txt').read_text(encoding='utf-8')
+            output = folder / 'Petal_START.NOTICE.txt'
+            if not (ROOT / 'licenses/animation-NOTICE.txt').is_file():
+                self.assertFalse(output.exists())
+                return
+            notice = output.read_text(encoding='utf-8')
             self.assertIn('Apache License', notice)
             self.assertIn('MIT License', notice)
             self.assertIn('OpenAI', notice)
 
     def test_preview_uses_production_renderer(self):
-        production, preview = launcher_text(), launcher_text(True)
+        production, preview = launcher_text(user_data_root=''), launcher_text(True)
         self.assertEqual(production.replace('$false)', '$true)'), preview)
         self.assertIn('if (!preview)', preview)
         self.assertIn('Petalを起動しています...', preview)

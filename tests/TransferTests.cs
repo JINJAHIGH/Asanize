@@ -70,7 +70,8 @@ internal static class TransferTests
         var legacyHistory = Path.Combine(paths.Settings, "task-history.json");
         Check(!File.Exists(legacyHistory), "Opening tasks created a browsing history file");
         File.WriteAllText(legacyHistory, "[]");
-        var keep = Path.Combine(paths.Personal, "unrelated.md");
+        var dash = Path.Combine(paths.Personal, "dash_prompt");
+        var keep = Path.Combine(dash, "unrelated.md");
         File.WriteAllText(keep, "unrelated");
         session.Data.Save(null,"delete","fixture","text");
         session.Data.Save(null,"delete","fixture","text",true);
@@ -81,7 +82,7 @@ internal static class TransferTests
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(Program.PayloadDirectory,"profile")).Any() &&
             !File.Exists(Path.Combine(oauth,"grant.bin")) && !Directory.GetFiles(paths.Settings,"*.json").Any() &&
             !File.Exists(Path.Combine(paths.Settings,"notify-stories.disabled")) &&
-            Directory.GetFiles(paths.Personal,"*.md").Single()==keep && !new LocalData(paths).Comments.Any(t=>!t.shared),
+            Directory.GetFiles(dash,"*.md").Single()==keep && !new LocalData(paths).Comments.Any(t=>!t.shared),
             "Deletion scope or cleanup");
         File.Delete(keep);
         Program.Log("verify-erase-isolated-webview-settings-oauth-and-templates");

@@ -1,6 +1,5 @@
 {
   "releaseFolder": "releases",
-  "sharedTemplates": "templates",
   "userDataRoot": "D:\\Petal\\Users",
   "clientId": "0000000000000000",
   "clientSecret": "YOUR_ASANA_CLIENT_SECRET"

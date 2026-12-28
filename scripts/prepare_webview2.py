@@ -21,13 +21,18 @@ def prepare():
     folder = ROOT / 'build/webview2-sdk'
     folder.mkdir(parents=True, exist_ok=True)
     package = folder / f'{VERSION}.nupkg'
-    data = package.read_bytes() if package.is_file() else urllib.request.urlopen(URL, timeout=60).read()
+    cached = package.is_file()
+    data = package.read_bytes() if cached else urllib.request.urlopen(URL, timeout=60).read()
     if hashlib.sha256(data).hexdigest() != SHA256:
         raise ValueError('WebView2 SDKのハッシュが一致しません。ビルドを停止しました。')
-    package.write_bytes(data)
+    if not cached:
+        package.write_bytes(data)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in FILES:
-            (folder / Path(name).name).write_bytes(archive.read(name))
+            target = folder / Path(name).name
+            contents = archive.read(name)
+            if not target.is_file() or target.read_bytes() != contents:
+                target.write_bytes(contents)
     notice = ROOT / 'licenses/WebView2-LICENSE.txt'
     if notice.is_file() and notice.read_bytes() != (folder / 'LICENSE.txt').read_bytes():
         raise ValueError('WebView2ライセンスが変わりました。確認が必要です。')
@@ -35,4 +40,4 @@ def prepare():
 
 
 if __name__ == '__main__':
-    print('WebView2 SDK:', prepare())
+    prepare()

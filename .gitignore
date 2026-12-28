@@ -1,9 +1,12 @@
+AGENTS.md
 /.venv-build/
 /build/
 /dist/
 /assets/petal.ico
 *.exe
+Petal-*.zip
 *.spec
+!/scripts/Petal.spec
 __pycache__/
 *.pyc
 *.log

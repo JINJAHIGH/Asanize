@@ -11,9 +11,15 @@ internal static class LocalDataTests
         if (!ok) throw new Exception("LocalData: " + message);
     }
 
+    static StoragePaths ExistingUser(string root, string name)
+    {
+        Directory.CreateDirectory(Path.Combine(root, name, "templates"));
+        return new StoragePaths(root, name);
+    }
+
     static void VerifyStartup(string root)
     {
-        var paths = new StoragePaths(root,"pages",Path.Combine(root,"templates"),null);
+        var paths = new StoragePaths(root, "pages");
         var data = new LocalData(paths);
         var o = data.Settings.Copy();
         Check(o.theme=="system" && o.animations && o.tabs && o.commentIcon && o.dashIcon &&
@@ -88,41 +94,49 @@ internal static class LocalDataTests
         File.WriteAllText(Path.Combine(legacy, "notify-unread.enabled"), "1");
         File.WriteAllText(Path.Combine(legacy, "task-history.json"), "[]");
         File.WriteAllText(Path.Combine(legacy, "favorites.json"), "[]");
-        string shared = Path.Combine(root, "別の場所");
+        string shared = Path.Combine(root, "shared-public");
         Directory.CreateDirectory(shared);
         File.WriteAllText(Path.Combine(shared, "example.md"), "custom");
         string name = "テスト 1";
-        var paths = new StoragePaths(root, name, shared, legacy);
+        var paths = new StoragePaths(root, name, legacy);
         Check(!paths.Unavailable && paths.Settings == Path.Combine(root, name, "Settings") &&
-              paths.Personal == Path.Combine(root, name, "DashTemplate"), "per-user target");
+              paths.Personal == Path.Combine(root, name, "templates") && paths.Shared == shared, "per-user target");
         var data = new LocalData(paths);
-        Check(data.Templates.Count == 2 && data.Templates.Any(t => t.shared && t.body == "custom") &&
-              data.Templates.Any(t => !t.shared && t.body == "## 本文"), "custom shared folder and migration");
-        Check(File.Exists(Path.Combine(personal, "unrelated.md")) && !File.Exists(Path.Combine(personal, file)) &&
-            File.Exists(Path.Combine(paths.Personal, file)), "non-app files or migrated files");
+        var dash = data.Templates.Single(t => !t.shared);
+        var comment = data.Comments.Single(t => !t.shared);
+        Check(data.Templates.Single(t => t.shared).body == "custom" && dash.body != "## 本文" &&
+              File.Exists(Path.Combine(personal, file)) && File.Exists(Path.Combine(personal, "unrelated.md")),
+              "existing share changed or old templates moved");
+        Check(Directory.GetFiles(Path.Combine(paths.Personal, "dash_prompt"), "*.md").Length == 1 &&
+              Directory.GetFiles(Path.Combine(paths.Personal, "comments"), "*.md").Length == 1, "missing personal examples");
+        data.Save(dash.id, "編集後", "個人", "自分専用");
+        data.Delete(comment.id);
         foreach (var f in new[]{"notify-stories.enabled","notify-unread.enabled","favorites.json"})
             Check(File.Exists(Path.Combine(paths.Settings,f)) && !File.Exists(Path.Combine(legacy,f)), "option migration");
         Check(File.ReadAllText(Path.Combine(legacy, "task-history.json")) == "[]" &&
               !File.Exists(Path.Combine(paths.Settings, "task-history.json")), "retired history migrated");
         data.Update(new Options { privacy = true });
         File.WriteAllText(Path.Combine(legacy, "settings.json"), "{}");
-        var again = new StoragePaths(root, name, shared, legacy);
-        Check(new LocalData(again).Settings.privacy && File.Exists(Path.Combine(legacy, "settings.json")),
+        var again = new LocalData(new StoragePaths(root, name, legacy));
+        Check(again.Settings.privacy && File.Exists(Path.Combine(legacy, "settings.json")),
             "legacy data was reimported");
-        var other = new LocalData(new StoragePaths(root, "別ユーザー", shared, null));
-        Check(!other.Settings.privacy && other.Templates.Single().shared, "accounts not isolated");
-        var blocked = new StoragePaths(Path.Combine(legacy, "settings.json"), "blocked", shared, null);
+        Check(again.Templates.Single(t => !t.shared).body == "自分専用" && !again.Comments.Any(),
+            "edited or deleted personal examples restored");
+        var other = new LocalData(new StoragePaths(root, "別ユーザー"));
+        Check(!other.Settings.privacy && other.Templates.Single(t => t.shared).body == "custom" &&
+              other.Templates.Single(t => !t.shared).body == dash.body && other.Comments.Single().body == comment.body,
+              "accounts not isolated");
+        var blocked = new StoragePaths(Path.Combine(legacy, "settings.json"), "blocked");
         var offline = new LocalData(blocked);
         Check(blocked.Unavailable && !offline.Settings.clipboard && offline.Settings.privacy &&
-            offline.Templates.Single().shared, "unavailable profile did not fail closed");
+            offline.Templates.Any() && offline.Templates.All(t => t.shared), "unavailable profile did not fail closed");
         Invalid(()=>offline.Update(new Options()),"fallback settings write");
     }
 
     static void VerifyPreferences(string root)
     {
-        string shared = Path.Combine(root, "empty");
-        Directory.CreateDirectory(shared);
-        var p = new StoragePaths(root,"from",shared,null);
+        Directory.CreateDirectory(Path.Combine(root, "shared-public"));
+        var p = ExistingUser(root, "from");
         const string retired = "\"history\":true,\"tripleCelebration\":true,\"celebrationCount\":1000000,";
         var retiredKeys = new[] {"\"history\"", "\"tripleCelebration\"", "\"celebrationCount\""};
         File.WriteAllText(Path.Combine(p.Settings,"settings.json"),
@@ -137,7 +151,7 @@ internal static class LocalDataTests
         a.Export(file,scope);
         Check(File.ReadAllText(file).Contains("Petal/preferences/1"), "Petal export format");
         Check(!retiredKeys.Any(File.ReadAllText(file).Contains), "Retired option exported");
-        var target = new StoragePaths(root,"to",shared,null);
+        var target = ExistingUser(root, "to");
         var b = new LocalData(target);
         b.Update(new Options { privacy=true, windowsNotifications=false, autoUpdate=false });
         b.Import(file,scope);
@@ -201,7 +215,7 @@ internal static class LocalDataTests
 
     static void VerifyRetiredHistory(string root)
     {
-        var paths = new StoragePaths(root, "upgrade", Path.Combine(root, "examples"), null);
+        var paths = new StoragePaths(root, "upgrade");
         string old = Path.Combine(paths.Settings, "task-history.json");
         string export = Path.Combine(root, "upgrade.json");
         var scope = new TransferScope { settings = true };
@@ -222,7 +236,7 @@ internal static class LocalDataTests
 
     static void VerifyComments(string root)
     {
-        var paths = new StoragePaths(root, "comment", Path.Combine(root,"examples"), null);
+        var paths = ExistingUser(root, "comment");
         var data = new LocalData(paths);
         Check(data.Comments.Count >= 7 && data.Comments.All(t=>t.shared && !t.favorite),"Built-in comments");
         var shared = data.Comments.Last();
@@ -258,7 +272,7 @@ internal static class LocalDataTests
         data.SetQuickOrder(false,new string[0]);
         Check(!data.HasQuickOrder(false) && data.HasQuickOrder(true) &&
               data.QuickTemplates(false).First().id==pinned.id,"Reset only Dash");
-        var copy = new LocalData(new StoragePaths(root, "second", paths.Shared, null));
+        var copy = new LocalData(ExistingUser(root, "second"));
         var scope = new TransferScope {templates=true, favorites=true};
         var file = Path.Combine(root, "comments.json");
         data.Export(file,scope);
@@ -268,7 +282,7 @@ internal static class LocalDataTests
         data.Delete(id);
         Check(data.QuickTemplates(true).Count()==5 && data.QuickTemplates(true).All(t=>t.id!=id), "Deleted slot fallback");
         Check(!new LocalData(paths).Recent(true).Contains(id),"Deleted comment in recent");
-        var folder = Path.Combine(paths.Shared,"comments");
+        var folder = Path.Combine(paths.Shared,"comments","追加");
         Directory.CreateDirectory(folder);
         for(int i=0;i<12;i++) File.WriteAllText(Path.Combine(folder,i+".md"),"定型文 "+i);
         data.ReloadTemplates();
@@ -278,11 +292,13 @@ internal static class LocalDataTests
 
     static void VerifySharedFolders(string root)
     {
-        string shared = Path.Combine(root,"共用 テンプレート");
-        var paths = new StoragePaths(root,"reader",shared,null);
+        string shared = Path.Combine(root,"shared-public");
+        var paths = ExistingUser(root, "reader");
         var embedded = new LocalData(paths);
-        Check(!Directory.Exists(shared) && embedded.Templates.First().category=="状況確認" &&
-            embedded.Comments.First().category=="返信", "Embedded category or folder creation");
+        Check(Directory.Exists(shared) && embedded.Templates.Count == 6 && embedded.Comments.Count == 8 &&
+            embedded.Templates.First().category=="状況確認" && embedded.Comments.First().category=="返信",
+            "Shared examples or category missing");
+        Directory.Move(shared, shared + "-examples");
         string dash = Path.Combine(shared,"dash_prompt");
         string comments = Path.Combine(shared,"comments");
         Directory.CreateDirectory(dash);
@@ -348,7 +364,7 @@ internal static class LocalDataTests
 
     static void VerifyResetTargets(string root)
     {
-        var paths = new StoragePaths(root, "reset", Path.Combine(root,"reset-examples"), null);
+        var paths = new StoragePaths(root, "reset");
         var data = new LocalData(paths);
         var comment = data.Save(null,"返信","確認","コメント",true);
         data.Favorite(comment);
@@ -403,25 +419,24 @@ internal static class LocalDataTests
     internal static void Run()
     {
         string root = Path.Combine(Path.GetTempPath(), "Petal-data-" + Guid.NewGuid().ToString("N"));
-        string tool = Path.Combine(root, "app");
-        string defaults = Path.Combine(tool, "templates");
-        var paths = new StoragePaths(root, "user", defaults, null);
-        string mine = paths.Settings;
-        string file = Path.Combine(defaults, "01-test.md");
         try {
             VerifyStartup(root);
-            VerifyMigration(root);
-            VerifyComments(root);
-            VerifySharedFolders(root);
-            VerifyPreferences(root);
+            VerifyMigration(Path.Combine(root, "migration"));
+            VerifyComments(Path.Combine(root, "comments"));
+            VerifySharedFolders(Path.Combine(root, "共用 テンプレート"));
+            VerifyPreferences(Path.Combine(root, "preferences"));
             VerifyRetiredHistory(root);
             VerifyResetTargets(root);
-            Directory.CreateDirectory(tool);
+            var paths = ExistingUser(root, "user");
+            string mine = paths.Settings;
+            string defaults = paths.Shared;
+            string file = Path.Combine(defaults, "01-test.md");
             var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&
-                data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "embedded fallback");
+                data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "shared examples");
             Check(data.Settings.autoUpdate && data.Settings.clipboard && data.Settings.autoName &&
                   !data.Settings.vertical && data.Settings.compact && !data.Settings.privacy, "defaults");
+            Directory.Move(defaults, defaults + "-examples");
             Directory.CreateDirectory(defaults);
             data.ReloadTemplates();
             Check(data.Templates.Count == 0 && !data.QuickTemplates(false).Any(), "explicit empty directory must remain empty");

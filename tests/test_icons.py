@@ -14,12 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 class IconTests(unittest.TestCase):
     def test_clean_preview_generates_and_embeds_multiresolution_ico(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(release, 'ROOT', Path(folder)):
-            for name in ('assets/petal.png', 'scripts/build-icons.ps1', 'petal/native/Launcher.cs',
-                         'sample.build-config.json'):
+            for name in ('assets/petal.png', 'scripts/build-icons.ps1', 'petal/native/Launcher.cs'):
                 destination = Path(folder) / name
                 destination.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(ROOT / name, destination)
-            preview = release.launcher_text(preview=True)
+            with patch.object(release, 'build_settings', side_effect=AssertionError('preview read build settings')):
+                preview = release.launcher_text(preview=True)
             data = (Path(folder) / 'assets/petal.ico').read_bytes()
             self.assertIn(base64.b64encode(data).decode('ascii'), preview)
         self.assertEqual(struct.unpack_from('<HHH', data), (0, 1, 7))

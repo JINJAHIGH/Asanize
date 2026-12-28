@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 // The build chooses the roots. The signed-in Windows account is resolved at run time.
@@ -17,26 +16,23 @@ internal sealed class StoragePaths
     {
         public string userDataRoot { get; set; }
         public string releaseFolder { get; set; }
-        public string sharedTemplates { get; set; }
     }
 
     internal static StoragePaths Open()
     {
         var tool = Tool;
         if (Program.TestMode)
-            return new StoragePaths(Path.Combine(Program.PayloadDirectory, "TestSettings"), "Fixture",
-                Path.Combine(Program.PayloadDirectory, "templates"), null);
+            return new StoragePaths(Path.Combine(Program.PayloadDirectory, "TestSettings"), "Fixture");
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("build-config.json"))
         using (var reader = new StreamReader(stream)) {
             var config = new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
-            var shared = Path.GetFullPath(Path.Combine(tool, config.sharedTemplates));
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var legacy = Path.Combine(local, "Asana-WA");
             // A test run or a standalone loader can already have created the parent.
             // Move each browser/account store intact, without inspecting its contents.
             foreach (string store in new[] { "WebView2", "OAuth" })
                 AdoptDirectory(Path.Combine(legacy, store), Path.Combine(local, "Petal", store));
-            return new StoragePaths(config.userDataRoot, Environment.UserName, shared, legacy, Path.GetFullPath(Path.Combine(tool, config.releaseFolder)));
+            return new StoragePaths(config.userDataRoot, Environment.UserName, legacy, Path.GetFullPath(Path.Combine(tool, config.releaseFolder)));
         }
     }
 
@@ -49,24 +45,73 @@ internal sealed class StoragePaths
         Directory.Move(source, target);
     }
 
-    internal StoragePaths(string root, string account, string shared, string legacy, string releases = null)
+    internal StoragePaths(string root, string account, string legacy = null, string releases = null)
     {
         if (String.IsNullOrWhiteSpace(account) || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             account.EndsWith(".") || account.EndsWith(" ") || !Path.IsPathRooted(root))
             throw new InvalidDataException("個人設定の保存先が不正です。");
-        var user = Path.Combine(Path.GetFullPath(root), account);
+        root = Path.GetFullPath(root);
+        var user = Path.Combine(root, account);
         Settings = Path.Combine(user, "Settings");
-        Personal = Path.Combine(user, "DashTemplate");
-        Shared = shared;
+        Personal = Path.Combine(user, "templates");
+        Shared = Path.Combine(root, "shared-public");
         Releases = releases ?? Path.Combine(root, "releases");
         try {
-            if (String.Equals(Path.GetFullPath(root).TrimEnd('\\'), @"D:\Petal\Users", StringComparison.OrdinalIgnoreCase))
-                AdoptDirectory(Path.Combine(@"D:\Asana-WA\Users", account), user);
+            if (String.Equals(user, Shared, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("共用フォルダーとユーザー名が重複しています。");
+            if (String.Equals(root.TrimEnd('\\'), @"D:\Petal\Users", StringComparison.OrdinalIgnoreCase))
+                AdoptDirectory(Path.Combine(@"D:\Asana-WA\Users", account, "Settings"), Settings);
             Directory.CreateDirectory(Settings);
-            Directory.CreateDirectory(Personal);
             if (legacy != null) Migrate(legacy);
+            InitializeTemplates(Personal, CreatePersonalTemplates);
         } catch (IOException) { StorageError(); }
           catch (UnauthorizedAccessException) { StorageError(); }
+
+        // A read-only share must not disable the user's own settings.
+        const string sharedError = "共用フォルダーを作成できないため、内蔵のテンプレートを表示します。";
+        try { InitializeTemplates(Shared, CreateSharedTemplates); }
+        catch (IOException) { Warning += sharedError; }
+        catch (UnauthorizedAccessException) { Warning += sharedError; }
+    }
+
+    // Publish once, even when two PCs start together. An existing empty directory
+    // means the user has removed the examples and they must stay removed.
+    static void InitializeTemplates(string folder, Action<string> populate)
+    {
+        if (Directory.Exists(folder)) return;
+        string stage = folder + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            populate(stage);
+            Directory.Move(stage, folder);
+        } catch (IOException) {
+            if (!Directory.Exists(folder)) throw;
+        } finally {
+            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+        }
+    }
+
+    static void CreatePersonalTemplates(string folder)
+    {
+        string dash = Directory.CreateDirectory(Path.Combine(folder, "dash_prompt")).FullName;
+        string comments = Directory.CreateDirectory(Path.Combine(folder, "comments")).FullName;
+        File.WriteAllText(Path.Combine(dash, Guid.NewGuid().ToString("N") + ".md"),
+            "# 今日の優先順位\n<!-- category: 計画 -->\n\nこのタスクの期日と依存関係をもとに、今日取り組む作業を優先順に3つまで挙げてください。");
+        File.WriteAllText(Path.Combine(comments, Guid.NewGuid().ToString("N") + ".md"),
+            "# 希望日の確認\n<!-- category: 返信 -->\n\nご依頼ありがとうございます。いつまでの対応をご希望ですか？");
+    }
+
+    static void CreateSharedTemplates(string folder)
+    {
+        var app = Assembly.GetExecutingAssembly();
+        foreach (var resource in app.GetManifestResourceNames()) {
+            string[] parts = resource.Split('/');
+            if (parts.Length != 3 || (parts[0] != "dash_prompt" && parts[0] != "comments") ||
+                !parts[2].EndsWith(".md", StringComparison.OrdinalIgnoreCase)) continue;
+            string category = Directory.CreateDirectory(Path.Combine(folder, parts[0], parts[1])).FullName;
+            using (var source = app.GetManifestResourceStream(resource))
+            using (var target = File.Open(Path.Combine(category, parts[2]), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                source.CopyTo(target);
+        }
     }
 
     void StorageError()
@@ -77,18 +122,12 @@ internal sealed class StoragePaths
 
     void Migrate(string legacy)
     {
-        // Import only the known settings and personal Markdown. Never touch WebView2
-        // storage, account data or the notification registration. Never re-import
-        // a disabled or deleted item after the initial migration.
+        // Only import known settings. Leave all legacy template files in place.
         var marker = Path.Combine(Settings, ".migrated-v1");
         if (File.Exists(marker)) return;
         foreach (var file in new[] { "settings.json", "favorites.json",
                                     "notify-stories.enabled", "notify-unread.enabled" })
             Import(Path.Combine(legacy, file), Settings);
-        string old = Path.Combine(legacy, "personal-templates");
-        if (Directory.Exists(old) && (File.GetAttributes(old) & FileAttributes.ReparsePoint) == 0)
-            foreach (var file in Directory.GetFiles(old, "*.md"))
-                if (Regex.IsMatch(Path.GetFileName(file), @"\A[a-f0-9]{32}\.md\z")) Import(file, Personal);
         File.WriteAllText(marker, "1");
     }
 

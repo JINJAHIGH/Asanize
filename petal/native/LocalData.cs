@@ -93,7 +93,7 @@ internal sealed class PromptTemplate
     public bool favorite { get; set; }
 }
 
-// Accessed on the app's UI thread. The shared directory is always read-only.
+// Accessed on the app's UI thread. Shared templates are read-only after setup.
 internal sealed partial class LocalData
 {
     // Leave space for the settings and JSON envelope in the hub snapshot.
@@ -132,8 +132,8 @@ internal sealed partial class LocalData
         commentIconFile = Path.Combine(dataDirectory, "comment-icon.json");
         quickFile = Path.Combine(dataDirectory, "quick-templates.json");
         recentFile = Path.Combine(dataDirectory, "recent-templates.json");
-        personalDir = paths.Personal;
-        commentDir = Path.Combine(Path.GetDirectoryName(personalDir), "CommentTemplate");
+        personalDir = Path.Combine(paths.Personal, "dash_prompt");
+        commentDir = Path.Combine(paths.Personal, "comments");
         sharedDir = paths.Shared;
         if (paths.Unavailable) {
             Settings = new Options { clipboard = false, privacy = true };

@@ -1,126 +1,243 @@
-"""隔離venvで試験し、新規生成物だけをdistへ配置する。"""
-import json
+"""Petal の開発用 EXE と版付きの配布 ZIP を作る。"""
+import argparse
 import hashlib
+from importlib import metadata
+import json
 import os
 from pathlib import Path
 import shutil
-import struct
+import site
 import subprocess
 import sys
+from time import perf_counter
 import uuid
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from petal import __version__
 from petal.release import build_settings, write_launcher
+from scripts import prepare_webview2
+
+
+BANNER = r"""
+            .--.
+       .--./    \.--.       _______    _______   _________     ___      __
+      /    '.  .'    \     / ____  /  / _____/  /___  ___/    /   |    / /
+      '.__  .\/.  __.'    / /___/ /  / /____       / /       / /| |   / /
+      .-''  (  )  ''-.   / ______/  / _____/      / /       / /_| |  / /
+      \    .'  '.    /  / /        / /_____      / /       / ____ | / /_____
+       '--'\    /'--'  /_/        /_______/     /_/       /_/   |_|/_______/
+            '--'
+   +-----------------------------------------------------------------------+
+   |  P E T A L     /     W I N D O W S    B U I L D         x64  //  EXE  |
+   +-----------------------------------------------------------------------+"""
+
+COLOR = sys.stdout.isatty() and ('WT_SESSION' in os.environ or 'TERM' in os.environ)
+
+
+def paint(text, color):
+    return f'\033[1;{color}m{text}\033[0m' if COLOR else text
+
+
+def progress(percent, label):
+    done = percent // 5
+    bar = paint('#' * done, 96) + '.' * (20 - done)
+    print(f'  [{bar}] {percent:3}%   {label}', flush=True)
 
 
 def run(args):
     subprocess.run([str(arg) for arg in args], cwd=ROOT, check=True)
 
 
-def build_native(stage, python, embed_oauth):
+def pyinstaller_license():
+    """Use the current Python. Only invoke pip on a new build machine."""
+    try:
+        files = metadata.files('pyinstaller')
+    except metadata.PackageNotFoundError:
+        print('  PyInstaller を初回インストールしています。', flush=True)
+        run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
+             '-r', ROOT / 'requirements-build.txt'])
+        # A non-admin install may have just created the user site directory.
+        if site.ENABLE_USER_SITE and site.getusersitepackages() not in sys.path:
+            sys.path.append(site.getusersitepackages())
+        files = metadata.files('pyinstaller')
+    for file in files or ():
+        if file.name == 'COPYING.txt':
+            return file.locate()
+    return None
+
+
+def build_native(stage, config, embed_oauth):
+    native = stage / 'native'
+    native.mkdir()
+    (native / 'paths.public.json').write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
     command = ['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1',
-               '-OutputDirectory', stage / 'native', '-Python', python]
+               '-OutputDirectory', native, '-Prepared']
     if embed_oauth:
         command.append('-EmbedOAuth')
     run(command)
 
 
-def install_package(package, dist, previous):
-    if not dist.exists():
-        package.rename(dist)
-        return
-    try:
-        dist.rename(previous)
-    except OSError as error:
-        # Windows Explorer or a shell can hold the directory open after the
-        # app exits. Only replace an identical file layout, keeping a rollback.
-        if getattr(error, 'winerror', None) not in (5, 32) or previous.exists():
-            raise
-        def layout(folder):
-            entries = [folder, *folder.rglob('*')]
-            if any(p.is_symlink() or p.is_junction() for p in entries):
-                raise ValueError('配布フォルダー内にリンクがあります。')
-            return {p.relative_to(folder) for p in entries if p.is_file()}
-
-        files = layout(package)
-        if files != layout(dist):
-            raise
-        shutil.copytree(dist, previous)
-        installed = []
-        try:
-            for name in sorted(files):
-                if (package / name).read_bytes() == (dist / name).read_bytes():
-                    continue
-                (package / name).replace(dist / name)
-                installed.append(name)
-        except OSError:
-            for name in reversed(installed):
-                (previous / name).replace(dist / name)
-            raise
-        return
-    try:
-        package.rename(dist)
-    except OSError:
-        previous.rename(dist)
-        raise
-
-
-def build():
-    if sys.version_info < (3, 12) or struct.calcsize('P') != 8:
-        raise RuntimeError('ビルドにはPython 3.12以降の64bit版が必要です。')
-    config, embed_oauth = build_settings(ROOT)
-    python = ROOT / '.venv-build/Scripts/python.exe'
-    if not python.is_file():
-        run([sys.executable, '-m', 'venv', ROOT / '.venv-build'])
-    run([python, '-m', 'pip', 'install', '--disable-pip-version-check', '-r', ROOT / 'requirements-build.txt'])
-    run([python, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
-    stage = ROOT / 'build' / ('release-' + uuid.uuid4().hex)
-    stage.mkdir(parents=True)
-    build_native(stage, python, embed_oauth)
+def freeze(stage, package):
+    number = (*map(int, __version__.split('.')), 0)
     version = stage / 'version.txt'
-    version.write_text("VSVersionInfo(ffi=FixedFileInfo(filevers=(0,6,11,0),prodvers=(0,6,11,0),mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=[StringFileInfo([StringTable('041104B0',[StringStruct('FileDescription','Petal'),StringStruct('ProductName','Petal'),StringStruct('FileVersion','0.6.11'),StringStruct('ProductVersion','0.6.11')])]),VarFileInfo([VarStruct('Translation',[1041,1200])])])", encoding='utf-8')
-    run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Petal',
-         '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
-         '--version-file', version, '--add-data', str(stage / 'native/Petal.exe') + ';native',
-         '--icon', ROOT / 'assets/petal.ico', ROOT / 'petal.py'])
-    package = stage / 'package'
-    write_launcher(package)
-    for name in ['LICENSE', 'README.md']:
-        shutil.copy2(ROOT / name, package / name)
-    shutil.copytree(ROOT / 'licenses', package / 'licenses')
-    shutil.copy2(Path(sys.base_prefix) / 'LICENSE.txt', package / 'licenses/Python-LICENSE.txt')
-    pyinstaller_license = next((ROOT / '.venv-build/Lib/site-packages').glob('pyinstaller-*.dist-info/licenses/COPYING.txt'))
-    shutil.copy2(pyinstaller_license, package / 'licenses/PyInstaller-COPYING.txt')
+    version.write_text(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={number}, prodvers={number}, mask=0x3f, flags=0,
+                    OS=0x40004, fileType=1, subtype=0, date=(0,0)),
+  kids=[StringFileInfo([StringTable('041104B0', [
+    StringStruct('FileDescription','Petal'), StringStruct('ProductName','Petal'),
+    StringStruct('FileVersion','{__version__}'), StringStruct('ProductVersion','{__version__}')])]),
+    VarFileInfo([VarStruct('Translation',[1041,1200])])])""", encoding='utf-8')
+    run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN',
+         '--distpath', package, '--workpath', ROOT / 'build/pyinstaller', ROOT / 'scripts/Petal.spec'])
+
+
+def assemble(package, user_data_root, license_file, mode):
+    write_launcher(package, user_data_root)
+    shutil.copy2(ROOT / 'README.md', package / 'README.md')
     shutil.copytree(ROOT / 'docs', package / 'docs')
-    shared = Path(config['sharedTemplates'])
-    # An absolute folder is managed outside the release. Never copy its contents into Git.
-    if not shared.is_absolute():
-        if shared.anchor or not shared.parts or '..' in shared.parts:
-            raise ValueError('sharedTemplates には配布フォルダー内の相対パスか絶対パスを指定してください。')
-        shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
-    metadata = {'version': '0.6.11', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
-                'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
-                'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
-                'exe_bytes': (package / 'Petal.exe').stat().st_size,
-                'exe_sha256': hashlib.sha256((package / 'Petal.exe').read_bytes()).hexdigest()}
-    (package / 'build-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    if config['releaseFolder'] == 'releases':
-        (package / 'releases').mkdir(exist_ok=True)
-        shutil.copy2(package / 'build-info.json', package / 'releases/build-info.json')
-    # All compilation/tests precede replacement. Never report old dist as a successful build.
+    # The verified SDK includes its own copy of the WebView2 license.
+    licenses = {
+        'LICENSE': ROOT / 'LICENSE',
+        'licenses/animation-NOTICE.txt': ROOT / 'licenses/animation-NOTICE.txt',
+        'licenses/Font-Awesome-Free-LICENSE.txt': ROOT / 'licenses/Font-Awesome-Free-LICENSE.txt',
+        'licenses/WebView2-LICENSE.txt': ROOT / 'build/webview2-sdk/LICENSE.txt',
+        'licenses/Python-LICENSE.txt': Path(sys.base_prefix) / 'LICENSE.txt',
+        'licenses/PyInstaller-COPYING.txt': license_file,
+    }
+    (package / 'licenses').mkdir()
+    missing = []
+    for name, source in licenses.items():
+        if source and source.is_file():
+            shutil.copy2(source, package / name)
+        else:
+            missing.append(name)
+    exe = package / 'Petal.exe'
+    info = {'version': __version__, 'mode': mode, 'webview2_sdk': prepare_webview2.VERSION, 'architecture': 'x64',
+            'runtime': 'installed Evergreen only', 'exe_bytes': exe.stat().st_size,
+            'exe_sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
+    (package / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+    return missing
+
+
+def install_package(package, dist, previous, release=None):
+    """Replace only this build's files. Publish the ZIP last, on its own volume."""
+    files = []
+    for path in [package, *sorted(package.rglob('*'))]:
+        name = path.relative_to(package)
+        target = dist / name
+        if target.is_symlink() or target.is_junction():
+            raise OSError(f'出力先にリンクがあります。 {target}')
+        if path.is_dir():
+            target.mkdir(exist_ok=True)
+        elif target.is_dir():
+            raise IsADirectoryError(f'ファイルと同名のフォルダーがあります。 {target}')
+        else:
+            files.append(name)
+    pending = None
+    installed = []
+    try:
+        if release:
+            release.parent.mkdir(parents=True, exist_ok=True)
+            pending = release.with_suffix('.' + uuid.uuid4().hex + '.tmp')
+            # The onefile executable is already compressed.
+            with zipfile.ZipFile(pending, 'x') as archive:
+                for name in files:
+                    archive.write(package / name, name)
+
+        for name in files:
+            target, backup = dist / name, previous / name
+            if target.exists():
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                target.replace(backup)
+            installed.append((target, backup))
+            (package / name).replace(target)
+        if release:
+            pending.rename(release)  # Windows refuses to overwrite a concurrent release.
+    except (OSError, KeyboardInterrupt):
+        try:
+            for target, backup in reversed(installed):
+                if backup.exists():
+                    backup.replace(target)
+                else:
+                    target.unlink(missing_ok=True)
+        except OSError as error:
+            recovery = previous.parent.parent / ('recovery-' + uuid.uuid4().hex)
+            previous.rename(recovery)
+            raise RuntimeError(f'元のファイルを復元できません。退避先  {recovery}') from error
+        raise
+    finally:
+        if pending:
+            pending.unlink(missing_ok=True)
+
+
+def build(mode):
+    started = perf_counter()
+    label = '開発' if mode == 'development' else 'リリース'
+    print(f'\n  Petal  {__version__}    /    {label}モード\n')
+    progress(0, 'ビルド設定')
+    if sys.version_info < (3, 12) or sys.maxsize <= 2**32:
+        raise RuntimeError('Python 3.12 以降の64ビット版が必要です。')
+    config, embed_oauth = build_settings(ROOT)
     dist = ROOT / 'dist'
-    install_package(package, dist, stage / 'previous-dist')
+    release = None
+    if mode == 'release':
+        release = dist / config['releaseFolder'] / f'Petal-{__version__}.zip'
+        if release.exists():
+            raise FileExistsError(f'同じ版のため上書きしません。\n  {release}\n  再ビルドには開発モードを使えます。')
+    license_file = pyinstaller_license()
+    # Stable paths allow PyInstaller to reuse analysis. Only the cache survives.
+    stage = ROOT / 'build/staging'
+    stage.mkdir(parents=True)
+    try:
+        progress(5, 'WebView2 SDK')
+        prepare_webview2.prepare()
+        progress(15, 'C# ホスト')
+        build_native(stage, config, embed_oauth)
+        package = stage / 'package'
+        progress(35, 'PyInstaller  /  Petal.exe')
+        freeze(stage, package)
+        progress(85, 'ランチャーとライセンス')
+        missing = assemble(package, config['userDataRoot'], license_file, mode)
+        progress(95, '配布 ZIP と dist を出力' if release else 'dist を更新')
+        install_package(package, dist, stage / 'previous', release)
+    finally:
+        shutil.rmtree(stage)
+    progress(100, paint(f'ビルド完了  {perf_counter() - started:.1f} 秒', 92))
+    print(f'\n  EXE   {dist / "Petal.exe"}')
+    if release:
+        print(f'  ZIP   {release}')
+    if missing:
+        print(paint('  配布前に不足しているライセンス・NOTICEを補ってください。', 93))
+        print('  ' + '、'.join(missing))
     if embed_oauth:
-        print('OAuthクライアント情報をEXEに含めました。配布先を限定してください。')
-    print(f'ビルド成功: {dist / "Petal.exe"} ({(dist / "Petal.exe").stat().st_size:,} bytes)')
+        print('  OAuth クライアント情報を含みます。配布先を限定してください。')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', type=str.lower, choices=('development', 'release'))
+    mode = parser.parse_args().mode
+    print(paint(BANNER, 91), flush=True)
+    if not mode:
+        answer = input('\n  [0] リリース（Enter）    [1] 開発    [Q] 中止  > ').strip()
+        if answer.lower() == 'q':
+            raise KeyboardInterrupt
+        if answer not in ('', '0', '1'):
+            raise ValueError('0 または 1 を選んでください。')
+        mode = 'development' if answer == '1' else 'release'
+    build(mode)
 
 
 if __name__ == '__main__':
     try:
-        build()
-    except Exception as error:
-        print(f'ビルド失敗: {error}\n既存のdistは今回の成功物ではありません。', file=sys.stderr)
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print('\n  ビルドを中止しました。')
+        raise SystemExit(130)
+    except (OSError, ValueError, RuntimeError, metadata.PackageNotFoundError, subprocess.CalledProcessError) as error:
+        print(paint(f'\n  ビルド失敗    {error}', 91), file=sys.stderr)
         raise SystemExit(1)

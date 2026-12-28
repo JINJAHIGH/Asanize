@@ -66,13 +66,15 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`petal/release.py` が非追跡の `build-config.json` （ない場合は `sample.build-config.json`）から保存先3項目だけを `paths.public.json` に書き出す。`scripts/build-webview2-prototype.ps1` がその内容を検査し、C#ホストに埋め込む。共用フォルダー `sharedTemplates` の既定値は `templates`、個人データの親フォルダー `userDataRoot` の既定値は `D:\Petal\Users`。後者にはドライブ名付き絶対パスまたはUNCパスを使う。パスの変更は再ビルドで反映される。
+`scripts/build.py` は両モードでC#ホストを生成する。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` にEXE、ランチャー、ライセンス・NOTICE、`build-info.json` などを配置する。リリース時だけ `releaseFolder` に版付きZIP（例 `Petal-0.6.12.zip`）を追加する。既存のZIPは上書きしない。更新確認はZIPの名前を読めるため、確認先の直下に別の `build-info.json` は作らない。
+
+`petal/release.py` は `build-config.json`、`sample.build-config.json`、組み込みの既定値の順に設定元を選ぶ。ホストに渡す公開設定は `userDataRoot`（既定値 `D:\Petal\Users`）と `releaseFolder`（既定値 `releases`）の2項目で、旧設定の `sharedTemplates` は無視する。どちらもドライブ名付き絶対パスとUNCパスを使える。`releaseFolder` の相対パスはビルド時には `dist`、実行時には配布EXEのフォルダーを基準に解決する。
 
 通常版の `StoragePaths.Open()` は、起動時に `userDataRoot` と `Environment.UserName` を組み合わせる。以下の表は `<userDataRoot>\<Windowsユーザー名>` を基準とする。Asanaアカウントを切り替えたりログアウトしたりしても自動では消去しない。Windowsユーザー名が同じ場合は同じ保存先になるので、ネットワーク共有では利用者ごとのアクセス権を設定する。試験版は専用ディレクトリの `TestSettings\Fixture` を使い、旧データの移行も行わない。
 
 | ファイル | 内容 |
 |---|---|
-| `DashTemplate\<識別子>.md`、`CommentTemplate\<識別子>.md` | 個人用のプロンプトと定型文。アプリが新規作成時にファイル名を発行し、編集時も同じ識別子を使う |
+| `templates\dash_prompt\<識別子>.md`、`templates\comments\<識別子>.md` | 個人用のプロンプトと定型文。アプリが新規作成時にファイル名を発行し、編集時も同じ識別子を使う |
 | `Settings\comment-icon.json`、`Settings\dash-icon.json` | コメント定型文とDashのアイコンの非表示期限を個別に記録。UTCの日時を保存し、無期限は DateTime.MaxValue、手動の再表示は DateTime.MinValue とする。引き継ぎファイルには含めない |
 | `Settings\settings.json` | タブの向き、折りたたみ、タスク名優先、通知のプライバシー、クリップボードの提案。初期値は横型、縦型に切り替えたときの自動折りたたみはオン、通知のプライバシーはオフ、タスク名優先、リンク提案、自動更新確認、Windows通知、バックグラウンド通知はオン |
 | `Settings\favorites.json` | 共用・個人用テンプレートのお気に入り識別子。共用では種類、カテゴリ、ファイル名を使う |
@@ -82,11 +84,11 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 個人データはアプリ独自の暗号化を行わない。JSONとMarkdownの書き込みでは同じフォルダーの一時ファイルを使う。起動時に個人用フォルダーへアクセスできない場合や設定ファイルが破損して読めない場合は通知の内容を隠し、クリップボードの提案を止める。別のローカル保存先には切り替えない。
 
-通常起動時に `StoragePaths.AdoptDirectory` が旧版のローカル保存先から `WebView2` と `OAuth` を `%LOCALAPPDATA%\Petal` に移す。既定の `D:\Petal\Users` を使う場合は、旧版の既定の保存先から現在のユーザーのフォルダーも移す。移行先が既存の場合は上書きしない。通知用の画像と登録情報はPetal名で生成する。任意の `userDataRoot` 間の自動移行は行わない。
+通常起動時に `StoragePaths.AdoptDirectory` が旧版のローカル保存先から `WebView2` と `OAuth` を `%LOCALAPPDATA%\Petal` に移す。既定の `D:\Petal\Users` を使う場合は、旧版のユーザーフォルダーから現在のユーザーの `Settings` だけを移す。移行先が既存の場合は上書きしない。旧版のテンプレートファイルの移行や任意の `userDataRoot` 間の自動移行は行わない。
 
-旧ローカル保存先直下の `settings.json`、`favorites.json` と通知設定、および `personal-templates` のアプリ発行ID付きMarkdownには従来の初回移行を適用する。移行先の一時ファイルへコピーして内容を照合し、新しいファイルを確定してから旧ファイルを削除する。移行先と名前が重複したファイルやリンクは上書きせず、旧保存先に残す。
+旧ローカル保存先直下の `settings.json`、`favorites.json` と通知設定には従来の初回移行を適用する。移行先の一時ファイルへコピーして内容を照合し、新しいファイルを確定してから旧ファイルを削除する。移行先と名前が重複したファイルやリンクは上書きせず、旧保存先に残す。
 
-Petal 0.6.8 でタスクの閲覧履歴の収集・保存・表示を廃止した。`StoragePaths.Migrate` は旧ローカル保存先の `task-history.json` を取り込まない。旧ユーザーフォルダーを丸ごと移動した場合などに `Settings` に残る同名のファイルは読み書きせず、自動削除もしない。利用者が「全データの削除」を実行したときだけ、現在の個人用 `Settings` にある旧履歴ファイルを削除対象に含める。
+Petal 0.6.8 でタスクの閲覧履歴の収集・保存・表示を廃止した。`StoragePaths.Migrate` は旧ローカル保存先の `task-history.json` を取り込まない。`Settings` に残る同名のファイルは読み書きせず、自動削除もしない。利用者が「全データの削除」を実行したときだけ、現在の個人用 `Settings` にある旧履歴ファイルを削除対象に含める。
 
 ### タブのタスク名表示
 
@@ -110,13 +112,13 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 コメント定型文とDashの各ボタンの contextmenu だけを抑止し、入力先を保持したままWinFormsの右クリックメニューを開く。非表示期間はネイティブメニューからのみ指定できる。起動時と既存の常駐タイマーで期限を確認する。片方の期限が変わっても、もう一方の保存ファイルは更新しない。表示状態が変わると各タブでボタンの追加・除去を行い、開いている管理画面には両方の表示状態だけを送る。各画面の「アイコンを再表示」は該当の種類だけを復帰させる。
 
-#### 共用テンプレートの読み込み
+#### テンプレートの初期配置と読み込み
 
-`sharedTemplates` が相対パスなら、配布EXEのあるフォルダー（`PETAL_APP_DIR`）を基準に解決する。`scripts/build.py` がリポジトリの `templates` から Dash 6件とコメント8件をカテゴリ別に同梱する。絶対パスやUNCパスの場合は、あらかじめ用意した外部フォルダーを直接読む。共用フォルダーが存在しないときは同じ構成でEXEに埋め込んだ例を使い、空の場合は例を表示しない。
+起動時に `StoragePaths` が個人用の `<userDataRoot>\<Windowsユーザー名>\templates` と共用の `<userDataRoot>\shared-public` を個別に初期化する。フォルダーがなければ、個人用には編集できるDashとコメントの例を各1件、共用にはEXEに埋め込んだDashの例6件とコメント8件を配置する。一時フォルダーに書き込んでから移動し、同時起動時の上書きを防ぐ。既存のフォルダーには空でも例を補充しない。共用フォルダーを作成できない場合は内蔵の例を表示する。
 
-Petal 0.6.9 では共用フォルダーの `dash_prompt/<カテゴリ>/*.md` と `comments/<カテゴリ>/*.md` を読む。`LocalData` は起動時と設定画面の初期化時に両方の一覧を読み込む。フォルダーの列挙を終えてから各ファイルを `FileAccess.Read`、`FileShare.ReadWrite | FileShare.Delete` で開き、読み込み後すぐ閉じる。共用フォルダーやファイルの作成、変更、ロックは行わない。
+`LocalData` は起動時と設定画面の初期化時に共用フォルダーの `dash_prompt/<カテゴリ>/*.md` と `comments/<カテゴリ>/*.md` を読む。各ファイルを `FileAccess.Read`、`FileShare.ReadWrite | FileShare.Delete` で開き、読み込み後すぐ閉じる。
 
-旧配置のDashは `dash_prompt` がないときに親フォルダー直下から読む。コメントはその条件に加え、`comments` 内にカテゴリがないときに限り直下から読む。移行時には両方をまとめてカテゴリ別に配置する。共用IDは `shared:<カテゴリ>/<拡張子を除くファイル名>` とし、コメントにはさらに `comment:` を付ける。種類ごとにファイル名が一意なら、旧IDを使ったお気に入り、使用履歴、上位5件の順序を読み込み時に引き継ぐ。お気に入りのインポートでも同じ変換を行う。
+共用IDは `shared:<カテゴリ>/<拡張子を除くファイル名>` とし、コメントにはさらに `comment:` を付ける。種類ごとにファイル名が一意なら、旧IDを使ったお気に入り、使用履歴、上位5件の順序を読み込み時に引き継ぐ。お気に入りのインポートでも同じ変換を行う。
 
 共用ファイルの先頭2行に `# タイトル` と `<!-- category: カテゴリ名 -->` があれば、メタデータとして分離し、本文だけを入力欄に渡す。指定がなければ拡張子を除くファイル名をタイトルにして全文を使う。カテゴリはフォルダー名を優先する。個人用は同じヘッダー形式で保存する。タイトル100文字、カテゴリ40文字、本文12,000文字まで。カテゴリが空なら「未分類」とする。1ファイルの読み込み上限は64KiBで、一覧はJSON化した文字数で合計12×1,024×1,024文字までに制限する。読み取れないファイルがあっても取得できたテンプレートは表示する。
 
@@ -187,18 +189,19 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | 技術 | 使用箇所・参照 |
 |---|---|
 | Python標準ライブラリ | 起動待機、固定SDKの取得・検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
-| PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。ビルド依存はrequirements-build.txtで固定 |
+| PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。既存のPyInstallerを使い、未導入時だけ `requirements-build.txt` の固定版を導入 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
 | WebView2 SDK 1.0.4402.50 | 利用者が追加を明示許可。Microsoft公式NuGetから取得しSHA-256を固定。Runtimeは既存Evergreenのみ |
 | PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
-| Potion/VBA2SRC共通描画 | 既存Launcher.csとanimation-NOTICE.txt。VBA2SRCは演出だけ参照 |
+| Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
+| VBA2SRC（MIT） | ビルドモードの切り替え、版別の配布、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
 
 SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
 
-公式SDKの再配布条件はlicenses/WebView2-LICENSE.txt。EXEへのDLL同梱とともに配布する。Python・PyInstaller・Font Awesomeのライセンスもdist/licensesへ配置する。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
+WebView2のライセンスは固定版のSDKから取り出す。Python・PyInstaller・Font Awesomeのライセンスと演出のNOTICEも、入手できたものを `dist/licenses` へ配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 
