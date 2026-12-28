@@ -36,12 +36,16 @@ def read_config(path):
                 raise ValueError(f'{CONFIG_NAME} の {statement.lineno} 行目を確認してください。各項目に文字列を1回だけ代入できます。')
     # Keep existing 0.6.13 configurations usable without changing credentials.
     values.setdefault('distributionFolder', 'distribution')
+    workspace = values.pop('notificationWorkspaceId', '')
+    if workspace and not (workspace.isascii() and workspace.isdigit() and len(workspace) <= 64 and workspace[0] != '0'):
+        raise ValueError(f'{CONFIG_NAME} の notificationWorkspaceId には半角数字のIDか空文字列を指定してください。')
     keys = set(PATH_KEYS)
     if values.keys() not in (keys, keys | {'clientId', 'clientSecret'}):
         raise ValueError(f'{CONFIG_NAME} の項目を {SAMPLE_NAME} に合わせてください。')
     paths = {key: values[key] for key in PATH_KEYS}
     if not all(path.strip() for path in paths.values()):
         raise ValueError('保存先にはフォルダーのパスを指定してください。')
+    paths['notificationWorkspaceId'] = workspace
     client, secret = values.get('clientId', ''), values.get('clientSecret', '')
     if (client, secret) in (('', ''), ('0000000000000000', 'YOUR_ASANA_CLIENT_SECRET')):
         return paths, None

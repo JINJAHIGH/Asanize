@@ -30,6 +30,11 @@ internal static class ApiFeedTests
         var feed = new ApiFeed(new[] { null, "12#3", "" });
         Check(feed.NextPath() == null, "empty workspace list");
         feed.Skip();
+        feed = new ApiFeed(new[] { "10", "20" }, "20");
+        Check(feed.NextPath().Contains("workspace=20&"), "filter before first poll");
+        feed.Skip();
+        Check(feed.NextPath().Contains("workspace=20&"), "stay in selected workspace");
+        Check(new ApiFeed(new[] { "10" }, "20").NextPath() == null, "no fallback to a different workspace");
         feed = new ApiFeed(new[] { "10", "10", "20" });
         var path = feed.NextPath();
         Check(path.StartsWith("/users/me/notifications?workspace=10&") && path.Contains("story.text") &&

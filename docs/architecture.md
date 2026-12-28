@@ -142,11 +142,13 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 通知のプライバシーモードがオンのときは `NotificationBridge.Submit` でWindowsへ送る件名を「Petal」、本文を「新しい通知があります。」に置き換える。Web通知、本文付き個別通知、新着マークの補助通知、試験通知に共通の処理で、クリック先と受信処理は維持する。設定を切り替える前の通知は書き換えない。タブ名の表示には影響しない。
 
+ビルド設定の `notificationWorkspaceId` は空文字列か数字のIDを指定する。空の場合は全件を対象とする。指定時はAPIで本人の所属先を絞り込み、該当なしの場合は他のワークスペースに切り替えない。タブ由来の通知は現在のURLで対象を確認してから受信トレイの監視を開始する。
+
 ### Web通知
 
 [WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Petalのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
 
-1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。
+1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.petal.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。受信トレイの読み取り中は確認を省略し、新しい権限要求を保存せずに拒否する。
 2. `NotificationReceived` で `Handled` を設定し、送信元と現在のページが許可対象の場合だけ処理する。通知オブジェクトとタブを保持し、表示完了を待つための保留は行わない。同じ空でない `Tag` の通知は置き換える。`ShouldRenotify` が偽の置き換えでは音とバナーを抑える。`IsSilent` で消音し、`RequiresInteraction` では閉じるボタン付きのリマインダーを指定する。
 3. Windowsへの送信成功時に `ReportShown` を呼ぶ。これはバナーを目視できたことを保証しない。クリック時は `BrowserTab.Owner` から移動後のウィンドウとタブを表示し、`ReportClicked` を呼んでページの処理に渡す。表示報告済みの通知を閉じたときは `ReportClosed` を呼ぶ。ページ側の `CloseRequested` には終了を重ねて報告しない。
 

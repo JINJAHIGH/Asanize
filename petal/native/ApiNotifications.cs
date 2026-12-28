@@ -13,6 +13,7 @@ internal sealed class ApiNotifications : IDisposable
     readonly OAuthStore store;
     readonly AsanaApi api;
     readonly Action<ApiNotice> deliver;
+    internal string WorkspaceId { get; set; }
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = Options.DefaultPollSeconds * 1000 };
     internal int PollSeconds
     {
@@ -216,12 +217,13 @@ internal sealed class ApiNotifications : IDisposable
             if (feed == null) {
                 var me = await api.Me(cancel);
                 cancel.ThrowIfCancellationRequested();
-                feed = new ApiFeed((me.workspaces ?? new AsanaApi.Space[0]).Where(s => s != null).Select(s => s.gid));
+                feed = new ApiFeed((me.workspaces ?? new AsanaApi.Space[0]).Where(s => s != null).Select(s => s.gid), WorkspaceId);
             }
             string path = feed.NextPath();
             if (path == null) {
                 feed = null;
-                throw new ApiFailure("ワークスペースを取得できません", 0, 60);
+                throw new ApiFailure(String.IsNullOrEmpty(WorkspaceId) ? "ワークスペースを取得できません" :
+                    "指定された通知対象のワークスペースが見つかりません。アカウントと設定を確認してください", 0, 60);
             }
             string page = await api.Get(path, cancel);
             cancel.ThrowIfCancellationRequested();

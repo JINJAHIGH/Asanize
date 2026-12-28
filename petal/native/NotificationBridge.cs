@@ -86,6 +86,7 @@ internal sealed class NotificationBridge : IDisposable
         api = service;
         disconnected = false;
         if (api != null) {
+            api.WorkspaceId = paths.NotificationWorkspaceId;
             api.PollSeconds = pollSeconds;
             api.ConnectionChanged += ReportApiConnection;
         }
@@ -114,7 +115,7 @@ internal sealed class NotificationBridge : IDisposable
 
     internal void DeliverApi(ApiNotice notice)
     {
-        if ((!storiesEnabled && !Program.TestMode) || active.Values.Any(i => i.Story == notice.Id)) return;
+        if (!IncludesWorkspace(notice.Workspace) || (!storiesEnabled && !Program.TestMode) || active.Values.Any(i => i.Story == notice.Id)) return;
         Inbox inbox;
         if (inboxes.TryGetValue(notice.Workspace, out inbox)) {
             CancelUnread(notice.Workspace);
@@ -226,7 +227,7 @@ internal sealed class NotificationBridge : IDisposable
         if ((stories ? storiesEnabled : reader ? readerEnabled : UnreadEnabled) == enable) return;
         if (enable) {
             string prompt = stories
-                ? "OAuthで接続した本人の全ワークスペースを順番に確認し、新しい未読通知を表示します。\n" +
+                ? "OAuthで接続した本人の通知対象ワークスペースを確認し、新しい未読通知を表示します。\n" +
                   "API経由の通知取得がオンの間は、受信トレイの読み取りと新着マーク通知を休止します。\n" +
                   "Web版からログアウトしても通知は続きます。アカウントを変更する前に「接続を解除」を使ってください。"
                 : reader ? "開いているワークスペースの受信トレイをバックグラウンドで読み取り、新着の件名と本文を通知します。新着マークだけの通知は休止します。"
@@ -329,6 +330,7 @@ internal sealed class NotificationBridge : IDisposable
         } else if (!InboxReader.ValidStory(url, message.Path)) return;
         string key;
         var inbox = Track(tab, out key);
+        if (inbox == null) return;
         CancelUnread(key);
         if (active.Values.Any(item => item.Story == message.Key)) return;
         // A different browser notification in the same workspace must not
@@ -369,6 +371,7 @@ internal sealed class NotificationBridge : IDisposable
             (permission == null ? "" : "\nサイトの通知権限　" + permission) +
             "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
+            "\n通知対象のワークスペース　" + (String.IsNullOrEmpty(paths.NotificationWorkspaceId) ? "すべて" : paths.NotificationWorkspaceId) +
             "\nAPI経由で通知取得　" + (!storiesEnabled ? "無効" : ApiStatus) +
             "\n受信トレイの読み取り　" + (ReaderActive ? "有効　" + String.Join("、", inboxes.Values
                 .Where(i => i.Reader != null).Select(i => i.Reader.Status)) : readerEnabled ? "休止中" : "無効") +
@@ -400,11 +403,17 @@ internal sealed class NotificationBridge : IDisposable
         return System.Text.RegularExpressions.Regex.Match(uri.AbsolutePath, @"\A/1/([0-9]+)(?:/|\z)").Groups[1].Value;
     }
 
+    bool IncludesWorkspace(string key)
+    {
+        return String.IsNullOrEmpty(paths.NotificationWorkspaceId) || paths.NotificationWorkspaceId == key;
+    }
+
     Inbox Track(BrowserTab tab, out string key)
     {
         key = Workspace(tab.View.CoreWebView2.Source);
         string old;
         if (workspaces.TryGetValue(tab, out old) && old != key) Forget(tab);
+        if (!IncludesWorkspace(key)) return null;
         workspaces[tab] = key;
         Inbox inbox;
         if (!inboxes.TryGetValue(key, out inbox)) inboxes.Add(key, inbox = new Inbox());
@@ -419,6 +428,7 @@ internal sealed class NotificationBridge : IDisposable
         if (!IsLive(tab) || String.IsNullOrWhiteSpace(title)) return;
         string key;
         var inbox = Track(tab, out key);
+        if (inbox == null) return;
         DateTime since;
         bool baseline = !loaded.TryGetValue(tab, out since);
         if (baseline) loaded[tab] = DateTime.UtcNow;
@@ -481,10 +491,12 @@ internal sealed class NotificationBridge : IDisposable
     {
         e.Handled = true;
         if (!Trusted(e.SenderOrigin) || !IsLive(tab)) return;
+        string key;
+        var inbox = Track(tab, out key);
+        if (inbox == null) { Report(e.Notification.ReportClosed); return; }
         Received++;
         Program.Log("notification-received");
-        string key;
-        Track(tab, out key).LastWeb = DateTime.UtcNow;
+        inbox.LastWeb = DateTime.UtcNow;
         CancelUnread(key);
         var web = e.Notification;
         var item = new Item { Web = web, Tab = tab, Tag = web.Tag, Workspace = key };

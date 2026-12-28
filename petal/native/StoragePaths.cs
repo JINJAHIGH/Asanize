@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 internal sealed class StoragePaths
 {
     internal readonly string Settings, Personal, Shared, Releases, Distribution;
+    internal readonly string NotificationWorkspaceId;
     internal static string Tool { get { return Environment.GetEnvironmentVariable("PETAL_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory; } }
     internal bool Unavailable { get; private set; }
     internal string Warning { get; private set; }
@@ -16,6 +17,7 @@ internal sealed class StoragePaths
     {
         public string userDataRoot { get; set; }
         public string releaseFolder { get; set; }
+        public string notificationWorkspaceId { get; set; }
         public string distributionFolder { get; set; }
     }
 
@@ -34,7 +36,7 @@ internal sealed class StoragePaths
             foreach (string store in new[] { "WebView2", "OAuth" })
                 AdoptDirectory(Path.Combine(legacy, store), Path.Combine(local, "Petal", store));
             return new StoragePaths(config.userDataRoot, Environment.UserName, legacy,
-                Path.GetFullPath(Path.Combine(tool, config.releaseFolder)), config.distributionFolder);
+                Path.GetFullPath(Path.Combine(tool, config.releaseFolder)), config.distributionFolder, config.notificationWorkspaceId);
         }
     }
 
@@ -47,7 +49,8 @@ internal sealed class StoragePaths
         Directory.Move(source, target);
     }
 
-    internal StoragePaths(string root, string account, string legacy = null, string releases = null, string distribution = null)
+    internal StoragePaths(string root, string account, string legacy = null, string releases = null, string distribution = null,
+        string notificationWorkspaceId = null)
     {
         if (String.IsNullOrWhiteSpace(account) || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             account.EndsWith(".") || account.EndsWith(" ") || !Path.IsPathRooted(root))
@@ -59,6 +62,7 @@ internal sealed class StoragePaths
         Shared = Path.Combine(root, "shared-public");
         Releases = releases ?? Path.Combine(root, "releases");
         Distribution = distribution;
+        NotificationWorkspaceId = notificationWorkspaceId;
         try {
             if (String.Equals(user, Shared, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("共用フォルダーとユーザー名が重複しています。");

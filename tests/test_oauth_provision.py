@@ -13,7 +13,7 @@ from petal import release
 
 
 class OAuthBuildTests(unittest.TestCase):
-    paths = {'releaseFolder': 'releases', 'distributionFolder': 'distribution', 'userDataRoot': 'D:/data'}
+    paths = {'releaseFolder': 'releases', 'distributionFolder': 'distribution', 'userDataRoot': 'D:/data', 'notificationWorkspaceId': ''}
     sample = dict(paths, clientId='0000000000000000', clientSecret='YOUR_ASANA_CLIENT_SECRET')
     merged = dict(paths, clientId='12345678900001', clientSecret='OnlyATestSecret')
 
@@ -34,6 +34,18 @@ class OAuthBuildTests(unittest.TestCase):
             self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
             (build.ROOT / 'petal_config.py').write_text(self.source({'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}))
             self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
+
+    def test_notification_workspace_is_an_optional_numeric_string(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'petal_config.py'
+            for value in ('1234567890123456789', '', '0', ' 123', '１２３', '12/34', '1' * 65):
+                path.write_text(self.source(dict(self.paths, notificationWorkspaceId=value)), encoding='utf-8')
+                if value in ('1234567890123456789', ''):
+                    self.assertEqual(build.build_settings(root)[0]['notificationWorkspaceId'], value)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'notificationWorkspaceId'):
+                        build.build_settings(root)
 
     def test_configuration_does_not_execute_code_or_echo_values(self):
         with tempfile.TemporaryDirectory() as folder:

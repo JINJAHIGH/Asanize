@@ -4,6 +4,7 @@
 releaseFolder = r"releases"            # バージョン別の Petal_vX.Y.Z.exe
 distributionFolder = r"distribution"  # リリース時のランチャー Petal_START.cmd の配布先
 userDataRoot = r"D:\Petal\Users"       # 例  r"\\server\share\Petal\Users"
+notificationWorkspaceId = ""          # 通知対象のワークスペースID。空欄ならすべて。例 "123456789"
 
 # Asana の OAuth を使用する場合だけ両方を設定します。実設定は Git に登録しません。
 clientId = ""

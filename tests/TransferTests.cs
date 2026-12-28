@@ -256,6 +256,17 @@ internal static class TransferTests
         var first = tab.Owner;
         var core = tab.View.CoreWebView2;
         first.SelectTab(tab);
+        // The reader does not need Web notification permission and must not persist a denial.
+        var savedConfirm = bridge.ConfirmEnable;
+        bridge.ConfirmEnable = (owner, message) => true;
+        try {
+            bridge.SetInboxOption("reader", true, null);
+            await core.ExecuteScriptAsync("Notification.requestPermission().then(p=>window.readerPermission=p)");
+            await WaitForPage(core,"window.readerPermission==='denied'","Reader mode asked for Web notification permission");
+        } finally {
+            bridge.SetInboxOption("reader", false, null);
+            bridge.ConfirmEnable = savedConfirm;
+        }
         // Use the real browser API only on the synthetic HTTPS virtual host.
         await core.ExecuteScriptAsync(@"
             window.events = [];
@@ -359,6 +370,19 @@ internal static class TransferTests
         var core = tab.View.CoreWebView2;
         await core.ExecuteScriptAsync("history.replaceState(null,'','/1/123/task/1');document.body.insertAdjacentHTML('afterbegin','<nav id=fixtureNav><a href=/1/123/inbox/456>Inbox</a></nav>')");
         Check(await InboxReader.LinkAsync(tab) == inbox, "Inbox navigation discovery");
+        var scopedPaths = new StoragePaths(Path.Combine(Program.PayloadDirectory,"TestSettings"), "Fixture",
+            notificationWorkspaceId: "123");
+        using (var scoped = new NotificationBridge(scopedPaths, t => { })) {
+            scoped.ObserveTitle(tab, "Test title");
+            Check(scoped.FindTab("123") == tab, "Selected workspace was not tracked");
+            await core.ExecuteScriptAsync("history.replaceState(null,'','/1/1234/inbox/456')");
+            scoped.ObserveTitle(tab, "Test title");
+            Check(scoped.FindTab("123") == null && scoped.FindTab("1234") == null, "Reader tracked excluded workspace");
+            await core.ExecuteScriptAsync("history.replaceState(null,'','/tabs.html')");
+            scoped.ObserveTitle(tab, "Test title");
+            Check(scoped.FindTab("") == null, "Reader tracked unknown workspace");
+            await core.ExecuteScriptAsync("history.replaceState(null,'','/1/123/task/1')");
+        }
         var received = new List<string>();
         using (var reader = new InboxReader(() => tab, (t,url,row) => received.Add(row.Key))) {
             var field = typeof(InboxReader).GetField("reader", Private);
@@ -378,6 +402,17 @@ internal static class TransferTests
             await view.CoreWebView2.ExecuteScriptAsync("document.title='● Test';addStory('" + path + "112')");
             for (int i=0; i<80 && received.Count==0; i++) await Task.Delay(50);
             Check(received.Single()==path+"112", "Hidden inbox new message");
+            var hidden = view.CoreWebView2;
+            const string mention = "タスク名変更時にコメント投稿 さんがあなたをメンションしました";
+            await hidden.ExecuteScriptAsync(@"document.querySelector('.InboxFeed').innerHTML =
+                '<div class=InboxCompactThreadBaseV2><div class=InboxCompactThreadBaseV2-objectTitle>aa</div>' +
+                '<div class=InboxCompactThreadBaseV2-activityName>" + mention + "。</div>' +" +
+                "'<div class=InboxCompactThreadBaseV2-activitySummary>" + mention + " +1 Activities</div></div>'");
+            Check((await InboxReader.ReadAsync(hidden,inbox)).Single().Body == mention + "。",
+                "Duplicate mention with activity counter");
+            await hidden.ExecuteScriptAsync("document.querySelector('.InboxCompactThreadBaseV2-activitySummary').textContent='別のコメント'");
+            Check((await InboxReader.ReadAsync(hidden,inbox)).Single().Body == mention + "。\n別のコメント",
+                "Distinct comment was lost");
         }
         await core.ExecuteScriptAsync("fixtureNav.remove();history.replaceState(null,'','/tabs.html')");
         Program.Log("verify-hidden-inbox-baseline-and-arrival");

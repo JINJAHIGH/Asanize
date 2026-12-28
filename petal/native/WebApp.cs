@@ -330,7 +330,7 @@ internal sealed partial class BrowserForm : Form
         try
         {
             var settings = await profile.GetNonDefaultPermissionSettingsAsync();
-            if (closing || session.Exiting || settings.Any(setting => setting.PermissionKind == kind &&
+            if (closing || session.Exiting || session.Notifications.ReaderActive || settings.Any(setting => setting.PermissionKind == kind &&
                 setting.PermissionOrigin.TrimEnd('/') == origin)) return;
             Program.Signal(false);
             var answer = MessageBox.Show(this, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？",
@@ -400,7 +400,7 @@ internal sealed partial class BrowserForm : Form
         core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
             if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return;
-            if (!NotificationBridge.Trusted(e.Uri) || !NotificationBridge.Trusted(core.Source))
+            if (session.Notifications.ReaderActive || !NotificationBridge.Trusted(e.Uri) || !NotificationBridge.Trusted(core.Source))
             { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; return; }
             if (Program.TestMode)
             { e.State = CoreWebView2PermissionState.Allow; e.SavesInProfile = true; return; }
@@ -408,7 +408,7 @@ internal sealed partial class BrowserForm : Form
             tab.Owner.BeginInvoke(new Action(delegate {
                 try {
                     e.SavesInProfile = false;
-                    if (tab.Closed || tab.ClosePending || tab.Owner.closing || session.Exiting ||
+                    if (tab.Closed || tab.ClosePending || tab.Owner.closing || session.Exiting || session.Notifications.ReaderActive ||
                         !NotificationBridge.Trusted(core.Source)) { e.State = CoreWebView2PermissionState.Deny; return; }
                     tab.Owner.Reveal();
                     e.State = MessageBox.Show(tab.Owner, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Petal", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
@@ -472,7 +472,7 @@ internal sealed partial class BrowserForm : Form
         core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { session.Notifications.Forget(tab); tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
         AttachFeatures(tab);
         ApplyWebTheme(core);
-        if (!Program.TestMode && tab.Id == 1) await CheckNotificationPermission(core.Profile);
+        if (!Program.TestMode && tab.Id == 1 && !session.Notifications.ReaderActive) await CheckNotificationPermission(core.Profile);
         return tab;
     }
 

@@ -14,7 +14,10 @@ if (!$Prepared) {
     if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 }
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-if (@($config.PSObject.Properties).Count -ne 3) { throw '公開設定には保存先だけを指定してください。' }
+if (@($config.PSObject.Properties).Count -ne 4 -or $config.notificationWorkspaceId -isnot [string] -or
+    $config.notificationWorkspaceId -notmatch '\A(?:[1-9][0-9]{0,63})?\z') {
+    throw '公開設定には保存先と通知対象のワークスペースIDだけを指定してください。'
+}
 foreach ($setting in @('userDataRoot','releaseFolder','distributionFolder')) {
     $path = $config.$setting
     if ($setting -eq 'distributionFolder' -and $path -ceq '') { continue }

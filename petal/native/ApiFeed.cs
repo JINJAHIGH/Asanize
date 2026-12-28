@@ -62,8 +62,9 @@ internal sealed class ApiFeed
     readonly Inbox[] inboxes;
     int index;
 
-    internal ApiFeed(IEnumerable<string> workspaceGids)
+    internal ApiFeed(IEnumerable<string> workspaceGids, string workspaceId = null)
     {
+        if (!String.IsNullOrEmpty(workspaceId)) workspaceGids = workspaceGids.Where(id => id == workspaceId);
         inboxes = workspaceGids.Where(ValidGid).Distinct().Select(id => new Inbox { Workspace = id }).ToArray();
     }
 
