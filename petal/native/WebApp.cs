@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyDescription("非公式Asana専用クライアント")]
 // Add-Type otherwise selects legacy .NET network compatibility settings.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.6.12.0")]
-[assembly: AssemblyFileVersion("0.6.12.0")]
+[assembly: AssemblyVersion("0.6.13.0")]
+[assembly: AssemblyFileVersion("0.6.13.0")]
 
 internal static class Program
 {

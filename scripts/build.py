@@ -9,6 +9,7 @@ import shutil
 import site
 import subprocess
 import sys
+import tempfile
 from time import perf_counter
 import uuid
 import zipfile
@@ -68,15 +69,27 @@ def pyinstaller_license():
     return None
 
 
-def build_native(stage, config, embed_oauth):
+def compiler_folder(root):
+    # resolve() also expands the drive temporarily mapped by the BAT's pushd.
+    if root.drive.startswith('\\\\'):
+        key = hashlib.sha256(str(root).casefold().encode('utf-8')).hexdigest()[:16]
+        return Path(os.environ['LOCALAPPDATA']) / 'Petal/Build' / key
+    return root / 'build'
+
+
+def build_native(stage, config, oauth):
     native = stage / 'native'
-    native.mkdir()
     (native / 'paths.public.json').write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
     command = ['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1',
                '-OutputDirectory', native, '-Prepared']
-    if embed_oauth:
+    private = native / 'oauth-client.json'
+    if oauth:
+        private.write_text(json.dumps(oauth), encoding='utf-8')
         command.append('-EmbedOAuth')
-    run(command)
+    try:
+        run(command)
+    finally:
+        private.unlink(missing_ok=True)
 
 
 def freeze(stage, package):
@@ -90,7 +103,7 @@ def freeze(stage, package):
     StringStruct('FileVersion','{__version__}'), StringStruct('ProductVersion','{__version__}')])]),
     VarFileInfo([VarStruct('Translation',[1041,1200])])])""", encoding='utf-8')
     run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN',
-         '--distpath', package, '--workpath', ROOT / 'build/pyinstaller', ROOT / 'scripts/Petal.spec'])
+         '--distpath', package, '--workpath', stage.parent / 'pyinstaller', ROOT / 'scripts/Petal.spec'])
 
 
 def assemble(package, user_data_root, license_file, mode):
@@ -104,7 +117,8 @@ def assemble(package, user_data_root, license_file, mode):
         'LICENSE': ROOT / 'LICENSE',
         'licenses/animation-NOTICE.txt': ROOT / 'licenses/animation-NOTICE.txt',
         'licenses/Font-Awesome-Free-LICENSE.txt': ROOT / 'licenses/Font-Awesome-Free-LICENSE.txt',
-        'licenses/WebView2-LICENSE.txt': ROOT / 'build/webview2-sdk/LICENSE.txt',
+        'licenses/WebView2-LICENSE.txt': ROOT / 'licenses/WebView2-LICENSE.txt',
+        'licenses/WebView2-NOTICE.txt': ROOT / 'licenses/WebView2-NOTICE.txt',
         'licenses/Python-LICENSE.txt': Path(sys.base_prefix) / 'LICENSE.txt',
         'licenses/PyInstaller-COPYING.txt': license_file,
     }
@@ -181,7 +195,7 @@ def build(mode):
     progress(0, 'ビルド設定')
     if sys.version_info < (3, 12) or sys.maxsize <= 2**32:
         raise RuntimeError('Python 3.12 以降の64ビット版が必要です。')
-    config, embed_oauth = build_settings(ROOT)
+    config, oauth = build_settings(ROOT)
     dist = ROOT / 'dist'
     release = None
     if mode == 'release':
@@ -189,17 +203,22 @@ def build(mode):
         if release.exists():
             raise FileExistsError(f'同じ版のため上書きしません。\n  {release}\n  再ビルドには開発モードを使えます。')
     license_file = pyinstaller_license()
-    # Stable paths allow PyInstaller to reuse analysis. Only the cache survives.
+    work = compiler_folder(ROOT)
+    work.mkdir(parents=True, exist_ok=True)
+    # Keep the publication staging area on the same volume as dist for rollback.
     stage = ROOT / 'build/staging'
     stage.mkdir(parents=True)
     try:
-        progress(5, 'WebView2 SDK')
-        prepare_webview2.prepare()
-        progress(15, 'C# ホスト')
-        build_native(stage, config, embed_oauth)
         package = stage / 'package'
-        progress(35, 'PyInstaller  /  Petal.exe')
-        freeze(stage, package)
+        with tempfile.TemporaryDirectory(dir=work, prefix='compile-') as folder:
+            scratch = Path(folder)
+            progress(5, 'WebView2 SDK  /  同梱 DLL')
+            prepare_webview2.prepare(scratch / 'native')
+            progress(15, 'C# ホスト')
+            build_native(scratch, config, oauth)
+            progress(35, 'PyInstaller  /  Petal.exe')
+            freeze(scratch, scratch / 'package')
+            shutil.move(scratch / 'package', package)
         progress(85, 'ランチャーとライセンス')
         missing = assemble(package, config['userDataRoot'], license_file, mode)
         progress(95, '配布 ZIP と dist を出力' if release else 'dist を更新')
@@ -213,7 +232,7 @@ def build(mode):
     if missing:
         print(paint('  配布前に不足しているライセンス・NOTICEを補ってください。', 93))
         print('  ' + '、'.join(missing))
-    if embed_oauth:
+    if oauth:
         print('  OAuth クライアント情報を含みます。配布先を限定してください。')
 
 

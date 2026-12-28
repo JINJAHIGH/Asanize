@@ -8,7 +8,7 @@ class LauncherTests(unittest.TestCase):
     def test_portable_package_and_notice(self):
         with tempfile.TemporaryDirectory(prefix='Petal 試験 ') as root:
             folder = Path(root) / '日本語 空白 & % !'
-            write_launcher(folder)
+            write_launcher(folder, 'D:/data')
             cmd = (folder / 'Petal_START.cmd').read_bytes()
             self.assertIn(b'%~dp0Petal.exe', cmd)
             self.assertNotIn(str(folder).encode('utf-8'), cmd)
@@ -30,7 +30,7 @@ class LauncherTests(unittest.TestCase):
         self.assertIn(r'Local\\Petal-Launching', preview)
 
     def test_no_policy_or_profile_override(self):
-        cmd = launcher_text().lower()
+        cmd = launcher_text(user_data_root='D:/data').lower()
         for forbidden in ('executionpolicy', 'bypass', 'user-data-dir', 'remote-debugging', 'notifyicon', 'resident('):
             self.assertNotIn(forbidden, cmd)
 

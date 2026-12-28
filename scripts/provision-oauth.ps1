@@ -1,18 +1,16 @@
 ﻿param(
-    [string]$ConfigPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'build-config.json')
+    [string]$ConfigPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'petal_config.py')
 )
 # 実際にアプリを起動する Windows ユーザーで実行する。値は引数やログに渡さない。
 $ErrorActionPreference = 'Stop'
 try {
     Add-Type -AssemblyName System.Security
-    $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($config -isnot [PSCustomObject] -or
-        $config.clientId -isnot [string] -or $config.clientId -notmatch '\A[0-9]{1,64}\z' -or
-        $config.clientId -match '^0+$' -or $config.clientSecret -eq 'YOUR_ASANA_CLIENT_SECRET' -or
-        $config.clientSecret -isnot [string] -or $config.clientSecret -notmatch '\A[!-~]{1,1024}\z') {
+    # ビルドと同じ読み取り処理で検証したOAuthの2項目だけを受け取る。
+    $reader = Join-Path (Split-Path -Parent $PSScriptRoot) 'petal/release.py'
+    $json = & python $reader --oauth-pipe $ConfigPath 2>$null
+    if ($LASTEXITCODE -ne 0 -or $json -isnot [string] -or !$json) {
         throw 'Invalid configuration'
     }
-    $json = @{clientId=$config.clientId; clientSecret=$config.clientSecret} | ConvertTo-Json -Compress
     $plain = [Text.Encoding]::UTF8.GetBytes($json)
     try {
         $protected = [Security.Cryptography.ProtectedData]::Protect(
@@ -36,7 +34,7 @@ try {
         [IO.File]::Delete($temp)
     }
 } catch {
-    # JSON解析エラーには入力内容が含まれうるため、例外の詳細も出力しない。
-    throw 'OAuth設定を登録できませんでした。設定ファイルのclientIdとclientSecret、保存先の権限を確認してください。'
+    # 設定の解析エラーには入力内容が含まれうるため、例外の詳細も出力しない。
+    throw 'OAuth設定を登録できませんでした。Python、petal_config.pyのclientIdとclientSecret、保存先の権限を確認してください。'
 }
 Write-Host '現在のWindowsユーザーにOAuth設定を登録しました。'

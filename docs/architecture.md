@@ -66,9 +66,9 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードでC#ホストを生成する。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` にEXE、ランチャー、ライセンス・NOTICE、`build-info.json` などを配置する。リリース時だけ `releaseFolder` に版付きZIP（例 `Petal-0.6.12.zip`）を追加する。既存のZIPは上書きしない。更新確認はZIPの名前を読めるため、確認先の直下に別の `build-info.json` は作らない。
+`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` にEXE、ランチャー、ライセンス・NOTICE、`build-info.json` などを配置する。リリース時だけ `releaseFolder` に版付きZIP（例 `Petal-0.6.13.zip`）を追加する。既存のZIPは上書きしない。更新確認はZIPの名前を読めるため、確認先の直下に別の `build-info.json` は作らない。
 
-`petal/release.py` は `build-config.json`、`sample.build-config.json`、組み込みの既定値の順に設定元を選ぶ。ホストに渡す公開設定は `userDataRoot`（既定値 `D:\Petal\Users`）と `releaseFolder`（既定値 `releases`）の2項目で、旧設定の `sharedTemplates` は無視する。どちらもドライブ名付き絶対パスとUNCパスを使える。`releaseFolder` の相対パスはビルド時には `dist`、実行時には配布EXEのフォルダーを基準に解決する。
+`petal_config.py` は両モードで必須。ファイルがなければ、`sanple_petal_config.py` の名前変更を案内して停止する。旧JSONは読み込まない。設定ファイルは実行せず、各項目に直接代入した文字列を読む。実設定はGitから除外し、ホストの公開設定 `paths.public.json` には `userDataRoot`（例 `D:\Petal\Users`）と `releaseFolder`（例 `releases`）だけを書き出す。どちらもドライブ名付き絶対パスとUNCパスを使える。`releaseFolder` の相対パスはビルド時には `dist`、実行時には配布EXEのフォルダーを基準に解決する。
 
 通常版の `StoragePaths.Open()` は、起動時に `userDataRoot` と `Environment.UserName` を組み合わせる。以下の表は `<userDataRoot>\<Windowsユーザー名>` を基準とする。Asanaアカウントを切り替えたりログアウトしたりしても自動では消去しない。Windowsユーザー名が同じ場合は同じ保存先になるので、ネットワーク共有では利用者ごとのアクセス権を設定する。試験版は専用ディレクトリの `TestSettings\Fixture` を使い、旧データの移行も行わない。
 
@@ -144,7 +144,7 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 
 `Settings\notify-stories.enabled` は旧版のオンの記録を引き継ぐ。初期値はオンで、明示的なオフを `Settings\notify-stories.disabled` に記録する。`AppSession` ごとに1つの `ApiNotifications` を使い、起動時には通知がオフでも接続を試みる。テストモードと接続解除後は自動接続しない。
 
-- 通常ビルドでは有効なクライアント情報を指定した場合に限り、UIホストに `oauth-client.json` という名前で実設定を埋め込む。設定の入力ファイルを直接参照し、コマンド引数に値を渡さない。配布先のEXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。試験ホスト、プレビュー、ランチャーには含めない。
+- 有効なOAuthクライアント情報がある場合だけ、ローカルの作業用JSONに `clientId` と `clientSecret` を書き出し、UIホストに `oauth-client.json` として埋め込む。作業用JSONはコンパイル後に削除する。値はコマンド引数、試験ホスト、プレビュー、ランチャーに含めない。配布用EXEと中間ファイルからシークレットを抽出できるため、両方のアクセスを制限する。
 - `OAuthStore` は埋め込んだ設定を優先し、リソースがないビルドでは旧来のDPAPI登録 `%LOCALAPPDATA%\Petal\OAuth\client.bin` を参照する。通常ビルドは端末の登録内容を変更しない。シークレットはブラウザーのURLやJSに渡さない。
 - `OAuthWindow.cs` は通常タブと同じ環境で独立した認証用WebView2を作り、Full permissions、OOB、ランダムなstateとPKCE S256を使う。認可は利用者の操作で行い、操作時・遷移中はポップアップを隠す。`OAuthHost.cs` は既存ウィンドウ内で通常タブや設定画面の上に認証コントロールを重ね、背面の操作を抑止する。アイコンと接続先ホストをヘッダーに表示し、閉じると背面の状態を復元する。認証ページに設定画面の通信処理や通常タブ用のスクリプトを組み込まない。URLにコードがある場合はstateの照合を必須とする。Asanaの認可ページにのみコードが表示される場合、`oauth.js` が認可結果の表示を読み取る。画面にstateが返らない場合の照合はPKCEによる。認可コードを独自に保存しない。画面構成が変わると手入力や実装の見直しが必要になる。
 - `AsanaApi.cs` は送信先をAsanaに固定し、リダイレクトとCookieを使わず `/-/oauth_token` へPOSTする。アクセストークンとリフレッシュトークンは `grant.bin` にDPAPIで保護して保存する。有効期限の60秒前から更新し、401では一度だけ再取得を試みる。「接続を解除」は端末のトークンを削除し自動接続を抑止する。WebセッションとAsana側の認可は独立している。
@@ -188,20 +188,20 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 | 技術 | 使用箇所・参照 |
 |---|---|
-| Python標準ライブラリ | 起動待機、固定SDKの取得・検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
+| Python標準ライブラリ | 起動待機、WebView2のDLL検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
 | PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。既存のPyInstallerを使い、未導入時だけ `requirements-build.txt` の固定版を導入 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
-| WebView2 SDK 1.0.4402.50 | 利用者が追加を明示許可。Microsoft公式NuGetから取得しSHA-256を固定。Runtimeは既存Evergreenのみ |
+| WebView2 SDK 1.0.4402.50 | `vendor/webview2/` の3つのDLLをSHA-256で照合。ビルド時のNuGet通信は不要。Runtimeは既存のEvergreenを使用 |
 | PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
 | VBA2SRC（MIT） | ビルドモードの切り替え、版別の配布、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
 
-SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+[Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) の `lib/net462/` から `Microsoft.Web.WebView2.Core.dll` と `Microsoft.Web.WebView2.WinForms.dll`、`runtimes/win-x64/native/` から `WebView2Loader.dll` を収録した。SDK原本のライセンスとNOTICEは `licenses/WebView2-LICENSE.txt` と `licenses/WebView2-NOTICE.txt` に保存する。
 
-WebView2のライセンスは固定版のSDKから取り出す。Python・PyInstaller・Font Awesomeのライセンスと演出のNOTICEも、入手できたものを `dist/licenses` へ配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
+WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` へ配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 

@@ -1,43 +1,27 @@
-"""Microsoft公式SDKの固定版を検証し、必要なファイルだけ展開する。Runtimeは取得しない。"""
+"""Verify and stage only the WinForms x64 SDK files. No network or Runtime install."""
 import hashlib
-import io
 from pathlib import Path
-import urllib.request
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '1.0.4402.50'
-SHA256 = 'ce932a5fc2e49a050839434eec3d31f8ff0b7cb8e2ffcc79cb541b256f4b1f2b'
-URL = f'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{VERSION}/microsoft.web.webview2.{VERSION}.nupkg'
-FILES = (
-    'lib/net462/Microsoft.Web.WebView2.Core.dll',
-    'lib/net462/Microsoft.Web.WebView2.WinForms.dll',
-    'runtimes/win-x64/native/WebView2Loader.dll',
-    'LICENSE.txt',
-)
+FILES = {
+    'Microsoft.Web.WebView2.Core.dll': 'e0d7ce1a7cd11f5ba3ca15986eef8fee405b40b72aa69d0fa98030baa910b9e7',
+    'Microsoft.Web.WebView2.WinForms.dll': '8427511721a4cb7ada8d0e4466a46ef34106a20f9dfdf51f3ff0b12d969ec494',
+    'WebView2Loader.dll': 'aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3',
+}
 
 
-def prepare():
-    folder = ROOT / 'build/webview2-sdk'
+def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
-    package = folder / f'{VERSION}.nupkg'
-    cached = package.is_file()
-    data = package.read_bytes() if cached else urllib.request.urlopen(URL, timeout=60).read()
-    if hashlib.sha256(data).hexdigest() != SHA256:
-        raise ValueError('WebView2 SDKのハッシュが一致しません。ビルドを停止しました。')
-    if not cached:
-        package.write_bytes(data)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        for name in FILES:
-            target = folder / Path(name).name
-            contents = archive.read(name)
-            if not target.is_file() or target.read_bytes() != contents:
-                target.write_bytes(contents)
-    notice = ROOT / 'licenses/WebView2-LICENSE.txt'
-    if notice.is_file() and notice.read_bytes() != (folder / 'LICENSE.txt').read_bytes():
-        raise ValueError('WebView2ライセンスが変わりました。確認が必要です。')
-    return folder
+    for name, expected in FILES.items():
+        source = ROOT / 'vendor/webview2' / name
+        if not source.is_file():
+            raise FileNotFoundError(f'{name} がありません。リポジトリの vendor\\webview2 フォルダーを丸ごと配置してください。')
+        data = source.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f'{name} が WebView2 SDK {VERSION} と一致しません。vendor\\webview2 を復元してください。')
+        (folder / name).write_bytes(data)
 
 
 if __name__ == '__main__':
-    prepare()
+    prepare(ROOT / 'build/webview2-sdk')

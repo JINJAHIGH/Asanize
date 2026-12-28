@@ -17,19 +17,33 @@ class OAuthBuildTests(unittest.TestCase):
     sample = dict(paths, clientId='0000000000000000', clientSecret='YOUR_ASANA_CLIENT_SECRET')
     merged = dict(paths, clientId='12345678900001', clientSecret='OnlyATestSecret')
 
-    def test_configuration_separates_private_settings_before_packaging(self):
+    @staticmethod
+    def source(values):
+        return ''.join(f'{key} = {value!r}\n' for key, value in values.items())
+
+    def test_configuration_requires_rename_in_both_modes(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)):
+            sample = build.ROOT / 'sanple_petal_config.py'
+            sample.write_text(self.source(self.sample), encoding='utf-8')
+            (build.ROOT / 'build-config.json').write_text(json.dumps(self.merged))
+            for mode in ('development', 'release'):
+                with self.assertRaisesRegex(ValueError, 'sanple_petal_config.py .*petal_config.py .*名前変更'):
+                    build.build(mode)
+            self.assertFalse((build.ROOT / 'build').exists())
+            sample.rename(build.ROOT / 'petal_config.py')
+            self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
+
+    def test_configuration_does_not_execute_code_or_echo_values(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'build-config.json'
-            self.assertEqual(build.build_settings(path.parent), (release.DEFAULT_PATHS, False))
-            path.write_text(json.dumps(dict(self.paths, sharedTemplates='old')), encoding='utf-8')
-            self.assertEqual(build.build_settings(path.parent), (self.paths, False))
-            path.write_text(json.dumps(self.merged), encoding='utf-8-sig')
-            self.assertEqual(build.build_settings(path.parent), (self.paths, True))
-            for extra in ['clientId', 'clientSecret', 'oauth']:
-                path.write_text(json.dumps({**self.paths, extra: 'not-for-release'}), encoding='utf-8')
+            path = Path(folder) / 'petal_config.py'
+            marker = Path(folder) / 'bad'
+            for invalid in [f'open({str(marker)!r}, "w")', 'clientId = "123"', 'clientSecret = "OnlyATestSecret',
+                            'oauth = "OnlyATestSecret"', 'releaseFolder = "duplicate"']:
+                path.write_text(self.source(self.paths) + invalid, encoding='utf-8')
                 with self.assertRaises(ValueError) as error:
                     build.build_settings(path.parent)
-                self.assertNotIn('not-for-release', str(error.exception))
+                self.assertNotIn('OnlyATestSecret', str(error.exception))
+                self.assertFalse(marker.exists())
 
     def test_public_resource_and_launcher_exclude_credentials(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -38,9 +52,9 @@ class OAuthBuildTests(unittest.TestCase):
             script = root / 'petal/release.py'
             shutil.copyfile(release.__file__, script)
             (root / 'petal/native/Launcher.cs').write_text('fixture')
-            path = root / 'build-config.json'
+            path = root / 'petal_config.py'
             output = root / 'paths.public.json'
-            path.write_text(json.dumps(self.merged), encoding='utf-8')
+            path.write_text(self.source(self.merged), encoding='utf-8-sig')
             cmd = [sys.executable, script, '--public-config', output]
             subprocess.run(cmd, check=True)
             self.assertEqual(json.loads(output.read_text(encoding='utf-8')), self.paths)
@@ -49,63 +63,49 @@ class OAuthBuildTests(unittest.TestCase):
                 self.assertNotIn(self.merged['clientSecret'], text)
                 self.assertNotIn(self.merged['clientId'], text)
             output.unlink()
-            path.write_text('{"clientSecret":"OnlyATestSecret"', encoding='utf-8')
+            path.write_text('clientSecret = "OnlyATestSecret', encoding='utf-8')
             result = subprocess.run(cmd, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn(b'OnlyATestSecret', result.stdout + result.stderr)
             self.assertFalse(output.exists())
 
-    def test_explicit_oauth_build_requires_real_values_even_with_a_sample_present(self):
+    def test_private_resource_is_separate_and_deleted_even_on_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / 'petal').mkdir()
-            script = root / 'petal/release.py'
-            shutil.copyfile(release.__file__, script)
-            output = root / 'paths.public.json'
-            (root / 'sample.build-config.json').write_text(json.dumps(self.sample))
-            path = root / 'build-config.json'
-            for config in [None, self.sample, self.paths, self.merged]:
-                if config:
-                    path.write_text(json.dumps(config))
-                result = subprocess.run([sys.executable, script, '--public-config', output, '--require-oauth'],
-                                        capture_output=True)
-                self.assertNotIn(b'OnlyATestSecret', result.stdout + result.stderr)
-                self.assertEqual(result.returncode == 0, config == self.merged)
-                self.assertEqual(output.exists(), config == self.merged)
-            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), self.paths)
+            native = root / 'native'
+            native.mkdir()
+            path = root / 'petal_config.py'
+            private = native / 'oauth-client.json'
+            for config in [self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]:
+                path.write_text(self.source(config))
+                with patch.object(build, 'run') as run:
+                    build.build_native(root, *build.build_settings(root))
+                    self.assertNotIn('-EmbedOAuth', run.call_args.args[0])
+                self.assertFalse(private.exists())
 
-    def test_only_configured_release_embeds_client_without_passing_values_as_arguments(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(build, 'ROOT', Path(folder)), \
-                patch.object(build, 'run') as run:
-            (build.ROOT / 'sample.build-config.json').write_text(json.dumps(self.sample))
-            path = build.ROOT / 'build-config.json'
-            for index, config in enumerate([None, self.sample, self.paths, dict(self.paths, clientId='', clientSecret='')]):
-                if config:
-                    path.write_text(json.dumps(config))
-                public, enabled = build.build_settings(build.ROOT)
-                self.assertEqual(public, self.paths)
-                stage = build.ROOT / str(index)
-                stage.mkdir()
-                build.build_native(stage, public, enabled)
-                self.assertNotIn('-EmbedOAuth', run.call_args.args[0])
-            path.write_text(json.dumps(self.merged))
-            build.build_native(build.ROOT, *build.build_settings(build.ROOT))
-            public = (build.ROOT / 'native/paths.public.json').read_text(encoding='utf-8')
-            self.assertEqual(json.loads(public), self.paths)
-            run.assert_called_with(['powershell', '-NoProfile', '-File',
-                                    Path(folder) / 'scripts/build-webview2-prototype.ps1',
-                                    '-OutputDirectory', Path(folder) / 'native', '-Prepared', '-EmbedOAuth'])
+            def failed_compiler(args):
+                self.assertIn('-EmbedOAuth', args)
+                self.assertNotIn('OnlyATestSecret', str(args))
+                self.assertEqual(json.loads((native / 'paths.public.json').read_text()), self.paths)
+                self.assertEqual(json.loads(private.read_text()), {k: self.merged[k] for k in ('clientId', 'clientSecret')})
+                raise OSError('simulated compile failure')
+
+            path.write_text(self.source(self.merged))
+            with patch.object(build, 'run', failed_compiler), self.assertRaises(OSError):
+                build.build_native(root, *build.build_settings(root))
+            self.assertFalse(private.exists())
 
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
     def test_current_user_dpapi_rotation_and_failure_does_not_leak_or_overwrite(self):
         script = Path(__file__).resolve().parents[1] / 'scripts/provision-oauth.ps1'
         with tempfile.TemporaryDirectory(prefix='Petal 試験 ') as folder:
             local = Path(folder)
-            path = local / 'fixture.json'
+            path = local / 'petal_config.py'
             target = local / 'Petal/OAuth/client.bin'
             env = dict(os.environ, LOCALAPPDATA=folder)
 
-            def register(data, success):
+            def register(config, success):
+                data = self.source({**self.paths, **config})
                 path.write_text(data, encoding='utf-8-sig')
                 result = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-File',
                                          script, '-ConfigPath', path], env=env, capture_output=True)
@@ -114,7 +114,7 @@ class OAuthBuildTests(unittest.TestCase):
 
             for value in ['OnlyATestSecret', 'OnlyATestSecret+new']:
                 config = {'clientId': '123456', 'clientSecret': value}
-                register(json.dumps({**self.paths, **config}), True)
+                register(config, True)
                 encrypted = target.read_bytes()
                 self.assertNotIn(value.encode(), encrypted)
                 read = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', """
@@ -126,8 +126,9 @@ class OAuthBuildTests(unittest.TestCase):
                 """], env=env, capture_output=True, check=True)
                 self.assertEqual(json.loads(read.stdout), config)
 
-            for invalid in [json.dumps(self.sample), '{"clientSecret":"OnlyATestSecret"', '{"clientId":"abc","clientSecret":"OnlyATestSecret"}',
-                            '{"clientId":"123","clientSecret":""}']:
+            for invalid in [self.sample, {'clientSecret': 'OnlyATestSecret'},
+                            {'clientId': 'abc', 'clientSecret': 'OnlyATestSecret'},
+                            {'clientId': '123', 'clientSecret': ''}]:
                 register(invalid, False)
                 self.assertEqual(target.read_bytes(), encrypted)
             self.assertEqual(list(target.parent.iterdir()), [target])

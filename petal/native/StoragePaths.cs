@@ -23,7 +23,7 @@ internal sealed class StoragePaths
         var tool = Tool;
         if (Program.TestMode)
             return new StoragePaths(Path.Combine(Program.PayloadDirectory, "TestSettings"), "Fixture");
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("build-config.json"))
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("paths.public.json"))
         using (var reader = new StreamReader(stream)) {
             var config = new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

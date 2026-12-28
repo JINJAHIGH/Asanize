@@ -1,45 +1,52 @@
-"""Potion由来の自己完結CMD。実設定を参照せず描画コードを同梱する。"""
+"""ビルド用の設定読み込みと自己完結型ランチャーの生成。"""
+import ast
 import base64
 import json
-import subprocess
 from pathlib import Path
+import subprocess
+import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PATHS = {'releaseFolder': 'releases', 'userDataRoot': r'D:\Petal\Users'}
+PATH_KEYS = ('releaseFolder', 'userDataRoot')
+CONFIG_NAME = 'petal_config.py'
+SAMPLE_NAME = 'sanple_petal_config.py'
+
+
+def read_config(path):
+    """Accept string assignments only. Never execute a shared configuration."""
+    if path.name != CONFIG_NAME or not path.is_file():
+        raise ValueError(f'{SAMPLE_NAME} を {CONFIG_NAME} に名前変更してから、再度ビルドしてください。')
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', SyntaxWarning)
+            tree = ast.parse(path.read_text(encoding='utf-8-sig'))
+    except (SyntaxError, ValueError, OSError):
+        raise ValueError(f'{CONFIG_NAME} の文字コード（UTF-8）と引用符を確認してください。パスは r"..." で囲んでください。') from None
+    values = {}
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=str(value))) if name not in values:
+                values[name] = value
+            case _:
+                raise ValueError(f'{CONFIG_NAME} の {statement.lineno} 行目を確認してください。各項目に文字列を1回だけ代入できます。')
+    keys = set(PATH_KEYS)
+    if values.keys() not in (keys, keys | {'clientId', 'clientSecret'}):
+        raise ValueError(f'{CONFIG_NAME} の項目を {SAMPLE_NAME} に合わせてください。')
+    paths = {key: values[key] for key in PATH_KEYS}
+    if not all(path.strip() for path in paths.values()):
+        raise ValueError('保存先にはフォルダーのパスを指定してください。')
+    client, secret = values.get('clientId', ''), values.get('clientSecret', '')
+    if (client, secret) in (('', ''), ('0000000000000000', 'YOUR_ASANA_CLIENT_SECRET')):
+        return paths, None
+    if not (client.isascii() and client.isdigit() and len(client) <= 64 and client.strip('0') and
+            secret != 'YOUR_ASANA_CLIENT_SECRET' and 1 <= len(secret) <= 1024 and
+            all('!' <= c <= '~' for c in secret)):
+        raise ValueError(f'{CONFIG_NAME} の clientId と clientSecret を両方設定してください。')
+    return paths, {'clientId': client, 'clientSecret': secret}
 
 
 def build_settings(root):
-    """Return path settings and whether the release should embed the OAuth client."""
-    path = root / 'build-config.json'
-    sample = not path.exists()
-    if sample:
-        path = root / 'sample.build-config.json'
-        if not path.exists():
-            return DEFAULT_PATHS.copy(), False
-    try:
-        config = json.loads(path.read_text(encoding='utf-8-sig'))
-    except (ValueError, OSError):
-        raise ValueError(f'{path.name} をUTF-8形式のJSONファイルとして読み込めません。') from None
-    # Older configurations specify a separate location for shared templates.
-    if isinstance(config, dict):
-        config.pop('sharedTemplates', None)
-    keys = set(DEFAULT_PATHS)
-    if not isinstance(config, dict) or config.keys() not in (keys, keys | {'clientId', 'clientSecret'}):
-        raise ValueError(f'{path.name} の項目を sample.build-config.json に合わせてください。')
-    if not all(isinstance(config[key], str) and config[key].strip() for key in DEFAULT_PATHS):
-        raise ValueError('保存先にはフォルダーのパスを指定してください。')
-    paths = {key: config[key] for key in DEFAULT_PATHS}
-    if sample or 'clientId' not in config:
-        return paths, False
-    client, secret = config['clientId'], config['clientSecret']
-    if (client, secret) in (('', ''), ('0000000000000000', 'YOUR_ASANA_CLIENT_SECRET')):
-        return paths, False
-    if not (isinstance(client, str) and isinstance(secret, str) and client.isascii() and
-            client.isdigit() and len(client) <= 64 and client.strip('0') and
-            secret != 'YOUR_ASANA_CLIENT_SECRET' and 1 <= len(secret) <= 1024 and
-            all('!' <= c <= '~' for c in secret)):
-        raise ValueError('build-config.json の clientId と clientSecret を両方設定してください。')
-    return paths, True
+    return read_config(root / CONFIG_NAME)
 
 
 def launcher_text(preview=False, preview_logo=None, user_data_root=None):
@@ -104,10 +111,18 @@ def write_launcher(folder, user_data_root=None):
 if __name__ == '__main__':
     import sys
     if sys.argv[1:2] == ['--public-config']:
-        public, enabled = build_settings(ROOT)
-        if '--require-oauth' in sys.argv and not enabled:
-            raise SystemExit('OAuthクライアント情報が未設定です。')
+        public, _ = build_settings(ROOT)
         Path(sys.argv[2]).write_text(json.dumps(public, ensure_ascii=False), encoding='utf-8')
+    elif sys.argv[1:2] == ['--oauth-pipe']:
+        import os
+        import stat
+        # Only return the two validated fields to the provisioning script's pipe.
+        if not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
+            raise SystemExit(1)
+        _, client = read_config(Path(sys.argv[2]))
+        if not client:
+            raise SystemExit(1)
+        print(json.dumps(client))
     elif '--preview' in sys.argv:
         folder = ROOT / 'build'
         folder.mkdir(exist_ok=True)

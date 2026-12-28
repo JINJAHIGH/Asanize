@@ -14,3 +14,4 @@ __pycache__/
 .env
 *.local.*
 /build-config.json
+/petal_config.py
