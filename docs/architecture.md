@@ -70,11 +70,11 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Asanize.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Asanize.exe`、同じ階層のEXEを開く `Asanize_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
+`scripts/build.py` は両モードでC#ホストを生成する。ローカルとUNC共有のどちらでも、作業先はプロジェクトの build とする。子プロセスの一時フォルダー、PyInstallerとpipのキャッシュもこの配下に指定する。`scripts/Asanize.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Asanize.exe`、同じ階層のEXEを開く `Asanize_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.17.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `releaseFolder` に `Asanize_v0.6.18.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
 - `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置し、起動演出のNOTICEをコメントで埋め込む。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
 
 両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。

@@ -96,9 +96,18 @@ if ($TransferTests) {
         Copy-Item -LiteralPath (Join-Path $root "tests/$name") -Destination (Join-Path $output $name)
     }
 }
-[void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'))
-[void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
-Add-Type -Path $sources -CompilerParameters $parameters
+# Compile the files on the share without loading the SDK or output EXE into PowerShell.
+$parameters.TempFiles = New-Object System.CodeDom.Compiler.TempFileCollection($output, $false)
+$compiler = New-Object Microsoft.CSharp.CSharpCodeProvider
+try {
+    $result = $compiler.CompileAssemblyFromFile($parameters, [string[]]$sources)
+    if ($result.Errors.HasErrors -or $result.NativeCompilerReturnValue -ne 0) {
+        throw ($result.Output -join [Environment]::NewLine)
+    }
+} finally {
+    $compiler.Dispose()
+    $parameters.TempFiles.Dispose()
+}
 if (!$Prepared) {
     Copy-Item -LiteralPath (Join-Path $sdk 'WebView2Loader.dll') -Destination $output -Force
     foreach ($name in @('WebView2-LICENSE.txt', 'WebView2-NOTICE.txt')) {

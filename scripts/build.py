@@ -58,12 +58,13 @@ def pyinstaller_license():
     return None
 
 
-def compiler_folder(root):
-    # resolve() also expands the drive temporarily mapped by the BAT's pushd.
-    if root.drive.startswith('\\\\'):
-        key = hashlib.sha256(str(root).casefold().encode('utf-8')).hexdigest()[:16]
-        return Path(os.environ['LOCALAPPDATA']) / 'Asanize/Build' / key
-    return root / 'build'
+def build_environment(root):
+    work = root / 'build'
+    return {
+        'TEMP': str(work), 'TMP': str(work), 'TMPDIR': str(work),
+        'PYINSTALLER_CONFIG_DIR': str(work / 'cache'),
+        'PIP_CACHE_DIR': str(work / 'pip-cache'),
+    }
 
 
 def build_native(stage, config, oauth):
@@ -250,15 +251,14 @@ def build(mode):
         config.update(releaseFolder=str(versioned.parent), distributionFolder=str(distribution))
     else:
         config['distributionFolder'] = ''
-    work = compiler_folder(ROOT)
+    work = ROOT / 'build'
     work.mkdir(parents=True, exist_ok=True)
-    for key in ('TMP', 'TEMP', 'TMPDIR'):
-        os.environ[key] = str(work)
+    os.environ.update(build_environment(ROOT))
     license_file = pyinstaller_license()
     progress(2, '単体試験')
     run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'])
     # Keep the publication staging area on the same volume as dist for rollback.
-    stage = ROOT / 'build/staging'
+    stage = work / 'staging'
     stage.mkdir(parents=True)
     try:
         package = stage / 'package'

@@ -1,9 +1,18 @@
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
-from scripts.build import __version__, install_package, release_paths
+from scripts.build import __version__, build_environment, install_package, release_paths
+
+
+class BuildFolderTests(unittest.TestCase):
+    def test_local_and_unc_work_files_stay_in_project(self):
+        for name in (r'D:\tools\Asanize', r'\\server\share\開発 用\Asanize'):
+            root = PureWindowsPath(name)
+            env = build_environment(root)
+            for key in ('TEMP', 'TMP', 'TMPDIR', 'PYINSTALLER_CONFIG_DIR', 'PIP_CACHE_DIR'):
+                self.assertTrue(PureWindowsPath(env[key]).is_relative_to(root / 'build'), key)
 
 
 class PackageInstallTests(unittest.TestCase):
