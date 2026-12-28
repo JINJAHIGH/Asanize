@@ -1,5 +1,6 @@
-"""Petal の開発用 EXE と版付きの配布 ZIP を作る。"""
+"""Petal の開発用 EXE、版別 EXE と配布ランチャーを作る。"""
 import argparse
+from contextlib import contextmanager
 import hashlib
 from importlib import metadata
 import json
@@ -12,12 +13,11 @@ import sys
 import tempfile
 from time import perf_counter
 import uuid
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from petal import __version__
-from petal.release import build_settings, write_launcher
+from petal.release import build_settings, write_host_inputs, write_launcher
 from scripts import prepare_webview2
 
 
@@ -79,7 +79,7 @@ def compiler_folder(root):
 
 def build_native(stage, config, oauth):
     native = stage / 'native'
-    (native / 'paths.public.json').write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
+    write_host_inputs(native / 'paths.public.json', config)
     command = ['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-webview2-prototype.ps1',
                '-OutputDirectory', native, '-Prepared']
     private = native / 'oauth-client.json'
@@ -137,12 +137,30 @@ def assemble(package, user_data_root, license_file, mode):
     return missing
 
 
-def install_package(package, dist, previous, release=None):
-    """Replace only this build's files. Publish the ZIP last, on its own volume."""
+def release_paths(config, dist):
+    """Resolve relative settings once, before the EXE moves out of dist."""
+    folders = []
+    for key in ('releaseFolder', 'distributionFolder'):
+        path = Path(config[key])
+        if '..' in path.parts or (path.anchor and not path.is_absolute()):
+            raise ValueError(f'petal_config.py の {key} には絶対パスまたは dist 内の相対パスを指定してください。')
+        folders.append((dist / path).resolve())
+    releases, distribution = folders
+    if releases == distribution or dist.resolve() in folders:
+        raise ValueError('リリース先、配布先、dist には別々のフォルダーを指定してください。')
+    versioned = releases / f'Petal_v{__version__}.exe'
+    if versioned.exists():
+        raise FileExistsError(f'{versioned.name} はリリース済みです。版番号を上げてください。\n  {versioned}\n  同じ版での確認には開発モードを使えます。')
+    return versioned, distribution
+
+
+@contextmanager
+def install_files(package, destination, previous, *, public=False):
+    """Roll back only the files changed by this build if a later step fails."""
     files = []
     for path in [package, *sorted(package.rglob('*'))]:
         name = path.relative_to(package)
-        target = dist / name
+        target = destination / name
         if target.is_symlink() or target.is_junction():
             raise OSError(f'出力先にリンクがあります。 {target}')
         if path.is_dir():
@@ -151,27 +169,24 @@ def install_package(package, dist, previous, release=None):
             raise IsADirectoryError(f'ファイルと同名のフォルダーがあります。 {target}')
         else:
             files.append(name)
-    pending = None
     installed = []
     try:
-        if release:
-            release.parent.mkdir(parents=True, exist_ok=True)
-            pending = release.with_suffix('.' + uuid.uuid4().hex + '.tmp')
-            # The onefile executable is already compressed.
-            with zipfile.ZipFile(pending, 'x') as archive:
-                for name in files:
-                    archive.write(package / name, name)
-
         for name in files:
-            target, backup = dist / name, previous / name
+            target, backup = destination / name, previous / name
             if target.exists():
                 backup.parent.mkdir(parents=True, exist_ok=True)
-                target.replace(backup)
-            installed.append((target, backup))
+                if public:
+                    # Keep the old launcher usable right up to atomic replacement.
+                    shutil.copyfile(target, backup)
+                else:
+                    target.replace(backup)
+            if not public:
+                installed.append((target, backup))
             (package / name).replace(target)
-        if release:
-            pending.rename(release)  # Windows refuses to overwrite a concurrent release.
-    except (OSError, KeyboardInterrupt):
+            if public:
+                installed.append((target, backup))
+        yield files
+    except BaseException:
         try:
             for target, backup in reversed(installed):
                 if backup.exists():
@@ -183,9 +198,38 @@ def install_package(package, dist, previous, release=None):
             previous.rename(recovery)
             raise RuntimeError(f'元のファイルを復元できません。退避先  {recovery}') from error
         raise
+
+
+def publish(dist, files, versioned, distribution, user_data_root):
+    """Stage on each destination volume. The EXE's final name makes it discoverable."""
+    versioned.parent.mkdir(parents=True, exist_ok=True)
+    distribution.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex
+    pending = versioned.with_suffix(f'.{token}.tmp')
+    # Inherit the share's permissions. TemporaryDirectory is private on Windows 3.13+.
+    stage = distribution / f'.petal-{token}'
+    stage.mkdir()
+    try:
+        delivery = stage / 'new'
+        write_launcher(delivery, user_data_root, release_folder=versioned.parent)
+        shutil.copy2(ROOT / 'assets/petal.ico', delivery / 'Petal.ico')
+        for name in files:
+            if name.parts[0] in ('licenses', 'LICENSE'):
+                (delivery / name).parent.mkdir(exist_ok=True, parents=True)
+                shutil.copy2(dist / name, delivery / name)
+        shutil.copyfile(dist / 'Petal.exe', pending)
+        with install_files(delivery, distribution, stage / 'previous', public=True):
+            # Windows rename refuses to overwrite a competing publisher's EXE.
+            pending.rename(versioned)
     finally:
-        if pending:
-            pending.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True)
+        shutil.rmtree(stage)
+
+
+def install_package(package, dist, previous, publication=None, user_data_root=None):
+    with install_files(package, dist, previous) as files:
+        if publication:
+            publish(dist, files, *publication, user_data_root)
 
 
 def build(mode):
@@ -197,11 +241,13 @@ def build(mode):
         raise RuntimeError('Python 3.12 以降の64ビット版が必要です。')
     config, oauth = build_settings(ROOT)
     dist = ROOT / 'dist'
-    release = None
+    publication = None
     if mode == 'release':
-        release = dist / config['releaseFolder'] / f'Petal-{__version__}.zip'
-        if release.exists():
-            raise FileExistsError(f'同じ版のため上書きしません。\n  {release}\n  再ビルドには開発モードを使えます。')
+        publication = release_paths(config, dist)
+        versioned, distribution = publication
+        config.update(releaseFolder=str(versioned.parent), distributionFolder=str(distribution))
+    else:
+        config['distributionFolder'] = ''
     license_file = pyinstaller_license()
     work = compiler_folder(ROOT)
     work.mkdir(parents=True, exist_ok=True)
@@ -221,14 +267,15 @@ def build(mode):
             shutil.move(scratch / 'package', package)
         progress(85, 'ランチャーとライセンス')
         missing = assemble(package, config['userDataRoot'], license_file, mode)
-        progress(95, '配布 ZIP と dist を出力' if release else 'dist を更新')
-        install_package(package, dist, stage / 'previous', release)
+        progress(95, '版別 EXE と配布ランチャーを配置' if publication else 'dist を更新')
+        install_package(package, dist, stage / 'previous', publication, config['userDataRoot'])
     finally:
         shutil.rmtree(stage)
     progress(100, paint(f'ビルド完了  {perf_counter() - started:.1f} 秒', 92))
     print(f'\n  EXE   {dist / "Petal.exe"}')
-    if release:
-        print(f'  ZIP   {release}')
+    if publication:
+        print(f'  リリース   {versioned}')
+        print(f'  配布用     {distribution / "Petal_START.cmd"}')
     if missing:
         print(paint('  配布前に不足しているライセンス・NOTICEを補ってください。', 93))
         print('  ' + '、'.join(missing))

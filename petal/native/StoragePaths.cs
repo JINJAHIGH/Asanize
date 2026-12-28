@@ -7,7 +7,7 @@ using System.Web.Script.Serialization;
 // The build chooses the roots. The signed-in Windows account is resolved at run time.
 internal sealed class StoragePaths
 {
-    internal readonly string Settings, Personal, Shared, Releases;
+    internal readonly string Settings, Personal, Shared, Releases, Distribution;
     internal static string Tool { get { return Environment.GetEnvironmentVariable("PETAL_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory; } }
     internal bool Unavailable { get; private set; }
     internal string Warning { get; private set; }
@@ -16,6 +16,7 @@ internal sealed class StoragePaths
     {
         public string userDataRoot { get; set; }
         public string releaseFolder { get; set; }
+        public string distributionFolder { get; set; }
     }
 
     internal static StoragePaths Open()
@@ -32,7 +33,8 @@ internal sealed class StoragePaths
             // Move each browser/account store intact, without inspecting its contents.
             foreach (string store in new[] { "WebView2", "OAuth" })
                 AdoptDirectory(Path.Combine(legacy, store), Path.Combine(local, "Petal", store));
-            return new StoragePaths(config.userDataRoot, Environment.UserName, legacy, Path.GetFullPath(Path.Combine(tool, config.releaseFolder)));
+            return new StoragePaths(config.userDataRoot, Environment.UserName, legacy,
+                Path.GetFullPath(Path.Combine(tool, config.releaseFolder)), config.distributionFolder);
         }
     }
 
@@ -45,7 +47,7 @@ internal sealed class StoragePaths
         Directory.Move(source, target);
     }
 
-    internal StoragePaths(string root, string account, string legacy = null, string releases = null)
+    internal StoragePaths(string root, string account, string legacy = null, string releases = null, string distribution = null)
     {
         if (String.IsNullOrWhiteSpace(account) || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             account.EndsWith(".") || account.EndsWith(" ") || !Path.IsPathRooted(root))
@@ -56,6 +58,7 @@ internal sealed class StoragePaths
         Personal = Path.Combine(user, "templates");
         Shared = Path.Combine(root, "shared-public");
         Releases = releases ?? Path.Combine(root, "releases");
+        Distribution = distribution;
         try {
             if (String.Equals(user, Shared, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("共用フォルダーとユーザー名が重複しています。");

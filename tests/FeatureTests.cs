@@ -31,14 +31,15 @@ internal static class FeatureTests
     {
         string folder = System.IO.Path.Combine(Program.PayloadDirectory, "update-fixture");
         System.IO.Directory.CreateDirectory(folder);
-        string build = System.IO.Path.Combine(folder, "build-info.json");
+        string build = System.IO.Path.Combine(folder, "Petal_v4.0.0.exe");
+        string newer = System.IO.Path.Combine(folder, "Petal_v4.1.0.exe");
         int calls = 0;
         try {
             using (var checks = new ReleaseChecks(folder, v => calls++)) {
                 var timer = (System.Windows.Forms.Timer)typeof(ReleaseChecks)
                     .GetField("timer",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(checks);
                 Check(!timer.Enabled && timer.Interval == 3600000, "Default auto-check timer");
-                System.IO.File.WriteAllText(build, "{\"version\":\"4.0.0\"}");
+                System.IO.File.WriteAllText(build, "");
                 await checks.Check();
                 Check(calls == 0 && checks.Result.Contains("4.0.0"), "Manual check must not notify");
                 timer.Interval = 100; // accelerate only the isolated test timer
@@ -47,13 +48,16 @@ internal static class FeatureTests
                 Check(calls == 1, "Missing first auto-check");
                 await Task.Delay(250);
                 Check(calls == 1, "Repeated alert");
-                System.IO.File.WriteAllText(build, "{\"version\":\"4.1.0\"}");
+                System.IO.File.WriteAllText(newer, "");
                 for (int i=0; i<30 && calls<2; ++i) await Task.Delay(50);
                 Check(calls == 2, "Periodic update not detected");
                 checks.Enable(false);
                 Check(!timer.Enabled, "Timer still active");
             }
-        } finally { System.IO.File.Delete(build); }
+        } finally {
+            System.IO.File.Delete(build);
+            System.IO.File.Delete(newer);
+        }
     }
 
     static async Task VerifyInboxSwitches(WebView2 hub, AppSession session)

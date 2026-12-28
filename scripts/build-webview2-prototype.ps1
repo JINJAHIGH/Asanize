@@ -14,9 +14,10 @@ if (!$Prepared) {
     if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 }
 $config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
-if (@($config.PSObject.Properties).Count -ne 2) { throw '公開設定には保存先だけを指定してください。' }
-foreach ($setting in @('userDataRoot','releaseFolder')) {
+if (@($config.PSObject.Properties).Count -ne 3) { throw '公開設定には保存先だけを指定してください。' }
+foreach ($setting in @('userDataRoot','releaseFolder','distributionFolder')) {
     $path = $config.$setting
+    if ($setting -eq 'distributionFolder' -and $path -ceq '') { continue }
     if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path) -or $path -ne $path.Trim() -or
         $path -match '(^|[\\/])\.\.([\\/]|$)|[<>"|?*\x00-\x1f]|^([a-z]:($|[^\\/])|[\\/](?![\\/]))|^(?![a-z]:).*:|^[a-z]:.*:') {
         throw "petal_config.py の $setting に有効なフォルダーを指定してください。"
@@ -76,6 +77,7 @@ $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
 # Launcher.cs is compiled separately by Petal_START.cmd.
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'petal/native') -File -Filter '*.cs' |
     Where-Object Name -ne 'Launcher.cs' | Select-Object -ExpandProperty FullName)
+$sources += (Join-Path $output 'Version.cs')
 if ($TransferTests) {
     foreach ($name in @('TabLayoutTests.cs','LocalDataTests.cs','FeatureTests.cs','ApiFeedTests.cs','AsanaApiTests.cs')) {
         $sources += (Join-Path $root "tests/$name")

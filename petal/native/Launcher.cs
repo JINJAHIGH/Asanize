@@ -13,6 +13,7 @@ using System.Threading;
 public static class Launcher
 {
     public static byte[] IconBytes;
+    public static string DisplayVersion;
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     // VBA2SRC (MIT) / OpenAI Codex (Apache-2.0) 由来の水中描画。
@@ -160,7 +161,7 @@ public static class Launcher
                 graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString("Petal", titleFont, titleBrush, 50, 190, textFormat);
                 graphics.DrawString("Petalを起動しています...", messageFont, textBrush, 52, 247, textFormat);
-                graphics.DrawString("0.6.13   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
+                graphics.DrawString(DisplayVersion + "   |   Esc: skip", hintFont, hintBrush, 22, 447, textFormat);
             }
             finally { graphics.Restore(state); }
         }
@@ -251,9 +252,9 @@ public static class Launcher
                     timer.Start(); Application.Run(intro);
                     // Esc/×で演出だけを閉じる。起動中のEXEやEdgeは終了させない。
                     if (Volatile.Read(ref finished) && process != null) process.Dispose();
-                    if (timedOut) MessageBox.Show("起動の表示確認がタイムアウトしました。配布フォルダへの接続と実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (timedOut) MessageBox.Show("起動の表示確認がタイムアウトしました。EXEの場所と実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     else if (failure != null || (exitedEarly && !failureSignal.WaitOne(0) && !signal.WaitOne(0)))
-                        MessageBox.Show("Petal.exeを起動できません。同じフォルダにEXEがあることと実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show("Petalを起動できません。EXEの場所と実行許可を確認してください。", "Petal", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             finally { mutex.ReleaseMutex(); }

@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -49,6 +50,28 @@ class RuntimeTests(unittest.TestCase):
         with patch.object(runtime.subprocess, 'Popen', side_effect=OSError), patch.object(runtime, 'failure') as notify:
             self.assertEqual(runtime.main(), 1)
             notify.assert_called_once()
+
+    def test_release_restart_uses_published_launcher_after_host_exit(self):
+        child = MagicMock()
+        child.__enter__.return_value = child
+        child.wait.return_value = runtime.RESTART_EXIT_CODE
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(runtime.sys, 'frozen', True, create=True), \
+             patch.object(runtime.sys, '_MEIPASS', directory, create=True), \
+             patch.object(runtime.sys, 'argv', ['Petal_v1.0.0.exe']), \
+             patch.dict(os.environ, PETAL_READY_EVENT='old-ready'), \
+             patch.object(os, 'startfile', create=True) as launch, \
+             patch.object(runtime.subprocess, 'Popen', return_value=child) as spawn:
+            paths = runtime.host_path().with_name('paths.public.json')
+            paths.parent.mkdir()
+            destination = Path(directory) / '配布 用'
+            paths.write_text(json.dumps({'distributionFolder': str(destination)}))
+            self.assertEqual(runtime.main(), 0)
+            child.wait.assert_called_once()
+            spawn.assert_called_once()
+            launch.assert_called_once_with(destination / 'Petal_START.cmd', cwd=os.environ['SystemRoot'], show_cmd=0)
+            self.assertEqual(os.environ['PYINSTALLER_RESET_ENVIRONMENT'], '1')
+            self.assertNotIn('PETAL_READY_EVENT', os.environ)
 
     def test_frozen_host_path_does_not_depend_on_current_directory(self):
         with patch.object(runtime.sys, 'frozen', True, create=True), patch.object(runtime.sys, '_MEIPASS', 'C:/bundle', create=True):

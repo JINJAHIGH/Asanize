@@ -4,10 +4,15 @@ import base64
 import json
 from pathlib import Path
 import subprocess
+import sys
 import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
-PATH_KEYS = ('releaseFolder', 'userDataRoot')
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from petal import __version__
+
+PATH_KEYS = ('releaseFolder', 'distributionFolder', 'userDataRoot')
 CONFIG_NAME = 'petal_config.py'
 SAMPLE_NAME = 'sanple_petal_config.py'
 
@@ -29,6 +34,8 @@ def read_config(path):
                 values[name] = value
             case _:
                 raise ValueError(f'{CONFIG_NAME} の {statement.lineno} 行目を確認してください。各項目に文字列を1回だけ代入できます。')
+    # Keep existing 0.6.13 configurations usable without changing credentials.
+    values.setdefault('distributionFolder', 'distribution')
     keys = set(PATH_KEYS)
     if values.keys() not in (keys, keys | {'clientId', 'clientSecret'}):
         raise ValueError(f'{CONFIG_NAME} の項目を {SAMPLE_NAME} に合わせてください。')
@@ -49,7 +56,14 @@ def build_settings(root):
     return read_config(root / CONFIG_NAME)
 
 
-def launcher_text(preview=False, preview_logo=None, user_data_root=None):
+def write_host_inputs(config_file, paths):
+    config_file.write_text(json.dumps(paths, ensure_ascii=False), encoding='utf-8')
+    config_file.with_name('Version.cs').write_text(
+        f'[assembly: System.Reflection.AssemblyVersion("{__version__}.0")]\n'
+        f'[assembly: System.Reflection.AssemblyFileVersion("{__version__}.0")]\n', encoding='utf-8')
+
+
+def launcher_text(preview=False, preview_logo=None, user_data_root=None, release_folder=None):
     source = (ROOT / 'petal/native/Launcher.cs').read_text(encoding='utf-8-sig')
     logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/petal.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
@@ -77,8 +91,38 @@ Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -
     if not preview and user_data_root is None:
         user_data_root = build_settings(ROOT)[0]['userDataRoot']
     root = base64.b64encode((user_data_root or '').encode('utf-8')).decode('ascii')
+    before = ''
+    version = f"[Launcher]::DisplayVersion = '{__version__}'\n"
+    if release_folder is not None and not preview:
+        if not Path(release_folder).is_absolute():
+            raise ValueError('配布用ランチャーにはリリースフォルダーの絶対パスが必要です。')
+        releases = base64.b64encode(str(release_folder).encode('utf-8')).decode('ascii')
+        header = header.replace('%~dp0Petal.exe', '')
+        # Resolve once, before either startup path. Never fall back to an adjacent EXE.
+        before = r"""$releases = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__RELEASES__'))
+$latest = $null
+try {
+    foreach ($file in [IO.DirectoryInfo]::new($releases).EnumerateFiles('Petal_v*.exe')) {
+        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if ($file.Name -notmatch '\APetal_v([0-9]+\.[0-9]+\.[0-9]+)\.exe\z') { continue }
+        $candidate = $Matches[1] -as [Version]
+        if ($null -ne $candidate -and ($null -eq $latest -or $candidate -gt $latest)) {
+            $latest = $candidate
+            $env:PETAL_TARGET = $file.FullName
+        }
+    }
+} catch {
+    [void][Windows.Forms.MessageBox]::Show("リリースフォルダーに接続できません。保存先とアクセス権を確認してください。$([Environment]::NewLine)$releases",'Petal')
+    return
+}
+if ($null -eq $latest) {
+    [void][Windows.Forms.MessageBox]::Show("リリースフォルダーに Petal_vX.Y.Z.exe が見つかりません。$([Environment]::NewLine)$releases",'Petal')
+    return
+}
+""".replace('__RELEASES__', releases)
+        version = '[Launcher]::DisplayVersion = $latest.ToString()\n'
     # Preview never opens a settings file. Keep the configured path out of executable code.
-    before = """$skipIntro = 0
+    before += """$skipIntro = 0
 if (-not (__PREVIEW__)) {
     try {
         $root = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__ROOT__'))
@@ -90,29 +134,31 @@ if (-not (__PREVIEW__)) {
     } catch { }
 }
 if ($skipIntro) {
-    [void][Diagnostics.Process]::Start($env:PETAL_TARGET)
+    try { [void][Diagnostics.Process]::Start($env:PETAL_TARGET) }
+    catch { [void][Windows.Forms.MessageBox]::Show('Petalを起動できません。EXEの場所と実行許可を確認してください。','Petal') }
     return
 }
 """.replace('__PREVIEW__', '$' + str(preview).lower()).replace('__ROOT__', root)
     header = header.replace('Add-Type -ReferencedAssemblies', before + 'Add-Type -ReferencedAssemblies')
-    return (header + source + "\n'@\n" +
+    return (header + source + "\n'@\n" + version +
             f"[Launcher]::IconBytes=[Convert]::FromBase64String('{ico}')\n" +
             f"[Launcher]::Launch($env:PETAL_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')
 
 
-def write_launcher(folder, user_data_root=None):
+def write_launcher(folder, user_data_root=None, release_folder=None):
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / 'Petal_START.cmd').write_bytes(launcher_text(user_data_root=user_data_root).encode('utf-8'))
+    cmd = launcher_text(user_data_root=user_data_root, release_folder=release_folder)
+    (folder / 'Petal_START.cmd').write_bytes(cmd.encode('utf-8'))
     notice = ROOT / 'licenses/animation-NOTICE.txt'
     if notice.is_file():
         (folder / 'Petal_START.NOTICE.txt').write_bytes(notice.read_bytes())
 
 
 if __name__ == '__main__':
-    import sys
     if sys.argv[1:2] == ['--public-config']:
         public, _ = build_settings(ROOT)
-        Path(sys.argv[2]).write_text(json.dumps(public, ensure_ascii=False), encoding='utf-8')
+        public['distributionFolder'] = ''  # Standalone development host.
+        write_host_inputs(Path(sys.argv[2]), public)
     elif sys.argv[1:2] == ['--oauth-pipe']:
         import os
         import stat

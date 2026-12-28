@@ -66,7 +66,7 @@ internal sealed partial class AppSession : ApplicationContext
         Notifications.AllowDelivery = () => Data.Settings.windowsNotifications &&
             (Data.Settings.backgroundNotifications || Windows.Any(w => w.Visible && w.WindowState != FormWindowState.Minimized));
         Startup = new StartupLink(Program.TestMode ? paths.Settings :
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup), StoragePaths.Tool, paths.Settings);
+            Environment.GetFolderPath(Environment.SpecialFolder.Startup), StoragePaths.Tool, paths.Settings, paths.Distribution);
         if (!paths.Unavailable && !Program.TestMode) Startup.Initialize();
         Updates = new ReleaseChecks(paths.Releases, version => Notifications.UpdateAvailable(version));
         Updates.Enable(Data.Settings.autoUpdate);

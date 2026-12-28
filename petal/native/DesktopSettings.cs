@@ -4,17 +4,19 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 // Startup is per PC. It is deliberately not part of portable preferences.
 internal sealed class StartupLink
 {
-    readonly string link, tool, marker;
+    readonly string link, tool, launcher, marker;
+    readonly bool published;
     internal string Warning { get; private set; }
-    internal StartupLink(string folder, string directory, string settings)
+    internal StartupLink(string folder, string directory, string settings, string distribution = null)
     {
-        tool = directory;
+        published = !String.IsNullOrEmpty(distribution);
+        tool = published ? distribution : directory;
+        launcher = Path.Combine(tool, "Petal_START.cmd");
         // Settings may be shared across machines, but Startup is local to this PC.
         marker = Path.Combine(settings, ".startup-" + Environment.MachineName);
         if (!String.IsNullOrWhiteSpace(folder)) link = Path.Combine(folder, "Petal.lnk");
@@ -30,31 +32,42 @@ internal sealed class StartupLink
     internal void Initialize()
     {
         try {
-            if (link != null && !Enabled) {
+            if (Enabled) {
+                if (published && NeedsMigration(link, false)) Set(true);
+                else Remember();
+                return;
+            }
+            // Never register again after an opt-out or manual removal.
+            if (File.Exists(marker)) return;
+            if (link != null) {
                 string old = Path.Combine(Path.GetDirectoryName(link), "Asana WebApp.lnk");
-                if (File.Exists(old) && IsOldLauncher(old)) {
+                if (File.Exists(old) && NeedsMigration(old, true)) {
                     Set(true);
                     File.Delete(old);
                     return;
                 }
             }
-            // Once initialized, respect a missing shortcut, including one removed in Explorer.
-            if (File.Exists(marker)) return;
-            if (Enabled) Remember();
-            else Set(true);
+            Set(true);
         } catch (Exception ex) {
             Warning = ex is InvalidOperationException ? ex.Message : "スタートアップの初期設定を保存できませんでした。";
         }
     }
 
-    static bool IsOldLauncher(string path)
+    bool NeedsMigration(string path, bool legacy)
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
         try {
             dynamic shortcut = shell.CreateShortcut(path);
             try {
-                return String.Equals(Path.GetFileName((string)shortcut.TargetPath),
-                    "Asana-WebApp_START.cmd", StringComparison.OrdinalIgnoreCase);
+                string target = shortcut.TargetPath;
+                string name = Path.GetFileName(target);
+                if (legacy) return String.Equals(name, "Asana-WebApp_START.cmd", StringComparison.OrdinalIgnoreCase);
+                // Only retarget shortcuts created by Petal. A user can own another Petal.lnk.
+                return (string)shortcut.Description == "Petal" &&
+                    !String.Equals(target, launcher, StringComparison.OrdinalIgnoreCase) &&
+                    (String.Equals(name, "Petal_START.cmd", StringComparison.OrdinalIgnoreCase) ||
+                     String.Equals(name, "Petal.exe", StringComparison.OrdinalIgnoreCase) ||
+                     ReleaseChecks.ParseVersion(name) != null);
             } finally { Marshal.ReleaseComObject(shortcut); }
         } finally { Marshal.ReleaseComObject(shell); }
     }
@@ -62,8 +75,8 @@ internal sealed class StartupLink
     internal void Set(bool enable)
     {
         if (link == null) throw new InvalidOperationException("スタートアップフォルダーが見つかりません。");
-        string launcher = Path.Combine(tool, "Petal_START.cmd");
-        if (enable && !File.Exists(launcher)) throw new InvalidOperationException("EXE と同じ場所に Petal_START.cmd が必要です。");
+        if (enable && !File.Exists(launcher))
+            throw new InvalidOperationException("Petal_START.cmd が見つかりません。ランチャーの場所とアクセス権を確認してください。");
         string stage = link + "." + Guid.NewGuid().ToString("N") + ".lnk";
         try {
             if (!enable) {
@@ -78,8 +91,9 @@ internal sealed class StartupLink
                 dynamic shortcut = shell.CreateShortcut(stage);
                 try {
                     shortcut.TargetPath = launcher;
-                    shortcut.WorkingDirectory = tool;
-                    shortcut.IconLocation = Path.Combine(tool, "Petal.exe") + ",0";
+                    // cmd.exe needs a local working directory even when its target lives on a share.
+                    shortcut.WorkingDirectory = published ? Environment.SystemDirectory : tool;
+                    shortcut.IconLocation = Path.Combine(tool, published ? "Petal.ico" : "Petal.exe") + ",0";
                     shortcut.Description = "Petal";
                     shortcut.Save();
                 } finally { Marshal.ReleaseComObject(shortcut); }
@@ -122,30 +136,24 @@ internal sealed class ReleaseChecks : IDisposable
 
     async void BeginCheck() { await Check(); }
 
-    // Read metadata or filenames only. Never load binaries from a release share.
+    internal static Version ParseVersion(string name)
+    {
+        var match = Regex.Match(name ?? "", @"\APetal_v([0-9]+\.[0-9]+\.[0-9]+)\.exe\z", RegexOptions.IgnoreCase);
+        Version version;
+        return match.Success && Version.TryParse(match.Groups[1].Value, out version) ? version : null;
+    }
+
+    // Read filenames only. Never load binaries from a release share.
     internal static Version Latest(string directory)
     {
         Version latest = null;
-        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)) {
-            string name = Path.GetFileName(file);
-            string candidate;
-            if (String.Equals(name, "build-info.json", StringComparison.OrdinalIgnoreCase)) {
-                var info = new FileInfo(file);
-                if (info.Length > 65536 || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var metadata = new JavaScriptSerializer().Deserialize<Build>(File.ReadAllText(file));
-                candidate = metadata == null ? null : metadata.version;
-            } else {
-                var m = Regex.Match(name, @"\APetal[-_ ]v?([0-9]+\.[0-9]+\.[0-9]+)\.(exe|zip)\z", RegexOptions.IgnoreCase);
-                if (!m.Success) continue;
-                candidate = m.Groups[1].Value;
-            }
-            Version version;
-            if (Version.TryParse(candidate, out version) && version.Build >= 0 && (latest == null || version > latest))
-                latest = version;
+        foreach (var file in new DirectoryInfo(directory).EnumerateFiles("Petal_v*.exe")) {
+            if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            var version = ParseVersion(file.Name);
+            if (version != null && (latest == null || version > latest)) latest = version;
         }
         return latest;
     }
-    sealed class Build { public string version { get; set; } }
 
     internal Task Check()
     {

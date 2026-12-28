@@ -14,7 +14,7 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。配布版ではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了と一時フォルダーの片付けを待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けて配布EXEを独立したプロセスとして起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
+「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了と一時フォルダーの片付けを待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Petal_START.cmd` を通してその時点の最新版を選び、開発版は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
 
 「接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
 
@@ -58,7 +58,9 @@ effects.js は features.js と同じオリジン検査の後に実行する。�
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
-更新確認は既定でオン。`releaseFolder` を対象に、アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。既存リンクは初回登録で上書きしない。
+更新確認は既定でオン。`releaseFolder` 直下の `Petal_vX.Y.Z.exe` だけを対象に、ランチャーと同じくバージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
+
+スタートアップはWindowsユーザーのStartup内の `Petal.lnk` の存在で判定する。リリース版では `distributionFolder` の `Petal_START.cmd` をリンク先、`Petal.ico` をアイコンに使う。旧版のPetalが登録済みなら起動時にリンク先を更新する。初回登録済みの印を `Settings\.startup-<PC名>` に保存し、次回以降は削除されたリンクを復活させない。
 
 個人設定の引き継ぎでは `Preferences.cs` が選択範囲と形式を検証し、保存先を既定の設定ファイル名と検証済み個人IDから組み立てる。旧版の設定の読み込みとインポートでは、廃止したタスク完了演出の設定を無視する。保存とエクスポートには現行の設定だけを含める。書き込み失敗時は先に書いたファイルの復旧を試みる。設定の競合はプロパティ単位、テンプレートの競合はID単位で判定する。
 
@@ -66,9 +68,16 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` にEXE、ランチャー、ライセンス・NOTICE、`build-info.json` などを配置する。リリース時だけ `releaseFolder` に版付きZIP（例 `Petal-0.6.13.zip`）を追加する。既存のZIPは上書きしない。更新確認はZIPの名前を読めるため、確認先の直下に別の `build-info.json` は作らない。
+`scripts/build.py` は両モードでC#ホストを生成する。UNC共有上からビルドするときも、コンパイルの作業先とPyInstallerのキャッシュはローカルPCに置く。`scripts/Petal.spec` はPythonの依存解析後にホストを組み込み、C#だけが変わったときも解析結果を再利用する。`dist` に `Petal.exe`、同じ階層のEXEを開く `Petal_START.cmd`、ライセンス・NOTICE、`build-info.json` などを配置する。開発モードではここまでで完了する。
 
-`petal_config.py` は両モードで必須。ファイルがなければ、`sanple_petal_config.py` の名前変更を案内して停止する。旧JSONは読み込まない。設定ファイルは実行せず、各項目に直接代入した文字列を読む。実設定はGitから除外し、ホストの公開設定 `paths.public.json` には `userDataRoot`（例 `D:\Petal\Users`）と `releaseFolder`（例 `releases`）だけを書き出す。どちらもドライブ名付き絶対パスとUNCパスを使える。`releaseFolder` の相対パスはビルド時には `dist`、実行時には配布EXEのフォルダーを基準に解決する。
+リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
+
+- `releaseFolder` に `Petal_v0.6.14.exe` のような版付きEXEを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
+- `distributionFolder` に固定名の `Petal_START.cmd`、`Petal.ico`、`Petal_START.NOTICE.txt`、`LICENSE`、`licenses/` を配置する。ランチャーは実行のたびにビルド時に決まった `releaseFolder` から最新のEXEを選び、起動する。
+
+両フォルダーとも配布担当者だけが書き込めるようにし、利用者には読み取りと実行を許可する。
+
+`petal_config.py` は両モードで必須。ファイルがなければ、`sanple_petal_config.py` の名前変更を案内して停止する。旧JSONは読み込まない。設定ファイルは実行せず、各項目に直接代入した文字列を読む。実設定はGitから除外し、ホストの公開設定 `paths.public.json` とOAuth情報を分離する。`userDataRoot` はドライブ名付き絶対パスまたはUNCパスを指定する。`releaseFolder` と `distributionFolder` はこれらに加えて `dist` 基準の相対パスを使える。既定の出力先はそれぞれ `dist/releases`、`dist/distribution`。旧設定に `distributionFolder` がない場合にも既定値を使う。
 
 通常版の `StoragePaths.Open()` は、起動時に `userDataRoot` と `Environment.UserName` を組み合わせる。以下の表は `<userDataRoot>\<Windowsユーザー名>` を基準とする。Asanaアカウントを切り替えたりログアウトしたりしても自動では消去しない。Windowsユーザー名が同じ場合は同じ保存先になるので、ネットワーク共有では利用者ごとのアクセス権を設定する。試験版は専用ディレクトリの `TestSettings\Fixture` を使い、旧データの移行も行わない。
 
@@ -196,12 +205,12 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 | WebView2 SDK 1.0.4402.50 | `vendor/webview2/` の3つのDLLをSHA-256で照合。ビルド時のNuGet通信は不要。Runtimeは既存のEvergreenを使用 |
 | PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
-| VBA2SRC（MIT） | ビルドモードの切り替え、版別の配布、進捗・結果表示を参考にした。ビルドコードの流用はない |
+| VBA2SRC（MIT） | ビルドモードの切り替え、版別EXEと固定ランチャーの配置、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [同梱ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |
 
 [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) の `lib/net462/` から `Microsoft.Web.WebView2.Core.dll` と `Microsoft.Web.WebView2.WinForms.dll`、`runtimes/win-x64/native/` から `WebView2Loader.dll` を収録した。SDK原本のライセンスとNOTICEは `licenses/WebView2-LICENSE.txt` と `licenses/WebView2-NOTICE.txt` に保存する。
 
-WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` へ配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
+WebView2・Python・PyInstaller・Font AwesomeのライセンスとNOTICEは、入手できたものを `dist/licenses` とリリース時の配布フォルダーの `licenses` に配置する。不足は完了時に表示し、ビルドは続ける。EXEと通知の赤いアプリマークは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 

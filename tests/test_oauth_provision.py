@@ -13,7 +13,7 @@ from petal import release
 
 
 class OAuthBuildTests(unittest.TestCase):
-    paths = {'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}
+    paths = {'releaseFolder': 'releases', 'distributionFolder': 'distribution', 'userDataRoot': 'D:/data'}
     sample = dict(paths, clientId='0000000000000000', clientSecret='YOUR_ASANA_CLIENT_SECRET')
     merged = dict(paths, clientId='12345678900001', clientSecret='OnlyATestSecret')
 
@@ -31,6 +31,8 @@ class OAuthBuildTests(unittest.TestCase):
                     build.build(mode)
             self.assertFalse((build.ROOT / 'build').exists())
             sample.rename(build.ROOT / 'petal_config.py')
+            self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
+            (build.ROOT / 'petal_config.py').write_text(self.source({'releaseFolder': 'releases', 'userDataRoot': 'D:/data'}))
             self.assertEqual(build.build_settings(build.ROOT), (self.paths, None))
 
     def test_configuration_does_not_execute_code_or_echo_values(self):
@@ -51,13 +53,14 @@ class OAuthBuildTests(unittest.TestCase):
             (root / 'petal/native').mkdir(parents=True)
             script = root / 'petal/release.py'
             shutil.copyfile(release.__file__, script)
+            shutil.copyfile(Path(release.__file__).with_name('__init__.py'), script.with_name('__init__.py'))
             (root / 'petal/native/Launcher.cs').write_text('fixture')
             path = root / 'petal_config.py'
             output = root / 'paths.public.json'
             path.write_text(self.source(self.merged), encoding='utf-8-sig')
             cmd = [sys.executable, script, '--public-config', output]
             subprocess.run(cmd, check=True)
-            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), self.paths)
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), dict(self.paths, distributionFolder=''))
             with patch.object(release, 'ROOT', root):
                 text = release.launcher_text()
                 self.assertNotIn(self.merged['clientSecret'], text)

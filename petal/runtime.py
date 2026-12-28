@@ -1,5 +1,6 @@
 """自分で起動したUIホストだけを待機し、終了後に展開物を片付ける。"""
 import ctypes
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,7 +17,7 @@ def host_path():
     return Path(__file__).resolve().parents[1] / 'build/webview2-prototype/Petal.exe'
 
 
-def failure():
+def failure(message='本体を起動できません。実行許可と空き容量を確認してください。'):
     name = os.environ.get('PETAL_READY_EVENT')
     if name:
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -28,7 +29,7 @@ def failure():
         if handle:
             kernel.SetEvent(handle)
             kernel.CloseHandle(handle)
-    ctypes.windll.user32.MessageBoxW(None, '本体を起動できません。配布物を再展開し、実行許可と空き容量を確認してください。', 'Petal', 16)
+    ctypes.windll.user32.MessageBoxW(None, message, 'Petal', 16)
 
 
 def main():
@@ -43,12 +44,22 @@ def main():
         if status != RESTART_EXIT_CODE:
             return status
 
-        # Start the installed executable with its own onefile extraction directory.
-        # The old host has released its mutex and the old payload is gone.
+        # The host has released its mutex. Give the next process a fresh extraction directory.
+        os.environ['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+        os.environ.pop('PETAL_READY_EVENT', None)
         args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
-        restart_env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
-        restart_env.pop('PETAL_READY_EVENT', None)
-        subprocess.Popen([sys.executable, *args], env=restart_env, creationflags=subprocess.CREATE_NO_WINDOW)
+        if getattr(sys, 'frozen', False) and '--test-mode' not in args:
+            paths = host_path().with_name('paths.public.json')
+            distribution = json.loads(paths.read_text(encoding='utf-8'))['distributionFolder']
+            if distribution:
+                launcher = Path(distribution) / 'Petal_START.cmd'
+                try:
+                    os.startfile(launcher, cwd=os.environ['SystemRoot'], show_cmd=0)
+                except OSError:
+                    failure(f'再起動できません。配布ランチャーの場所とアクセス権を確認してください。\n{launcher}')
+                    return 1
+                return 0
+        subprocess.Popen([sys.executable, *args], env=dict(os.environ), creationflags=subprocess.CREATE_NO_WINDOW)
         return 0
     except OSError:
         failure()
