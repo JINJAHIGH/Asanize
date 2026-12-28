@@ -506,11 +506,26 @@ internal static class FeatureTests
                     getComputedStyle(badge).backgroundColor==='rgb(8, 199, 184)';
             })()")=="true","Developer mode badge missing or wrong colors");
             await CaptureSettings(hub,"developer");
+            var openingTime = System.Diagnostics.Stopwatch.StartNew();
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=developer]').click();page.querySelector('button').click()");
             await Task.Delay(350);
             var overlay=hub.FindForm().Controls.Cast<System.Windows.Forms.Control>().SingleOrDefault(c=>c.GetType().Name=="Opening");
             Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
-            await Task.Delay(3000);
+            Check(overlay.Region == null, "Opening should start fully covered");
+            bool sawCenter = false, sawExpansion = false;
+            while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 6500) {
+                var cover = overlay.Region;
+                int x = overlay.Width/2, y = overlay.Height/2;
+                if (cover != null && !cover.IsVisible(x,y) && cover.IsVisible(0,0)) {
+                    if (cover.IsVisible(x+x/2,y)) sawCenter = true;
+                    else if (sawCenter) sawExpansion = true;
+                }
+                await Task.Delay(20);
+            }
+            Program.Log("opening-duration-ms=" + openingTime.ElapsedMilliseconds);
+            Check(openingTime.ElapsedMilliseconds >= 4900 && openingTime.ElapsedMilliseconds < 6000,
+                  "Opening should last five seconds");
+            Check(sawExpansion, "Opening should reveal the center, then the sides, then the corners");
             Check(overlay.IsDisposed && hub.Visible, "Opening should restore settings");
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=info]').click()");
             Program.Log("verify-opening-preview");
