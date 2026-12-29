@@ -36,7 +36,9 @@ internal sealed partial class AppSession : ApplicationContext
 
     internal static Icon LoadAppIcon()
     {
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
+        // The distribution launcher stays at the same path across host updates.
+        var owner = Program.Hosted ? Assembly.GetEntryAssembly() : Assembly.GetExecutingAssembly();
+        using (var stream = owner.GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) return (Icon)source.Clone();
     }
 
@@ -48,7 +50,8 @@ internal sealed partial class AppSession : ApplicationContext
         restoreEnabled = Data.Settings.startupMode == "restore";
         RefreshTemplateIcons();
         Icon = LoadAppIcon();
-        tray = new NotifyIcon { Icon = Icon, Text = "Asanize " + ReleaseChecks.Current, ContextMenuStrip = menu, Visible = true };
+        // Keep one notification icon per launcher, independent of the host version.
+        tray = new NotifyIcon { Icon = Icon, Text = "Asanize.exe", ContextMenuStrip = menu, Visible = true };
         Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();
             else if (!tab.Closed) { tab.Owner.Reveal(); if (UiTheme.Tabs) tab.Owner.SelectTab(tab); }

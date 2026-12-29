@@ -1004,8 +1004,11 @@ internal static class FeatureTests
               purple.B>purple.R && purple.B>purple.G && yellow!=purple &&
               ModernMenu.HighlightColor("Asana サーバー接続テスト",true)==ModernMenu.HighlightColor("Asana サーバー接続テスト",false),
               "Application menu highlight colors");
-        var tray = (System.Windows.Forms.ContextMenuStrip)typeof(AppSession)
-            .GetField("menu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
+        var indicator = (System.Windows.Forms.NotifyIcon)typeof(AppSession)
+            .GetField("tray", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(session);
+        Check(indicator.Visible && indicator.Text == "Asanize.exe" && indicator.Icon == session.Icon,
+            "Tray icon must have a stable launcher name and icon");
+        var tray = indicator.ContextMenuStrip;
         Check(BrowserForm.ConnectivityUrl == "https://connectivity-test.asana.com/" &&
             BrowserForm.AsanaLink(BrowserForm.ConnectivityUrl) == null &&
             !NotificationBridge.Trusted(BrowserForm.ConnectivityUrl), "Connectivity site should not gain Asana page privileges");

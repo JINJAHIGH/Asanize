@@ -20,7 +20,9 @@ WebView2の管理DLLは本体に埋め込み、`WebView2Loader.dll` は版別EXE
 
 ローカル確認用の `dist/Asanize.exe` はPyInstallerのonedir/windowed形式。リリース版の通常起動では、配布先のランチャーを起動して終了する。開発版とローカル試験モードでは `Asanize_vX.Y.Z/native` 内のWinFormsホストを別プロセスで起動し、終了を待つ。この構成ではホストと同じ場所から `WebView2Loader.dll` を読み込む。開発版の通常起動と「開発」のプレビューでは、本体側の約3秒の花の演出を使う。
 
-最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
+配布版はランチャーのプロセス内で `AppSession` が `NotifyIcon` を1つだけ作成する。通知領域とウィンドウのアイコンはエントリアセンブリ（配布先の `Asanize.exe`）に埋め込んだ `app.ico` を使い、ツールチップを `Asanize.exe` に固定する。本体の版番号は設定画面で表示する。更新時はランチャーのパスと従来の登録方法を維持する。通知領域の固定はWindowsのユーザー設定に従い、アプリから変更しない。
+
+×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
@@ -88,7 +90,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.24/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.24.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
+- `releaseFolder` に `Asanize_v0.6.25/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.25.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
 - `distributionFolder` に `Asanize.exe` がない場合だけ、`scripts/build-launcher.ps1` でランチャーを生成する。ホストと区別するためアセンブリ名は `AsanizeLauncher` とする。版別EXEの公開後、配布先で一時ファイルの名前を変更して配置する。別のビルドが先に配置しても既存ファイルを上書きしない。
 
 ランチャーに埋め込む `release.txt` は作成時の `releaseFolder` の絶対パス。リリース先を変える場合やランチャーのコードを更新する場合は、配布担当者が別途ランチャーを入れ替える。
