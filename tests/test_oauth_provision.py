@@ -66,17 +66,17 @@ class OAuthBuildTests(unittest.TestCase):
             script = root / 'asanize/release.py'
             shutil.copyfile(release.__file__, script)
             shutil.copyfile(Path(release.__file__).with_name('__init__.py'), script.with_name('__init__.py'))
-            (root / 'asanize/native/Launcher.cs').write_text('fixture')
             path = root / 'asanize_config.py'
             output = root / 'paths.public.json'
             path.write_text(self.source(self.merged), encoding='utf-8-sig')
             cmd = [sys.executable, script, '--public-config', output]
             subprocess.run(cmd, check=True)
             self.assertEqual(json.loads(output.read_text(encoding='utf-8')), dict(self.paths, distributionFolder=''))
-            with patch.object(release, 'ROOT', root):
-                text = release.launcher_text()
-                self.assertNotIn(self.merged['clientSecret'], text)
-                self.assertNotIn(self.merged['clientId'], text)
+            with patch.object(build, 'run') as run:
+                launcher = build.build_launcher(root, root / self.paths['releaseFolder'])
+                inputs = str(run.call_args) + ''.join(p.read_text(encoding='utf-8') for p in launcher.parent.iterdir())
+                self.assertNotIn(self.merged['clientSecret'], inputs)
+                self.assertNotIn(self.merged['clientId'], inputs)
             output.unlink()
             path.write_text('clientSecret = "OnlyATestSecret', encoding='utf-8')
             result = subprocess.run(cmd, capture_output=True)

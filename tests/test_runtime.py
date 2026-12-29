@@ -62,27 +62,19 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn('UIホスト', message)
                 self.assertNotIn('private-path', message)
 
-    def test_release_restart_uses_published_launcher_after_host_exit(self):
-        child = MagicMock()
-        child.__enter__.return_value = child
-        child.wait.return_value = runtime.RESTART_EXIT_CODE
+    def test_release_uses_published_launcher_without_another_ui_host(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(runtime.sys, 'frozen', True, create=True), \
              patch.object(runtime.sys, '_MEIPASS', directory, create=True), \
-             patch.object(runtime.sys, 'argv', ['Asanize_v1.0.0.exe']), \
-             patch.dict(os.environ, ASANIZE_READY_EVENT='old-ready'), \
-             patch.object(os, 'startfile', create=True) as launch, \
-             patch.object(runtime.subprocess, 'Popen', return_value=child) as spawn:
+             patch.object(runtime.sys, 'argv', ['Asanize.exe']), \
+             patch.object(runtime.subprocess, 'Popen') as spawn:
             paths = runtime.host_path().with_name('paths.public.json')
             paths.parent.mkdir()
             destination = Path(directory) / '配布 用'
             paths.write_text(json.dumps({'distributionFolder': str(destination)}))
             self.assertEqual(runtime.main(), 0)
-            child.wait.assert_called_once()
-            spawn.assert_called_once()
-            launch.assert_called_once_with(destination / 'Asanize_START.cmd', cwd=os.environ['SystemRoot'], show_cmd=0)
-            self.assertEqual(os.environ['PYINSTALLER_RESET_ENVIRONMENT'], '1')
-            self.assertNotIn('ASANIZE_READY_EVENT', os.environ)
+            spawn.assert_called_once_with([str(destination / 'Asanize.exe')], cwd=destination,
+                                          creationflags=runtime.subprocess.CREATE_NO_WINDOW)
 
     def test_development_update_uses_version_selector(self):
         child = MagicMock()

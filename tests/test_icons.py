@@ -19,7 +19,7 @@ class IconTests(unittest.TestCase):
                 destination.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(ROOT / name, destination)
             with patch.object(release, 'build_settings', side_effect=AssertionError('preview read build settings')):
-                preview = release.launcher_text(preview=True)
+                preview = release.preview_text()
             data = (Path(folder) / 'assets/asanize.ico').read_bytes()
             self.assertIn(base64.b64encode(data).decode('ascii'), preview)
         self.assertEqual(struct.unpack_from('<HHH', data), (0, 1, 7))

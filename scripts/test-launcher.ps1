@@ -1,15 +1,27 @@
-﻿# 本体とEdgeを起動しない、固定名CMDの起動試験。
+﻿# ランチャー内で模擬本体を読み込む。WebView2や業務ページは開かない。
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $folder=Join-Path $root ('build/launcher-test-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($folder) | Out-Null
+$env:TEMP = $env:TMP = $folder
 $target=Join-Path $folder 'ReadyFixture.exe'
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;
-public static class Fixture {
-    public static void Main() {
-        File.WriteAllText(Environment.GetCommandLineArgs()[0]+".ok", "ok");
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+public static class Program {
+    public static void Main() { Environment.ExitCode = 1; }
+    public static bool RunInLauncher(string[] args, Func<Task<bool>> ready) {
+        string path = Assembly.GetExecutingAssembly().Location;
+        string folder = Path.GetDirectoryName(path);
+        bool first = Path.GetFileName(path) == "Asanize_v1.10.0.exe";
+        if (first) Thread.Sleep(2400); // Signal during the fall, before the reverse turn.
+        ready().GetAwaiter().GetResult();
+        File.WriteAllText(path+".ok", Assembly.GetEntryAssembly().Location);
+        if (first) File.Move(Path.Combine(folder,"new.tmp"),Path.Combine(folder,"Asanize_v1.10.1.exe"));
+        return first;
     }
 }
 '@ -OutputAssembly $target -OutputType WindowsApplication
@@ -19,27 +31,26 @@ try {
     @'
 from pathlib import Path
 import shutil, subprocess, sys, time
-from asanize.release import write_launcher, __version__
+from scripts.build import build_launcher
 
 base = Path(sys.argv[1])
 releases = base / '日本語 空白 & %TEMP% !'
 releases.mkdir()
-for folder, target, source in [
-    (base, base / 'Asanize.exe', None),
-    (base / 'distribution', releases / f'Asanize_v{__version__}.exe', releases),
-]:
-    shutil.copyfile(base / 'ReadyFixture.exe', target)
-    write_launcher(folder, release_folder=source)
-    subprocess.run(['cmd.exe', '/d', '/c', 'Asanize_START.cmd'], cwd=folder, check=True, timeout=10)
-    for _ in range(100):
-        if target.with_suffix('.exe.ok').exists():
-            break
-        time.sleep(.05)
-    else:
-        raise RuntimeError(target)
+for name in ('Asanize_v1.9.9.exe', 'Asanize_v1.10.0.exe', 'new.tmp'):
+    shutil.copyfile(base / 'ReadyFixture.exe', releases / name)
+launcher = build_launcher(base, releases).rename(base / 'Asanize.exe')
+subprocess.run([str(launcher), '--test-mode'], cwd=base, check=True, timeout=15)
+for _ in range(200):
+    if (releases / 'Asanize_v1.10.1.exe.ok').exists():
+        break
+    time.sleep(.05)
+for version in ('1.10.0', '1.10.1'):
+    marker = releases / f'Asanize_v{version}.exe.ok'
+    if Path(marker.read_text(encoding='utf-8')) != launcher:
+        raise RuntimeError(marker)
 '@ | & .venv-build/Scripts/python.exe - $folder
     if ($LASTEXITCODE) { throw '模擬EXEの起動に失敗しました' }
-    Write-Output '開発用・配布用CMDからの直接起動に成功（模擬EXE）'
+    Write-Output 'ランチャー内での最新版の読み込みと再起動後の版切り替えに成功（模擬EXE）'
 } finally {
     Pop-Location
 }

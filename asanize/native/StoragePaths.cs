@@ -21,27 +21,36 @@ internal sealed class StoragePaths
         public string distributionFolder { get; set; }
     }
 
+    static Config ReadConfig()
+    {
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("paths.public.json"))
+        using (var reader = new StreamReader(stream))
+            return new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
+    }
+
+    internal static string DistributionLauncher()
+    {
+        return Path.Combine(ReadConfig().distributionFolder, "Asanize.exe");
+    }
+
     internal static StoragePaths Open()
     {
         var tool = Tool;
         if (Program.TestMode)
             return new StoragePaths(Path.Combine(Program.PayloadDirectory, "TestSettings"), "Fixture");
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("paths.public.json"))
-        using (var reader = new StreamReader(stream)) {
-            var config = new JavaScriptSerializer().Deserialize<Config>(reader.ReadToEnd());
-            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var legacy = Path.Combine(local, "Asana-WA");
-            // A test run or a standalone loader can already have created the parent.
-            // Move each browser/account store intact, without inspecting its contents.
-            foreach (string store in new[] { "WebView2", "OAuth" })
-            {
-                var target = Path.Combine(local, "Asanize", store);
-                AdoptDirectory(Path.Combine(local, "Petal", store), target);
-                AdoptDirectory(Path.Combine(legacy, store), target);
-            }
-            return new StoragePaths(config.userDataRoot, Environment.UserName, legacy,
-                Path.GetFullPath(Path.Combine(tool, config.releaseFolder)), config.distributionFolder, config.notificationWorkspaceId);
+        var config = ReadConfig();
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var legacy = Path.Combine(local, "Asana-WA");
+        // A test run or a standalone loader can already have created the parent.
+        // Move each browser/account store intact, without inspecting its contents.
+        foreach (string store in new[] { "WebView2", "OAuth" })
+        {
+            var target = Path.Combine(local, "Asanize", store);
+            AdoptDirectory(Path.Combine(local, "Petal", store), target);
+            AdoptDirectory(Path.Combine(legacy, store), target);
         }
+        return new StoragePaths(config.userDataRoot, Environment.UserName, legacy,
+            Path.GetFullPath(Path.Combine(tool, config.releaseFolder)), config.distributionFolder, config.notificationWorkspaceId);
     }
 
     internal static void AdoptDirectory(string source, string target)

@@ -1,4 +1,4 @@
-"""ビルド用の設定読み込みと自己完結型ランチャーの生成。"""
+"""ビルド用の設定読み込みと開発用プレビューの生成。"""
 import ast
 import base64
 import json
@@ -62,26 +62,16 @@ def build_settings(root):
 
 def write_host_inputs(config_file, paths):
     config_file.write_text(json.dumps(paths, ensure_ascii=False), encoding='utf-8')
-    config_file.with_name('Version.cs').write_text(
+    write_version(config_file.parent)
+
+
+def write_version(folder):
+    (folder / 'Version.cs').write_text(
         f'[assembly: System.Reflection.AssemblyVersion("{__version__}.0")]\n'
         f'[assembly: System.Reflection.AssemblyFileVersion("{__version__}.0")]\n', encoding='utf-8')
 
 
-def launcher_text(preview=False, preview_logo=None, user_data_root=None, release_folder=None):
-    if not preview:
-        header = '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
-        target = '%~dp0Asanize.exe'
-        if release_folder is not None:
-            folder = Path(release_folder)
-            if not folder.is_absolute() or any(c in str(folder) for c in '"\r\n'):
-                raise ValueError('配布用ランチャーにはリリースフォルダーの絶対パスが必要です。')
-            header += 'chcp 65001 >nul\r\n'
-            target = str(folder / f'Asanize_v{__version__}.exe').replace('%', '%%')
-        return header + f'start "" "{target}"\r\n'
-    return preview_text(preview_logo)
-
-
-def preview_text(preview_logo):
+def preview_text(preview_logo=None):
     source = (ROOT / 'asanize/native/Launcher.cs').read_text(encoding='utf-8-sig')
     logo = Path(preview_logo) if preview_logo else ROOT / 'assets/asanize.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
@@ -111,12 +101,6 @@ Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -
             f"[Launcher]::Launch($null,[Convert]::FromBase64String('{png}'),$true)\n").replace('\n', '\r\n')
 
 
-def write_launcher(folder, user_data_root=None, release_folder=None):
-    folder.mkdir(parents=True, exist_ok=True)
-    cmd = launcher_text(user_data_root=user_data_root, release_folder=release_folder)
-    (folder / 'Asanize_START.cmd').write_bytes(cmd.encode('utf-8'))
-
-
 if __name__ == '__main__':
     if sys.argv[1:2] == ['--public-config']:
         public, _ = build_settings(ROOT)
@@ -135,6 +119,6 @@ if __name__ == '__main__':
     elif '--preview' in sys.argv:
         folder = ROOT / 'build'
         folder.mkdir(exist_ok=True)
-        (folder / 'Asanize_PREVIEW.cmd').write_bytes(launcher_text(True).encode('utf-8'))
+        (folder / 'Asanize_PREVIEW.cmd').write_bytes(preview_text().encode('utf-8'))
     else:
-        write_launcher(ROOT / 'dist')
+        raise SystemExit('プレビューには --preview を指定してください。')

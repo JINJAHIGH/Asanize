@@ -1,4 +1,4 @@
-"""自分で起動したUIホストだけを待機し、終了コードに従って再起動する。"""
+"""配布版はランチャーへ渡し、開発版は同梱のUIホストを管理する。"""
 import ctypes
 import json
 import os
@@ -65,11 +65,27 @@ def latest_release(folder):
 def main():
     stage = 'UIホストの起動'
     try:
-        root = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1]
+        frozen = getattr(sys, 'frozen', False)
+        root = Path(sys.executable).parent if frozen else Path(__file__).resolve().parents[1]
         host = host_path()
+        settings = None
+        if frozen and '--test-mode' not in sys.argv:
+            stage = '配布設定の読み込み'
+            paths = host.with_name('paths.public.json')
+            settings = json.loads(paths.read_text(encoding='utf-8'))
+            if settings['distributionFolder']:
+                # Even a direct launch of a release build must keep the taskbar
+                # window in the fixed distribution EXE. It owns its own restart.
+                stage = '配布ランチャーの起動'
+                launcher = Path(settings['distributionFolder']) / 'Asanize.exe'
+                if not launcher.is_absolute() or launcher.resolve() == Path(sys.executable).resolve():
+                    failure('配布ランチャーの場所が不正です。配布先を確認してください。')
+                    return 1
+                subprocess.Popen([str(launcher)], cwd=launcher.parent, creationflags=subprocess.CREATE_NO_WINDOW)
+                return 0
+
+        stage = 'UIホストの起動'
         environment = dict(os.environ, ASANIZE_PAYLOAD_DIR=str(host.parent), ASANIZE_APP_DIR=str(root))
-        if getattr(sys, 'frozen', False):
-            environment['ASANIZE_APP_EXE'] = sys.executable
         with subprocess.Popen([str(host), *sys.argv[1:]], env=environment, cwd=host.parent,
                               creationflags=subprocess.CREATE_NO_WINDOW) as process:
             stage = 'UIホストの終了待ち'
@@ -77,34 +93,24 @@ def main():
         if status not in (RESTART_EXIT_CODE, UPDATE_EXIT_CODE):
             return status
 
-        # The host has released its mutex. Start a fresh supervisor.
-        os.environ['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
-        os.environ.pop('ASANIZE_READY_EVENT', None)
-        stage = '再起動設定の読み込み'
-        args = sys.argv[1:] if getattr(sys, 'frozen', False) else sys.argv
-        if getattr(sys, 'frozen', False) and '--test-mode' not in args:
-            paths = host_path().with_name('paths.public.json')
-            settings = json.loads(paths.read_text(encoding='utf-8'))
-            distribution = settings['distributionFolder']
-            if not distribution and status == UPDATE_EXIT_CODE:
-                stage = '更新版の起動'
-                target = latest_release(root / settings['releaseFolder'])
-                if target is None:
-                    failure('リリースフォルダーに Asanize_vX.Y.Z.exe が見つかりません。')
-                    return 1
-                subprocess.Popen([str(target)], env=dict(os.environ), creationflags=subprocess.CREATE_NO_WINDOW)
-                return 0
-            if distribution:
-                launcher = Path(distribution) / 'Asanize_START.cmd'
-                try:
-                    os.startfile(launcher, cwd=os.environ['SystemRoot'], show_cmd=0)
-                except OSError:
-                    failure(f'再起動できません。配布ランチャーの場所とアクセス権を確認してください。\n{launcher}')
-                    return 1
-                return 0
+        # The host has released its mutex. A new launch gets its own ready event.
+        restart_env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
+        restart_env.pop('ASANIZE_READY_EVENT', None)
+        args = sys.argv[1:] if frozen else sys.argv
+        if settings and status == UPDATE_EXIT_CODE:
+            stage = '更新版の起動'
+            target = latest_release(root / settings['releaseFolder'])
+            if target is None:
+                failure('リリースフォルダーに Asanize_vX.Y.Z.exe が見つかりません。')
+                return 1
+            subprocess.Popen([str(target)], env=restart_env, creationflags=subprocess.CREATE_NO_WINDOW)
+            return 0
         stage = '本体の再起動'
-        subprocess.Popen([sys.executable, *args], env=dict(os.environ), creationflags=subprocess.CREATE_NO_WINDOW)
+        subprocess.Popen([sys.executable, *args], env=restart_env, creationflags=subprocess.CREATE_NO_WINDOW)
         return 0
     except OSError as error:
         report_error(stage, error)
+        return 1
+    except (KeyError, TypeError, ValueError):
+        failure('配布設定が正しくありません。ビルド時の保存先設定を確認してください。')
         return 1

@@ -2,7 +2,7 @@
 # パスは r"..." で囲み、末尾のバックスラッシュを省きます。
 # 次の2つは dist からの相対パス、絶対パス、または UNC を指定できます。
 releaseFolder = r"releases"            # バージョン別の Asanize_vX.Y.Z.exe
-distributionFolder = r"distribution"  # リリース時のランチャー Asanize_START.cmd の配布先
+distributionFolder = r"distribution"  # 初回だけランチャー Asanize.exe を置く配布先
 userDataRoot = r"D:\Asanize\Users"       # 例  r"\\server\share\Asanize\Users"
 notificationWorkspaceId = ""          # 通知対象のワークスペースID。空欄ならすべて。例 "123456789"
 

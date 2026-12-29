@@ -173,6 +173,9 @@ internal sealed partial class BrowserForm
             PageSet set = options.startupMode == "pages" ?
                 new PageSet { pages = options.startupPages } : session.Data.PreviousPages();
             if (Program.TestMode && set != null && !set.pages.All(IsFixturePage)) set = null;
+            // The restore question needs a visible owner before navigation.
+            if (set != null && set.prompt) await CompleteStartup();
+            if (closing || session.Exiting) return;
             if (set == null || (set.prompt && !ConfirmRestore(options.tabs ? set.pages.Length : 1))) {
                 if (!closing && !session.Exiting) await OpenHome();
                 return;
@@ -192,8 +195,6 @@ internal sealed partial class BrowserForm
 
     bool ConfirmRestore(int count)
     {
-        // A modal question must not leave the startup animation covering the buttons.
-        Program.Signal(false);
         using (var dialog = new Form {
             Text = "Asanize", Icon = Icon, Owner = this, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,

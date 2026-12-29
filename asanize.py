@@ -1,4 +1,4 @@
-"""PyInstaller onefileエントリーポイント。UIは同梱C#ホストが所有する。"""
+"""PyInstaller onedir エントリーポイント。"""
 from asanize.runtime import main
 
 if __name__ == '__main__':

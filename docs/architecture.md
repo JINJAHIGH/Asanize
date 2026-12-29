@@ -8,13 +8,25 @@ WinFormsとMicrosoft WebView2を使い、タブごとにWebView2を保持して�
 
 ## プロセス・終了・常駐
 
-PyInstaller onedir/windowed の起動部が、同階層にある版別フォルダー内の WinForms ホストを起動して終了を待つ。WebView2 の管理DLLはホストに埋め込み、WebView2Loader.dll はホストと同じ場所から読み込む。起動時にTempへ実行ファイルを展開しない。初回タブの読み込みと並行して Opening.cs が約3秒間、テーマに合わせた背景上に花を描画する。1回転後は花びらの動きに少し遅れて、オーバーレイの中央から円形に表示領域を切り抜き、背後のWebView2をそのまま表示する。
+配布先の `Asanize.exe` は、起動から終了まで動くWinFormsランチャー。`ReleaseFiles.Latest` が `releaseFolder` 直下の版別EXEを数値順で比較し、再解析ポイントを除く最新版を選ぶ。ランチャーは `Assembly.LoadFrom` でそのEXEを読み込み、`Program.RunInLauncher` を呼ぶ。起動画面、本体、タブを切り離したウィンドウは同じプロセスで動き、タスクバーで同じアプリとして扱われる。0.6.24以降の版別EXEを直接開いても、配布先のランチャーに起動を引き継ぐ。
+
+起動画面は専用のSTAスレッドで動き、リリース先へのアクセスや本体の初期化中も描画を続ける。`OpeningAnimation.cs` はWindowsの配色に合わせ、花びらを集めて1回転させる。待機中は花びらが毎回違う軌道で舞い落ち、再び集まって逆向きに1回転する。本体は最初のウィンドウを非表示のままWebView2を初期化し、起動ページへの移動を開始するか、前回のページの復元確認が必要な段階で `FinishIntro` を呼ぶ。Asanaの応答は待たない。
+
+起動画面は初回表示時だけ `TopMost` にし、`Shown` でアクティブ化を試みた直後に解除する。待機中に別のウィンドウに切り替えたままの場合は、`FinishIntro` が `false` を返し、本体の初回表示ではフォーカスを移さない。
+
+準備完了後、ランチャーは1回転が終わるまで待つ。花びらが落ち始めている場合は、次に集まって1回転を終えた時点で本体へ引き継ぐ。本体側は同じ花の向きから `StartSpread` で最後の約800msだけを再生し、花びらが放射状に開くのに合わせて中央から円形に実際のWebView2を見せる。
+
+WebView2の管理DLLは本体に埋め込み、`WebView2Loader.dll` は版別EXEと同名のフォルダーから読み込む。ランチャーは本体やDLLをCドライブにコピーせず、起動用の一時ファイルも作らない。WebView2のプロファイル、OAuthの接続情報、Windows通知のアイコン、スタートアップのショートカットは従来の保存先を使う。
+
+ローカル確認用の `dist/Asanize.exe` はPyInstallerのonedir/windowed形式。リリース版の通常起動では、配布先のランチャーを起動して終了する。開発版とローカル試験モードでは `Asanize_vX.Y.Z/native` 内のWinFormsホストを別プロセスで起動し、終了を待つ。この構成ではホストと同じ場所から `WebView2Loader.dll` を読み込む。開発版の通常起動と「開発」のプレビューでは、本体側の約3秒の花の演出を使う。
 
 最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。ビルド済みのEXEではUIホストがMutexを解放して終了コード `0x415741` を返す。起動部はホストの終了を待ち、`PYINSTALLER_RESET_ENVIRONMENT=1` を設定して次のプロセスを起動する。リリース版は配布先の `Asanize_START.cmd` を通して公開時に指定したEXEを起動し、開発版は更新検出時（終了コード 0x415742）に起動部で最新版を選び、通常時は自身のEXEを起動する。開発用の単体ホストではMutexを解放後に `Application.Restart()` を使う。
+「再起動」は全ウィンドウが閉じた場合だけ成立する。確認を取り消した場合は再起動せず、それまでに閉じたタブは復元しない。配布版では本体がMutexを解放して `RunInLauncher` から戻り、ランチャー自身もMutexを解放してから同じ `Asanize.exe` を新しいプロセスで起動する。再起動のたびにリリース先を確認し、その時点の最新版を読み込む。
+
+開発版のホストは通常の再起動で終了コード `0x415741`、更新検出時は `0x415742` を返す。Pythonの起動部は `PYINSTALLER_RESET_ENVIRONMENT=1` を設定し、更新検出時に版別EXEを選び、通常時は自身を起動する。開発用の単体ホストでは `Application.Restart()` を使う。
 
 「Asana サーバー接続テスト」は指定された `https://connectivity-test.asana.com/` を新しいタブで開く。通知やページへの機能追加、クリップボードのリンク判定に使う許可範囲は変えない。試験モードでは外部通信を行わず専用のローカル試験ページを開く。
 
@@ -60,9 +72,9 @@ effects.js は features.js と同じオリジン検査の後に実行する。�
 
 設定から「Dash テンプレート」または「コメント定型文」を選ぶと、同じローカルWebView内で設定ナビゲーションを外し、専用のポップアップに切り替える。戻り先は開く直前の設定タブに限り、アプリメニュー→「Dashテンプレート」またはDash入力欄から直接開いた場合は「設定に戻る」を表示しない。挿入先のタブを渡すのはDashまたはコメントの入力欄から開く場合に限る。
 
-更新確認は既定でオン。`releaseFolder` 直下の `Asanize_vX.Y.Z.exe` だけを対象に、バージョンの各要素を数値で比較する。アプリ全体で1つのタイマーと実行中の照会を共有する。ディレクトリの列挙と版の比較は別スレッドで実行する。確認先のバイナリを起動したり読み込んだりしない。
+アプリ内の更新確認は既定でオン。ランチャーと同じ `ReleaseFiles.Latest` で `releaseFolder` 直下の `Asanize_vX.Y.Z.exe` を調べる。アプリ全体で1つのタイマーと実行中の照会を共有し、別スレッドでファイル名だけを調べる。自動確認をオフにしても、ランチャーは起動時に最新版を選ぶ。
 
-Windowsへのサインイン時の起動は既定でオフです。「基本」でオンにしたときだけスタートアップにランチャー用のショートカットを登録します。オフにするか、起動設定をリセットすると削除します。
+Windowsへのサインイン時の起動は既定でオフ。「基本」でオンにしたときだけ、現在のユーザーのスタートアップに `Asanize.lnk` を作成する。配布版は `distributionFolder`、開発版は本体のフォルダーにある `Asanize.exe` をリンク先とアイコンに指定する。オフにするか、起動設定をリセットすると削除する。旧ショートカットの自動移行や削除は行わない。
 
 個人設定の引き継ぎでは `Preferences.cs` が選択範囲と形式を検証し、保存先を既定の設定ファイル名と検証済み個人IDから組み立てる。旧版の設定の読み込みとインポートでは、廃止したタスク完了演出の設定を無視する。保存とエクスポートには現行の設定だけを含める。書き込み失敗時は先に書いたファイルの復旧を試みる。設定の競合はプロパティ単位、テンプレートの競合はID単位で判定する。
 
@@ -72,12 +84,14 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 `scripts/build.py` は両モードで `requirements-build.txt` にある全ライブラリの指定版と導入状況を一覧表示する。未導入または版が異なるものがあれば、インストール前に一括で確認する。単体試験はビルドとは別に実行できる。
 
-ローカルとUNC共有のどちらでも、子プロセスの一時ファイルとPyInstallerの中間ファイルは `build/staging` に置き、成功・中止・失敗のいずれでも最後に削除する。PyInstallerとpipのキャッシュは `build` 内に残す。C#ホストを生成し、`scripts/Asanize.spec` でPythonの依存解析後にホストを組み込む。`dist` に `Asanize.exe`、版別フォルダー、同じ階層のEXEを開く `Asanize_START.cmd`、`build-info.json` を配置する。開発モードではここまでで完了する。
+ローカルとUNC共有のどちらでも、子プロセスの一時ファイルとPyInstallerの中間ファイルは `build/staging` に置き、成功・中止・失敗のいずれでも最後に削除する。PyInstallerとpipのキャッシュは `build` 内に残す。C#ホストを生成し、`scripts/Asanize.spec` でPythonの依存解析後にホストを組み込む。`dist` に `Asanize.exe`、版別フォルダー、`build-info.json` を配置する。開発モードではここまでで完了する。
 
 リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.23.exe` のような版付きEXEと拡張子を除いた同名のフォルダーを追加する。旧版のEXEと既存のZIPは保持し、新しいZIPは作成しない。
-- `distributionFolder` に固定名の `Asanize_START.cmd` だけを配置する。版別EXEの配置後にCMDを差し替え、PowerShellや独自の演出を介さず、そのEXEを直接起動する。
+- `releaseFolder` に `Asanize_v0.6.24/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.24.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
+- `distributionFolder` に `Asanize.exe` がない場合だけ、`scripts/build-launcher.ps1` でランチャーを生成する。ホストと区別するためアセンブリ名は `AsanizeLauncher` とする。版別EXEの公開後、配布先で一時ファイルの名前を変更して配置する。別のビルドが先に配置しても既存ファイルを上書きしない。
+
+ランチャーに埋め込む `release.txt` は作成時の `releaseFolder` の絶対パス。リリース先を変える場合やランチャーのコードを更新する場合は、配布担当者が別途ランチャーを入れ替える。
 
 配置に失敗した場合は、今回変更したファイルを元に戻し、配置用の一時ファイルと一時フォルダーを削除する。復元できなかった場合は、元のファイルを退避して保存先を表示する。
 
@@ -206,13 +220,13 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 | 技術 | 使用箇所・参照 |
 |---|---|
-| Python標準ライブラリ | 起動待機、WebView2のDLL検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
-| PyInstaller 6.22.3 | Potionのビルド構成を参考にonedir/windowed配布。`requirements-build.txt` で依存ライブラリを含めて版を固定 |
+| Python標準ライブラリ | ローカル確認用の起動部、WebView2のDLL検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
+| PyInstaller 6.22.3 | ローカル確認用の起動部をonedir/windowedで生成。`requirements-build.txt` で依存ライブラリを含めて版を固定 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
 | .NET Framework の System.Web.Extensions | 設定のJSON処理と設定画面とのメッセージ交換 |
 | Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
 | WebView2 SDK 1.0.4402.50 | `vendor/webview2/` の3つのDLLをSHA-256で照合。ビルド時のNuGet通信は不要。Runtimeは既存のEvergreenを使用 |
-| PowerShell 5.1 / CMD | ビルドと開発用プレビュー。配布ランチャーはCMDのみ。実行ポリシーは変更しない |
+| PowerShell 5.1 / CMD | ビルドと開発用プレビュー。配布版の起動には使用せず、実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存の `Launcher.cs` と `animation-NOTICE.txt` |
 | VBA2SRC（MIT） | ビルドモードの切り替え、版別EXEと固定ランチャーの配置、進捗・結果表示を参考にした。ビルドコードの流用はない |
 | Font Awesome Free | 操作アイコンを `assets/fontawesome-icons.json` として埋め込む。変換方法と出典は [素材の記録](../assets/README.md)、配布条件は [ライセンス](../licenses/Font-Awesome-Free-LICENSE.txt) を参照 |

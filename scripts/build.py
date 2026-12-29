@@ -18,7 +18,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from asanize import __version__
-from asanize.release import build_settings, write_host_inputs, write_launcher
+from asanize.release import build_settings, write_host_inputs, write_version
 from scripts import prepare_webview2
 
 
@@ -38,8 +38,10 @@ def progress(percent, label):
     print(f'  [{bar}] {percent:3}%   {label}', flush=True)
 
 
-def run(args):
+def run(args, *, temporary=None):
     env = {**os.environ, **build_environment(ROOT), 'ASANIZE_BUILD_VERSION': __version__}
+    if temporary is not None:
+        env.update(TEMP=str(temporary), TMP=str(temporary), TMPDIR=str(temporary))
     subprocess.run([str(arg) for arg in args], cwd=ROOT, env=env, check=True)
 
 
@@ -123,12 +125,27 @@ def freeze(stage):
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', ROOT / 'scripts/Asanize.spec'])
 
 
-def assemble(package, user_data_root, mode):
-    write_launcher(package, user_data_root)
+def build_launcher(stage, release_folder):
+    """The fixed launcher knows only where to look for completed releases."""
+    if not release_folder.is_absolute():
+        raise ValueError('配布用ランチャーにはリリースフォルダーの絶対パスが必要です。')
+    folder = stage / 'launcher'
+    folder.mkdir()
+    (folder / 'release.txt').write_text(str(release_folder), encoding='utf-8')
+    write_version(folder)
+    run(['powershell', '-NoProfile', '-File', ROOT / 'scripts/build-launcher.ps1', '-OutputDirectory', folder],
+        temporary=folder)
+    return folder / 'AsanizeLauncher.exe'
+
+
+def assemble(package, mode):
     exe = package / 'Asanize.exe'
     info = {'version': __version__, 'mode': mode, 'webview2_sdk': prepare_webview2.VERSION, 'architecture': 'x64',
             'runtime': 'installed Evergreen only', 'exe_bytes': exe.stat().st_size,
             'exe_sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
+    if mode == 'release':
+        host = package / f'Asanize_v{__version__}' / 'native/Asanize.exe'
+        info.update(release_exe_bytes=host.stat().st_size, release_exe_sha256=hashlib.sha256(host.read_bytes()).hexdigest())
     (package / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
 
 
@@ -141,7 +158,8 @@ def release_paths(config, dist):
             raise ValueError(f'asanize_config.py の {key} には絶対パスまたは dist 内の相対パスを指定してください。')
         folders.append((dist / path).resolve())
     releases, distribution = folders
-    if releases == distribution or dist.resolve() in folders:
+    local_package = (dist / f'Asanize_v{__version__}').resolve()
+    if releases == distribution or dist.resolve() in folders or any(p.is_relative_to(local_package) for p in folders):
         raise ValueError('リリース先、配布先、dist には別々のフォルダーを指定してください。')
     versioned = releases / f'Asanize_v{__version__}.exe'
     if versioned.exists():
@@ -170,7 +188,7 @@ def ensure_directory(folder, rollback):
 
 
 @contextmanager
-def install_files(package, destination, previous, *, public=False):
+def install_files(package, destination, previous):
     """Roll back only the files changed by this build if a later step fails."""
     files = []
     installed = []
@@ -191,16 +209,9 @@ def install_files(package, destination, previous, *, public=False):
                 target, backup = destination / name, previous / name
                 if target.exists():
                     backup.parent.mkdir(parents=True, exist_ok=True)
-                    if public:
-                        # Keep the old launcher usable right up to atomic replacement.
-                        shutil.copyfile(target, backup)
-                    else:
-                        target.replace(backup)
-                if not public:
-                    installed.append((target, backup))
+                    target.replace(backup)
+                installed.append((target, backup))
                 (package / name).replace(target)
-                if public:
-                    installed.append((target, backup))
             yield files
         except BaseException:
             try:
@@ -217,7 +228,15 @@ def install_files(package, destination, previous, *, public=False):
         directories.pop_all()
 
 
-def publish(dist, versioned, distribution, user_data_root):
+def launcher_exists(path):
+    if path.is_symlink() or path.is_junction():
+        raise OSError(f'ランチャーの出力先にリンクがあります。 {path}')
+    if path.is_dir():
+        raise IsADirectoryError(f'ランチャーと同名のフォルダーがあります。 {path}')
+    return path.is_file()
+
+
+def publish(dist, versioned, distribution, launcher):
     """Stage on each destination volume. The EXE's final name makes it discoverable."""
     token = '.asanize-' + uuid.uuid4().hex
     resources = versioned.with_suffix('')
@@ -225,32 +244,55 @@ def publish(dist, versioned, distribution, user_data_root):
     staged_resources = release_stage / resources.name
     pending = release_stage / versioned.name
     # Inherit the share's permissions. TemporaryDirectory is private on Windows 3.13+.
-    stage = distribution / token
+    target = distribution / 'Asanize.exe'
+    staged_launcher = distribution / token
     with ExitStack() as directories, ExitStack() as cleanup:
-        for folder in (release_stage, stage):
-            ensure_directory(folder.parent, directories)
-            folder.mkdir()
-            cleanup.callback(shutil.rmtree, folder)
-        delivery = stage / 'new'
-        write_launcher(delivery, user_data_root, release_folder=versioned.parent)
-        shutil.copytree(dist / resources.name, staged_resources)
-        shutil.copyfile(dist / 'Asanize.exe', pending)
-        # Publish the fixed launcher only once its exact target is available.
+        ensure_directory(versioned.parent, directories)
+        release_stage.mkdir()
+        cleanup.callback(shutil.rmtree, release_stage)
+        if not launcher_exists(target):
+            if launcher is None:
+                raise FileNotFoundError(f'ビルド中にランチャーが移動されました。再度ビルドしてください。 {target}')
+            ensure_directory(distribution, directories)
+            with staged_launcher.open('xb') as output:
+                cleanup.callback(staged_launcher.unlink, missing_ok=True)
+                with launcher.open('rb') as source:
+                    shutil.copyfileobj(source, output)
+        else:
+            staged_launcher = None
+        # The distribution launcher loads the managed host in its own process.
+        # The host embeds its managed WebView2 dependencies, but the native loader stays beside it.
+        native = dist / resources.name / 'native'
+        staged_resources.mkdir()
+        shutil.copyfile(native / 'WebView2Loader.dll', staged_resources / 'WebView2Loader.dll')
+        shutil.copyfile(native / 'Asanize.exe', pending)
         with ExitStack() as rollback:
             staged_resources.rename(resources)
             rollback.callback(resources.rename, staged_resources)
             pending.rename(versioned)
             rollback.callback(versioned.rename, pending)
-            with install_files(delivery, distribution, stage / 'previous', public=True):
-                pass
+            if staged_launcher:
+                # Windows rename fails if a concurrent build already installed a launcher.
+                try:
+                    staged_launcher.rename(target)
+                except FileExistsError:
+                    if not launcher_exists(target):
+                        raise
             rollback.pop_all()
         directories.pop_all()
 
 
-def install_package(package, dist, previous, publication=None, user_data_root=None):
-    with install_files(package, dist, previous):
+def install_package(package, dist, stage, publication=None):
+    launcher = None
+    if publication:
+        versioned, distribution = publication
+        if not launcher_exists(distribution / 'Asanize.exe'):
+            launcher = build_launcher(stage, versioned.parent)
+        else:
+            print(f'  既存のランチャーを維持します。 {distribution / "Asanize.exe"}')
+    with install_files(package, dist, stage / 'previous'):
         if publication:
-            publish(dist, *publication, user_data_root)
+            publish(dist, *publication, launcher)
 
 
 def build(mode):
@@ -281,18 +323,18 @@ def build(mode):
         build_native(stage, config, oauth)
         progress(35, 'PyInstaller  /  Asanize.exe')
         freeze(stage)
-        progress(85, 'ランチャーとビルド情報')
+        progress(85, 'ビルド情報')
         package = stage / 'package/Asanize'
-        assemble(package, config['userDataRoot'], mode)
+        assemble(package, mode)
         progress(95, '版別 EXE と配布ランチャーを配置' if publication else 'dist を更新')
-        install_package(package, dist, stage / 'previous', publication, config['userDataRoot'])
+        install_package(package, dist, stage, publication)
     finally:
         shutil.rmtree(stage)
     progress(100, paint(f'ビルド完了  {perf_counter() - started:.1f} 秒', 92))
     print(f'\n  EXE   {dist / "Asanize.exe"}')
     if publication:
         print(f'  リリース   {versioned}')
-        print(f'  配布用     {distribution / "Asanize_START.cmd"}')
+        print(f'  配布用     {distribution / "Asanize.exe"}')
     if oauth:
         print('  OAuth クライアント情報を含みます。配布先を限定してください。')
 

@@ -182,7 +182,7 @@ internal static class LocalDataTests
         Check(!startup.Enabled && !Directory.Exists(folder), "No automatic startup");
         Invalid(()=>startup.Set(true),"Missing launcher");
         string distribution = Directory.CreateDirectory(Path.Combine(root, "配布 用")).FullName;
-        string launcher = Path.Combine(distribution, "Asanize_START.cmd");
+        string launcher = Path.Combine(distribution, "Asanize.exe");
         File.WriteAllText(launcher, "");
         var published = new StartupLink(folder, root, p.Settings, distribution);
         Check(!published.Enabled, "Startup defaults off");

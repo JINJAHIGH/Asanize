@@ -1,0 +1,169 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+// Compiled into both the standalone launcher and the browser's opening preview.
+internal sealed class OpeningAnimation : Control
+{
+    const int PetalIntervalMs = 160, PetalTravelMs = 620;
+    const int GatherMs = 5 * PetalIntervalMs + PetalTravelMs;
+    const int SpinMs = 780, RevealDelayMs = 100, SpreadMs = 800;
+    const int LaunchGatherMs = 680, LaunchSpinMs = 900, FallMs = 1200;
+    const int FallStartMs = LaunchGatherMs + LaunchSpinMs, CycleMs = FallStartMs + FallMs;
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly Timer pulse = new Timer { Interval = 15 };
+    readonly bool loop;
+    readonly Random random = new Random();
+    readonly PetalFlight[] flights = new PetalFlight[6];
+    int cycle = -1;
+    double frameMs, startAt, spreadAt;
+
+    internal OpeningAnimation(bool dark, bool loop)
+    {
+        this.loop = loop;
+        spreadAt = loop ? double.PositiveInfinity : GatherMs + SpinMs;
+        if (loop) Dock = DockStyle.Fill;
+        else Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        BackColor = dark ? Color.Black : Color.White;
+        DoubleBuffered = ResizeRedraw = true;
+        pulse.Tick += delegate { Advance(clock.Elapsed.TotalMilliseconds); };
+        pulse.Start();
+    }
+
+    void Advance(double elapsedMs)
+    {
+        frameMs = startAt + elapsedMs;
+        if (frameMs >= spreadAt + (loop ? 0 : SpreadMs)) { Dispose(); return; }
+        if (loop && cycle != (int)(frameMs / CycleMs)) {
+            cycle = (int)(frameMs / CycleMs);
+            for (int i = 0; i < flights.Length; i++) flights[i] = new PetalFlight(random, i);
+        }
+        if (!loop) UpdateReveal();
+        if (Parent != null && Parent.Controls.GetChildIndex(this) != 0) BringToFront();
+        Invalidate();
+    }
+
+    internal void Finish()
+    {
+        if (!double.IsPositiveInfinity(spreadAt)) return;
+        // Never interrupt a turn. Once petals have fallen, reassemble before revealing.
+        double now = Math.Max(frameMs, clock.Elapsed.TotalMilliseconds);
+        spreadAt = Math.Floor(now / CycleMs) * CycleMs + FallStartMs;
+        if (now > spreadAt) spreadAt += CycleMs;
+    }
+
+    // Resume the launcher's final pose on the actual browser's surface.
+    internal void StartSpread()
+    {
+        if (loop) throw new InvalidOperationException();
+        startAt = spreadAt;
+        clock.Restart();
+        Advance(0);
+    }
+
+    static double Ease(double t)
+    {
+        t = Math.Max(0, Math.Min(1, t));
+        return t*t*t*(10+t*(-15+6*t));
+    }
+
+    double CycleTime { get { return loop ? frameMs % CycleMs : frameMs; } }
+    double SpreadTime { get { return Math.Max(0, frameMs - spreadAt); } }
+    float CornerDistance {
+        get { return (float)Math.Sqrt((double)Width*Width + (double)Height*Height)/2; }
+    }
+
+    float Rotation()
+    {
+        if (!loop) return (float)(360 * Ease((frameMs - GatherMs) / SpinMs));
+
+        return (float)((cycle % 2 == 0 ? 360 : -360) * Ease((CycleTime - LaunchGatherMs) / LaunchSpinMs));
+    }
+
+    void UpdateReveal()
+    {
+        if (SpreadTime <= RevealDelayMs || Width == 0 || Height == 0) return;
+        // Cut through the control itself so the live WebView shows through.
+        double t = (SpreadTime - RevealDelayMs) / (SpreadMs - RevealDelayMs);
+        float radius = (CornerDistance + 1) * (float)(t*t*(3-2*t));
+        if (radius < 1) return;
+        using (var circle = new GraphicsPath()) {
+            circle.AddEllipse(Width/2f-radius, Height/2f-radius, radius*2, radius*2);
+            var cover = new Region(ClientRectangle);
+            cover.Exclude(circle);
+            Region = cover;
+        }
+    }
+
+    // Randomize once per cycle, never per frame. Each petal leaves its original
+    // location, flutters around its center, and clears the bottom before the cut.
+    struct PetalFlight
+    {
+        readonly double delay, drift, lift, tumble, flutter, sway;
+
+        internal PetalFlight(Random random, int index)
+        {
+            delay = random.Next(180);
+            drift = .22 * Math.Sin(index * Math.PI / 3) + .48 * (random.NextDouble() - .5);
+            lift = .28 + .48 * random.NextDouble();
+            tumble = random.Next(190, 520) * (random.Next(2) == 0 ? -1 : 1);
+            flutter = random.Next(8, 16);
+            sway = random.Next(12, 35) * (random.Next(2) == 0 ? -1 : 1);
+        }
+
+        internal void Transform(Graphics g, int index, double elapsed, double height)
+        {
+            double t = Math.Max(0, elapsed - delay) / (FallMs - delay);
+            double x = drift * height * t + sway * Math.Sin(flutter * t);
+            double y = (height / 2 + 120) * t*t - lift * height * t * (1-t);
+            g.TranslateTransform((float)x, (float)y);
+            g.RotateTransform(index * 60);
+            g.TranslateTransform(0, -38);
+            g.RotateTransform((float)(tumble * t));
+            g.ScaleTransform((float)(.12 + .88 * Math.Abs(Math.Cos(flutter * t))), 1);
+            g.TranslateTransform(0, 38);
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        double ms = loop ? CycleTime * GatherMs / LaunchGatherMs : frameMs;
+        bool falling = loop && CycleTime >= FallStartMs;
+        float scale = Math.Min(Math.Min(Width, Height)/420f, g.DpiX/96f);
+        if (scale <= 0) return;
+        g.TranslateTransform(Width/2f, Height/2f);
+        g.RotateTransform(Rotation());
+        g.ScaleTransform(scale, scale);
+        float radius = CornerDistance/scale + 64;
+        double t = SpreadTime / SpreadMs;
+        double spread = t*t*(3-2*t);
+        using (var flower = new GraphicsPath())
+        using (var red = new SolidBrush(Color.FromArgb(250, 55, 70))) {
+            flower.AddBezier(0,-12, -11,-12, -24,-64, 0,-64);
+            flower.AddBezier(0,-64, 24,-64, 11,-12, 0,-12);
+            for (int i=0; i<6; i++) {
+                var state = g.Save();
+                if (falling) {
+                    flights[i].Transform(g, i, CycleTime - FallStartMs, Height / scale);
+                } else {
+                    double remaining = 1-Ease((ms-i*PetalIntervalMs)/PetalTravelMs);
+                    g.RotateTransform(i*60);
+                    g.TranslateTransform(0, -(float)(remaining+spread)*radius);
+                    g.RotateTransform((float)(-35*remaining + 24*spread));
+                }
+                g.FillPath(red, flower);
+                g.Restore(state);
+            }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) pulse.Dispose();
+        base.Dispose(disposing);
+    }
+}

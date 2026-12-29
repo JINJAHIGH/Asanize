@@ -303,13 +303,27 @@ internal static class TabLayoutTests
         TransferTests.Check(first.Parent.Parent.Right <= other.View.Parent.Left,
             "Vertical bar overlaps the selected page");
         var press = new MouseEventArgs(MouseButtons.Left, 1, 8, 8, 0);
-        TransferTests.Call(form, "StartTabDrag", other, press);
-        var offset = second.PointToClient(first.PointToScreen(new Point(8, 4)));
-        TransferTests.Call(form, "MoveTabDrag", other, new MouseEventArgs(MouseButtons.Left, 0, offset.X, offset.Y, 0));
-        TransferTests.Check(tabs[0] == other && second.Capture, "Order must change before release");
-        await Task.Delay(220);
-        TransferTests.Check(second.Top < first.Top && other.View.CoreWebView2 == core, "Animated drag lost target or view");
-        TransferTests.Call(form, "CancelTabDrag", true);
+        // DropWindow hit-tests the desktop. Keep the synthetic drag target
+        // unobstructed even when the test process cannot take foreground focus.
+        bool wasTopMost = form.TopMost;
+        var priorLocation = form.Location;
+        try {
+            form.Location = new Point(180, 130);
+            form.TopMost = true;
+            form.BringToFront();
+            form.Activate();
+            await Task.Delay(230);
+            TransferTests.Call(form, "StartTabDrag", other, press);
+            var offset = second.PointToClient(first.PointToScreen(new Point(8, 4)));
+            TransferTests.Call(form, "MoveTabDrag", other, new MouseEventArgs(MouseButtons.Left, 0, offset.X, offset.Y, 0));
+            TransferTests.Check(tabs[0] == other && second.Capture, "Order must change before release");
+            await Task.Delay(220);
+            TransferTests.Check(second.Top < first.Top && other.View.CoreWebView2 == core, "Animated drag lost target or view");
+            TransferTests.Call(form, "CancelTabDrag", true);
+        } finally {
+            form.TopMost = wasTopMost;
+            form.Location = priorLocation;
+        }
         TransferTests.Check(tabs[0] == anchor && first.Top < second.Top, "Drag cancellation");
         Program.Log("verify-live-reorder-before-release");
         var organize = first.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "タブを整理");

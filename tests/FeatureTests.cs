@@ -509,7 +509,7 @@ internal static class FeatureTests
             var openingTime = System.Diagnostics.Stopwatch.StartNew();
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=developer]').click();page.querySelector('button').click()");
             await Task.Delay(350);
-            var overlay=hub.FindForm().Controls.Cast<System.Windows.Forms.Control>().SingleOrDefault(c=>c.GetType().Name=="Opening");
+            var overlay=hub.FindForm().Controls.OfType<OpeningAnimation>().SingleOrDefault();
             Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
             Check(overlay.Region == null, "Opening should start fully covered");
             bool sawCenter = false, sawExpansion = false;

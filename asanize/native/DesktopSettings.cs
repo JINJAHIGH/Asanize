@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -10,12 +9,10 @@ using System.Windows.Forms;
 internal sealed class StartupLink
 {
     readonly string link, tool, launcher;
-    readonly bool published;
     internal StartupLink(string folder, string directory, string settings, string distribution = null)
     {
-        published = !String.IsNullOrEmpty(distribution);
-        tool = published ? distribution : directory;
-        launcher = Path.Combine(tool, "Asanize_START.cmd");
+        tool = String.IsNullOrEmpty(distribution) ? directory : distribution;
+        launcher = Path.Combine(tool, "Asanize.exe");
         if (!String.IsNullOrWhiteSpace(folder)) link = Path.Combine(folder, "Asanize.lnk");
     }
     internal bool Enabled { get { return File.Exists(link); } }
@@ -24,7 +21,7 @@ internal sealed class StartupLink
     {
         if (link == null) throw new InvalidOperationException("スタートアップフォルダーが見つかりません。");
         if (enable && !File.Exists(launcher))
-            throw new InvalidOperationException("Asanize_START.cmd が見つかりません。ランチャーの場所とアクセス権を確認してください。");
+            throw new InvalidOperationException("Asanize.exe が見つかりません。起動先の場所とアクセス権を確認してください。");
         string stage = link + "." + Guid.NewGuid().ToString("N") + ".lnk";
         try {
             if (!enable) {
@@ -37,10 +34,8 @@ internal sealed class StartupLink
                 dynamic shortcut = shell.CreateShortcut(stage);
                 try {
                     shortcut.TargetPath = launcher;
-                    // cmd.exe needs a local working directory even when its target lives on a share.
-                    shortcut.WorkingDirectory = published ? Environment.SystemDirectory : tool;
-                    shortcut.IconLocation = (Environment.GetEnvironmentVariable("ASANIZE_APP_EXE") ??
-                        Path.Combine(StoragePaths.Tool, "Asanize.exe")) + ",0";
+                    shortcut.WorkingDirectory = tool;
+                    shortcut.IconLocation = launcher + ",0";
                     shortcut.Description = "Asanize";
                     shortcut.Save();
                 } finally { Marshal.ReleaseComObject(shortcut); }
@@ -82,23 +77,10 @@ internal sealed class ReleaseChecks : IDisposable
 
     async void BeginCheck() { await Check(); }
 
-    internal static Version ParseVersion(string name)
-    {
-        var match = Regex.Match(name ?? "", @"\AAsanize_v([0-9]+\.[0-9]+\.[0-9]+)\.exe\z", RegexOptions.IgnoreCase);
-        Version version;
-        return match.Success && Version.TryParse(match.Groups[1].Value, out version) ? version : null;
-    }
-
-    // Read filenames only. Never load binaries from a release share.
     internal static Version Latest(string directory)
     {
-        Version latest = null;
-        foreach (var file in new DirectoryInfo(directory).EnumerateFiles("Asanize_v*.exe")) {
-            if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            var version = ParseVersion(file.Name);
-            if (version != null && (latest == null || version > latest)) latest = version;
-        }
-        return latest;
+        var file = ReleaseFiles.Latest(directory);
+        return file == null ? null : ReleaseFiles.ParseVersion(file.Name);
     }
 
     internal Task Check()

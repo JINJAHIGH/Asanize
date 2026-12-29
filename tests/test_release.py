@@ -1,39 +1,53 @@
-from asanize import __version__
 import tempfile
 import unittest
 from pathlib import Path
-from asanize.release import ROOT, launcher_text, write_launcher
+from unittest.mock import patch
+
+from asanize.release import ROOT, preview_text
+from scripts.build import build_launcher, install_package
 
 
 class LauncherTests(unittest.TestCase):
-    def test_distribution_launcher_calls_published_exe_directly(self):
-        folder = ROOT / 'リリース & %TEMP% !'
-        cmd = launcher_text(release_folder=folder)
-        target = str(folder / f'Asanize_v{__version__}.exe').replace('%', '%%')
-        self.assertEqual(cmd.splitlines(), ['@echo off', 'setlocal DisableDelayedExpansion',
-                                            'chcp 65001 >nul', f'start "" "{target}"'])
+    def test_release_path_is_a_literal_utf8_resource(self):
+        with tempfile.TemporaryDirectory() as stage, patch('scripts.build.run') as run:
+            folder = ROOT / 'リリース & %TEMP% !'
+            launcher = build_launcher(Path(stage), folder)
+            self.assertEqual(launcher.name, 'AsanizeLauncher.exe')
+            self.assertEqual(launcher.with_name('release.txt').read_bytes(), str(folder).encode('utf-8'))
+            self.assertNotIn(str(folder), str(run.call_args))
 
-    def test_portable_launcher_only(self):
+    def test_existing_launcher_is_neither_rebuilt_nor_replaced(self):
         with tempfile.TemporaryDirectory(prefix='Asanize 試験 ') as root:
-            folder = Path(root) / '日本語 空白 & % !'
-            write_launcher(folder, 'D:/data')
-            cmd = (folder / 'Asanize_START.cmd').read_bytes()
-            self.assertIn(b'%~dp0Asanize.exe', cmd)
-            self.assertNotIn(str(folder).encode('utf-8'), cmd)
-            self.assertNotIn(b'\r\r\n', cmd)
-            self.assertEqual(list(folder.iterdir()), [folder / 'Asanize_START.cmd'])
+            stage = Path(root)
+            delivery = stage / '日本語 空白 & % !'
+            delivery.mkdir()
+            launcher = delivery / 'Asanize.exe'
+            launcher.write_bytes(b'keep')
+            before = launcher.stat().st_mtime_ns
+            versioned = stage / 'releases/Asanize_v1.2.3.exe'
+            package = stage / 'new'
+            native = package / versioned.stem / 'native'
+            native.mkdir(parents=True)
+            (native / 'Asanize.exe').write_bytes(b'app')
+            (native / 'WebView2Loader.dll').write_bytes(b'loader')
+            with patch('scripts.build.build_launcher') as compile_launcher:
+                install_package(package, stage / 'dist', stage, (versioned, delivery))
+                compile_launcher.assert_not_called()
+            self.assertEqual(versioned.read_bytes(), b'app')
+            self.assertEqual(launcher.read_bytes(), b'keep')
+            self.assertEqual(launcher.stat().st_mtime_ns, before)
+            self.assertEqual(list(delivery.iterdir()), [launcher])
 
     def test_legacy_preview_is_separate(self):
-        production, preview = launcher_text(user_data_root=''), launcher_text(True)
-        self.assertNotIn('powershell', production.lower())
+        preview = preview_text()
         self.assertIn('if (!preview)', preview)
         self.assertIn('Asanizeを起動しています...', preview)
         self.assertIn(r'Local\\Asanize-Launching', preview)
 
     def test_no_policy_or_profile_override(self):
-        cmd = launcher_text(user_data_root='D:/data').lower()
-        for forbidden in ('executionpolicy', 'bypass', 'user-data-dir', 'remote-debugging', 'notifyicon', 'resident('):
-            self.assertNotIn(forbidden, cmd)
+        source = (ROOT / 'asanize/launcher/Program.cs').read_text(encoding='utf-8').lower()
+        for forbidden in ('powershell', 'executionpolicy', 'bypass', 'user-data-dir', 'remote-debugging', 'notifyicon'):
+            self.assertNotIn(forbidden, source)
 
 
 if __name__ == '__main__':

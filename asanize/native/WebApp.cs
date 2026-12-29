@@ -24,6 +24,8 @@ internal static class Program
     internal static string TestLog;
     internal static bool TestMode;
     static bool updateRequested;
+    static Func<Task<bool>> finishIntro;
+    internal static bool Hosted { get { return finishIntro != null; } }
     internal static EventWaitHandle ShowEvent;
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
@@ -33,6 +35,45 @@ internal static class Program
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        // Opening the versioned EXE directly must use the same taskbar owner.
+        if (ReleaseFiles.ParseVersion(Path.GetFileName(Application.ExecutablePath)) != null) {
+            try {
+                string launcher = StoragePaths.DistributionLauncher();
+                var start = new System.Diagnostics.ProcessStartInfo(launcher,
+                    Array.IndexOf(args, "--test-mode") >= 0 ? "--test-mode" : "") {
+                    WorkingDirectory = Path.GetDirectoryName(launcher), UseShellExecute = false
+                };
+                System.Diagnostics.Process.Start(start).Dispose();
+            } catch (Exception error) {
+                MessageBox.Show("配布先の Asanize.exe を起動できません。\n" + error.Message, "Asanize",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
+        if (RunApp(args)) {
+            if (Environment.GetEnvironmentVariable("ASANIZE_PAYLOAD_DIR") == null)
+                Application.Restart(); // Standalone development host.
+            else
+                Environment.ExitCode = updateRequested ? 0x415742 : 0x415741; // RESTART_EXIT_CODE in runtime.py
+        }
+    }
+
+    // Stable entry point for the distribution launcher. Returning true requests
+    // a fresh launcher process after all windows and the mutex are gone.
+    public static bool RunInLauncher(string[] args, Func<Task<bool>> ready)
+    {
+        finishIntro = ready;
+        return RunApp(args);
+    }
+
+    internal static Task<bool> FinishIntro()
+    {
+        return Hosted ? finishIntro() : Task.FromResult(true);
+    }
+
+    static bool RunApp(string[] args)
+    {
         TestMode = Array.IndexOf(args, "--test-mode") >= 0;
         if (TestMode) TestLog = Environment.GetEnvironmentVariable("ASANIZE_TEST_LOG");
         bool first, restart = false;
@@ -40,7 +81,7 @@ internal static class Program
         using (var instance = new Mutex(true, "Local\\Asanize-" + scope, out first))
         using (ShowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Asanize-Show-" + scope))
         {
-        if (!first) { ShowEvent.Set(); Signal(false); return; }
+        if (!first) { ShowEvent.Set(); Signal(false); return false; }
         try
         {
             PayloadDirectory = AppDomain.CurrentDomain.BaseDirectory;
@@ -50,17 +91,28 @@ internal static class Program
                 Directory.CreateDirectory(PayloadDirectory);
                 Extract("tabs.html");
             }
+            // The host (LoadFrom) and WinForms (embedded) can both request
+            // Core. Reuse one assembly so their CoreWebView2 types match.
+            var webViewLibraries = new Dictionary<string, Assembly>();
             AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)
             {
                 string name = new AssemblyName(e.Name).Name;
                 if (name != "Microsoft.Web.WebView2.Core" && name != "Microsoft.Web.WebView2.WinForms") return null;
-                using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name + ".dll"))
-                using (var buffer = new MemoryStream()) { stream.CopyTo(buffer); return Assembly.Load(buffer.ToArray()); }
+                lock (webViewLibraries) {
+                    Assembly library;
+                    if (webViewLibraries.TryGetValue(name, out library)) return library;
+                    using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name + ".dll"))
+                    using (var buffer = new MemoryStream()) {
+                        stream.CopyTo(buffer);
+                        return webViewLibraries[name] = Assembly.Load(buffer.ToArray());
+                    }
+                }
             };
             restart = Run();
         }
         catch (Exception e)
         {
+            FinishIntro().GetAwaiter().GetResult();
             Signal(true);
             MessageBox.Show("起動できませんでした。WebView2 Runtimeの有無と実行許可を確認してください。\nエラー: " + e.GetType().Name,
                 "Asanize", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -75,12 +127,7 @@ internal static class Program
             instance.ReleaseMutex();
         }
         }
-        if (restart) {
-            if (Environment.GetEnvironmentVariable("ASANIZE_PAYLOAD_DIR") == null)
-                Application.Restart(); // Standalone development host.
-            else
-                Environment.ExitCode = updateRequested ? 0x415742 : 0x415741; // RESTART_EXIT_CODE in runtime.py
-        }
+        return restart;
     }
 
     internal static void Extract(string name, string directory = null)
@@ -103,7 +150,10 @@ internal static class Program
     [MethodImpl(MethodImplOptions.NoInlining)]
     static bool Run()
     {
-        CoreWebView2Environment.SetLoaderDllFolderPath(AppDomain.CurrentDomain.BaseDirectory);
+        var assembly = Assembly.GetExecutingAssembly();
+        string loader = Hosted ? Path.ChangeExtension(assembly.Location, null) : AppDomain.CurrentDomain.BaseDirectory;
+        CoreWebView2Environment.SetLoaderDllFolderPath(loader);
+        Log("host " + assembly.GetName().Version.ToString(3) + (Hosted ? " launcher" : " standalone"));
         string version = CoreWebView2Environment.GetAvailableBrowserVersionString();
         Version parsed;
         if (!Version.TryParse(version, out parsed)) throw new InvalidOperationException("WebView2 Runtimeが必要です");
@@ -182,27 +232,8 @@ internal sealed partial class BrowserForm : Form
         Controls.Add(header); Controls.Add(content); Controls.Add(apiBanner); Controls.Add(tabSpace);
         InstallWindowBar();
         InstallApiBanner();
-        Shown += async delegate
-        {
-            try
-            {
-                if (!detached && !Program.TestMode && UiTheme.Animations) PlayOpening();
-                environment = await session.EnvironmentAsync();
-                if (closing) return;
-                testHome = "https://tests.asanize.invalid/tabs.html";
-                if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("ASANIZE_TEST_NOTIFICATIONS") == "1")
-                {
-                    session.Notifications.TestWindowsNotification();
-                    testHome += "#notifications";
-                }
-                if (!detached) {
-                    session.Notifications.StartApi(environment, session.OpenNotice, session.CurrentWindow);
-                    await OpenStartupPages();
-                }
-                if (!closing) { plus.Enabled = true; Program.Signal(false); }
-            }
-            catch (Exception e) { StartupFailure(e); }
-        };
+        waitingForIntro = !detached && Program.Hosted;
+        if (!waitingForIntro) Shown += delegate { InitializeBrowser(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
             if (!closing && !exitRequested && e.CloseReason == CloseReason.UserClosing)
@@ -231,9 +262,64 @@ internal sealed partial class BrowserForm : Form
         InstallFeatures();
     }
 
+    bool waitingForIntro;
+    bool backgroundStart;
+    protected override bool ShowWithoutActivation { get { return backgroundStart; } }
+
+    internal void StartMainWindow()
+    {
+        if (!waitingForIntro) { Show(); return; }
+        // Give WebView2 a real parent HWND and a message loop without showing
+        // an empty browser or a second taskbar button during initialization.
+        if (!IsHandleCreated) CreateHandle();
+        BeginInvoke(new Action(InitializeBrowser));
+    }
+
+    async void InitializeBrowser()
+    {
+        try {
+            if (!detached && !Program.Hosted && !Program.TestMode && UiTheme.Animations) PlayOpening();
+            environment = await session.EnvironmentAsync();
+            if (closing) return;
+            testHome = "https://tests.asanize.invalid/tabs.html";
+            if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("ASANIZE_TEST_NOTIFICATIONS") == "1") {
+                session.Notifications.TestWindowsNotification();
+                testHome += "#notifications";
+            }
+            if (!detached) {
+                session.Notifications.StartApi(environment, session.OpenNotice, session.CurrentWindow);
+                await OpenStartupPages();
+            }
+            if (!closing) {
+                plus.Enabled = true;
+                await CompleteStartup();
+            }
+        } catch (Exception e) { StartupFailure(e); }
+    }
+
+    async Task CompleteStartup()
+    {
+        if (waitingForIntro) {
+            bool activate = await Program.FinishIntro();
+            if (closing || IsDisposed) return;
+            waitingForIntro = false;
+            // A full turn leaves the flower at its initial angle. Continue
+            // from that same pose over the live browser for the circular reveal.
+            PlayOpening(true);
+            if (activate) Reveal();
+            else {
+                // The user switched away while the splash was visible.
+                backgroundStart = true;
+                Show();
+                Program.Log("window-shown-background");
+            }
+        }
+        Program.Signal(false);
+    }
+
     internal void Reveal()
     {
-        if (closing) return;
+        if (closing || waitingForIntro) return;
         Show(); if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9); // SW_RESTORE
         Activate();
         if (OAuthVisible) oauth.Focus();
@@ -253,6 +339,7 @@ internal sealed partial class BrowserForm : Form
     {
         if (closing || fatal) return;
         fatal = true;
+        Program.FinishIntro().GetAwaiter().GetResult();
         Program.Signal(true);
         Program.Log("error " + e.GetType().Name);
         MessageBox.Show(this, "WebView2を開始できません。Runtimeと保存先への書き込み権限を確認してください。\nエラー: " + e.GetType().Name,
@@ -556,6 +643,7 @@ internal sealed partial class BrowserForm : Form
         if (closing) return true;
         exitRequested = true; windowClosePending = true;
         try {
+            if (tabs.Count == 0) { Close(); return true; }
             foreach (var tab in tabs.ToArray()) if (!await CloseTab(tab)) return false;
             return true;
         } finally { windowClosePending = false; if (!closing) exitRequested = false; }
@@ -724,7 +812,11 @@ internal sealed partial class BrowserForm : Form
     }
 
     protected override void OnShown(EventArgs e)
-    { base.OnShown(e); ShowWindow(Handle, 5); }
+    {
+        base.OnShown(e);
+        if (!backgroundStart) ShowWindow(Handle, 5);
+        backgroundStart = false;
+    }
 
     void Trace(string action, BrowserTab tab)
     { Program.Log(action + " tab=" + tab.Id + " count=" + tabs.Count + " selected=" + (selected == null ? 0 : selected.Id)); }

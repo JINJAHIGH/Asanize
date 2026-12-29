@@ -1,9 +1,7 @@
 using System;
 using System.Drawing;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 // All application windows and their menus live on the same UI thread.
 internal static class UiTheme
@@ -14,22 +12,9 @@ internal static class UiTheme
 
     static UiTheme() { Animations = Tabs = true; }
 
-    static bool SystemDark()
-    {
-        if (SystemInformation.HighContrast) return SystemColors.Window.GetBrightness() < .5f;
-        try {
-            return Object.Equals(Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                "AppsUseLightTheme", 1), 0);
-        } catch (IOException) { }
-          catch (UnauthorizedAccessException) { }
-          catch (System.Security.SecurityException) { }
-        return false;
-    }
-
     internal static bool Apply(Options settings)
     {
-        bool dark = settings.theme == "dark" || (settings.theme != "light" && SystemDark());
+        bool dark = settings.theme == "dark" || (settings.theme != "light" && SystemTheme.Dark);
         bool changed = Dark != dark || Animations != settings.animations || Tabs != settings.tabs;
         Dark = dark;
         Animations = settings.animations;

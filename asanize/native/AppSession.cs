@@ -91,7 +91,7 @@ internal sealed partial class AppSession : ApplicationContext
             }
         };
         maintenance.Start();
-        CreateWindow(false).Show();
+        CreateWindow(false).StartMainWindow();
     }
 
     internal void SetTemplateIcon(bool comments, DateTime until)
