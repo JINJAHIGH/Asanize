@@ -9,10 +9,11 @@ internal sealed class OpeningAnimation : Control
 {
     const int PetalIntervalMs = 160, PetalTravelMs = 620;
     const int GatherMs = 5 * PetalIntervalMs + PetalTravelMs;
-    const int SpinMs = 780, RevealDelayMs = 100, SpreadMs = 800;
-    const int LaunchGatherMs = 680, LaunchSpinMs = 900, FallMs = 1200;
-    const int FallStartMs = LaunchGatherMs + LaunchSpinMs, CycleMs = FallStartMs + FallMs;
-    readonly Stopwatch clock = Stopwatch.StartNew();
+    const int SpinMs = 1500, HoldMs = 140, FallMs = 1800;
+    const int RevealDelayMs = 140, SpreadMs = 1100;
+    const int TurnEndMs = GatherMs + SpinMs, FallStartMs = TurnEndMs + HoldMs;
+    const int CycleMs = FallStartMs + FallMs;
+    readonly Stopwatch clock = new Stopwatch();
     readonly Timer pulse = new Timer { Interval = 15 };
     readonly bool loop;
     readonly Random random = new Random();
@@ -23,18 +24,31 @@ internal sealed class OpeningAnimation : Control
     internal OpeningAnimation(bool dark, bool loop)
     {
         this.loop = loop;
-        spreadAt = loop ? double.PositiveInfinity : GatherMs + SpinMs;
+        spreadAt = loop ? double.PositiveInfinity : FallStartMs;
         if (loop) Dock = DockStyle.Fill;
         else Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         BackColor = dark ? Color.Black : Color.White;
         DoubleBuffered = ResizeRedraw = true;
-        pulse.Tick += delegate { Advance(clock.Elapsed.TotalMilliseconds); };
+        pulse.Tick += delegate {
+            // Creating the window and showing the browser can take time.
+            // Count only the animation, starting on its first visible tick.
+            if (!clock.IsRunning) {
+                if (!IsHandleCreated || !Visible) return;
+                clock.Start();
+            }
+            Advance(clock.Elapsed.TotalMilliseconds);
+        };
         pulse.Start();
     }
 
     void Advance(double elapsedMs)
     {
-        frameMs = startAt + elapsedMs;
+        double next = startAt + elapsedMs;
+        // Even if the UI thread missed the entire pause, show the completed
+        // turn once before handing off to the browser.
+        if (loop && next >= spreadAt && frameMs < spreadAt - HoldMs)
+            next = spreadAt - HoldMs;
+        frameMs = next;
         if (frameMs >= spreadAt + (loop ? 0 : SpreadMs)) { Dispose(); return; }
         if (loop && cycle != (int)(frameMs / CycleMs)) {
             cycle = (int)(frameMs / CycleMs);
@@ -48,10 +62,10 @@ internal sealed class OpeningAnimation : Control
     internal void Finish()
     {
         if (!double.IsPositiveInfinity(spreadAt)) return;
-        // Never interrupt a turn. Once petals have fallen, reassemble before revealing.
-        double now = Math.Max(frameMs, clock.Elapsed.TotalMilliseconds);
-        spreadAt = Math.Floor(now / CycleMs) * CycleMs + FallStartMs;
-        if (now > spreadAt) spreadAt += CycleMs;
+        // Use the current frame so a ready signal during the pause can still
+        // take this turn. Once a fall starts, wait for the next complete turn.
+        spreadAt = frameMs - CycleTime + FallStartMs;
+        if (CycleTime > FallStartMs) spreadAt += CycleMs;
     }
 
     // Resume the launcher's final pose on the actual browser's surface.
@@ -59,7 +73,7 @@ internal sealed class OpeningAnimation : Control
     {
         if (loop) throw new InvalidOperationException();
         startAt = spreadAt;
-        clock.Restart();
+        clock.Reset();
         Advance(0);
     }
 
@@ -77,9 +91,8 @@ internal sealed class OpeningAnimation : Control
 
     float Rotation()
     {
-        if (!loop) return (float)(360 * Ease((frameMs - GatherMs) / SpinMs));
-
-        return (float)((cycle % 2 == 0 ? 360 : -360) * Ease((CycleTime - LaunchGatherMs) / LaunchSpinMs));
+        int direction = loop && cycle % 2 == 1 ? -1 : 1;
+        return (float)(direction * 360 * Ease((CycleTime - GatherMs) / SpinMs));
     }
 
     void UpdateReveal()
@@ -105,7 +118,7 @@ internal sealed class OpeningAnimation : Control
 
         internal PetalFlight(Random random, int index)
         {
-            delay = random.Next(180);
+            delay = random.Next(270);
             drift = .22 * Math.Sin(index * Math.PI / 3) + .48 * (random.NextDouble() - .5);
             lift = .28 + .48 * random.NextDouble();
             tumble = random.Next(190, 520) * (random.Next(2) == 0 ? -1 : 1);
@@ -131,7 +144,7 @@ internal sealed class OpeningAnimation : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        double ms = loop ? CycleTime * GatherMs / LaunchGatherMs : frameMs;
+        double ms = CycleTime;
         bool falling = loop && CycleTime >= FallStartMs;
         float scale = Math.Min(Math.Min(Width, Height)/420f, g.DpiX/96f);
         if (scale <= 0) return;

@@ -17,7 +17,7 @@ public static class Program {
         string path = Assembly.GetExecutingAssembly().Location;
         string folder = Path.GetDirectoryName(path);
         bool first = Path.GetFileName(path) == "Asanize_v1.10.0.exe";
-        if (first) Thread.Sleep(2400); // Signal during the fall, before the reverse turn.
+        if (first) Thread.Sleep(3900); // Signal during the fall, before the reverse turn.
         ready().GetAwaiter().GetResult();
         File.WriteAllText(path+".ok", Assembly.GetEntryAssembly().Location);
         if (first) File.Move(Path.Combine(folder,"new.tmp"),Path.Combine(folder,"Asanize_v1.10.1.exe"));

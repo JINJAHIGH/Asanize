@@ -513,7 +513,9 @@ internal static class FeatureTests
             Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
             Check(overlay.Region == null, "Opening should start fully covered");
             bool sawCenter = false, sawExpansion = false;
-            while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 4500) {
+            while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 5500) {
+                if (openingTime.ElapsedMilliseconds < 3060)
+                    Check(overlay.Region == null, "Browser revealed before the full turn and pause");
                 var cover = overlay.Region;
                 int x = overlay.Width/2, y = overlay.Height/2;
                 if (cover != null && !cover.IsVisible(x,y) && cover.IsVisible(0,0)) {
@@ -523,8 +525,8 @@ internal static class FeatureTests
                 await Task.Delay(20);
             }
             Program.Log("opening-duration-ms=" + openingTime.ElapsedMilliseconds);
-            Check(openingTime.ElapsedMilliseconds >= 2900 && openingTime.ElapsedMilliseconds < 3900,
-                  "Opening should last three seconds");
+            Check(openingTime.ElapsedMilliseconds >= 4160 && openingTime.ElapsedMilliseconds < 5200,
+                  "Opening should finish after the complete turn, pause and spread");
             Check(sawExpansion, "Opening should reveal the center, then the sides, then the corners");
             Check(overlay.IsDisposed && hub.Visible, "Opening should restore settings");
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=info]').click()");
@@ -833,16 +835,32 @@ internal static class FeatureTests
         })()");
         Check(await core.ExecuteScriptAsync("!document.querySelector('[data-asanize-rocket]')")=="true","Unexpected default send effect");
         await core.ExecuteScriptAsync("window.__asanizePageTools.configureEffects(true,true)");
-        await WaitFor(view,"document.querySelector('#mockSend [data-asanize-rocket]')","Rocket missing");
+        const string mark="document.querySelector('#mockSend [data-asanize-rocket]')";
+        const string hidden=mark+"?.style.opacity==='0'";
+        const string launchEnd="document.querySelector('[data-asanize-effect=launch]')?.getAnimations()[0]?.effect.getKeyframes().at(-1).transform";
+        await WaitFor(view,mark,"Rocket missing");
         await core.ExecuteScriptAsync("document.querySelector('#mockSend').click()");
-        await WaitFor(view,"document.querySelectorAll('[data-asanize-effect]').length>1 && document.querySelector('[data-asanize-rocket]').style.opacity==='0'",
-            "Missing rocket launch or smoke");
-        await WaitFor(view,"!document.querySelector('[data-asanize-effect]')","Launch did not finish");
-        await WaitFor(view,"document.querySelector('[data-asanize-effect]')","Landing missing");
-        await WaitFor(view,"!document.querySelector('[data-asanize-effect]') && !document.querySelector('[data-asanize-rocket]').style.opacity",
+        await WaitFor(view,hidden+" && document.querySelectorAll('[data-asanize-effect]').length>=30 && "+launchEnd,
+            "Launch must hide the button rocket and produce a dense smoke plume");
+        string firstDirection=await core.ExecuteScriptAsync(launchEnd);
+        // The composer may replace its send button after the draft clears.
+        await core.ExecuteScriptAsync(@"(()=>{
+            const old=document.querySelector('#mockSend'), next=old.cloneNode(false);
+            next.innerHTML='<svg width=20 height=20></svg>';
+            next.onclick=old.onclick;
+            old.replaceWith(next);
+        })()");
+        await WaitFor(view,hidden,"Replacement button showed a second rocket during flight");
+        await WaitFor(view,"!document.querySelector('[data-asanize-effect]') && "+hidden,"Button rocket reappeared before descent");
+        await WaitFor(view,hidden+@" && document.querySelector('[data-asanize-effect=landing]')?.getAnimations()[0]
+            ?.effect.getKeyframes()[0].transform.startsWith('translateY(-')","Rocket must return from directly above with the button still empty");
+        await WaitFor(view,"!document.querySelector('[data-asanize-effect]') && "+mark+"?.style.opacity===''",
             "Rocket did not return");
         await core.ExecuteScriptAsync("document.querySelector('#reply').value='sample';document.querySelector('#mockSend').click()");
-        await WaitFor(view,"document.querySelector('[data-asanize-effect]')","Repeated launch missing");
+        await WaitFor(view,hidden+" && "+launchEnd,"Repeated launch missing");
+        string secondDirection=await core.ExecuteScriptAsync(launchEnd);
+        Check(firstDirection!="null" && secondDirection!="null" && firstDirection!=secondDirection,
+            "Consecutive launches repeated the same trajectory");
         await core.ExecuteScriptAsync("window.__asanizePageTools.configureEffects(false,true)");
         Check(await core.ExecuteScriptAsync(@"!document.querySelector('[data-asanize-rocket],[data-asanize-effect]') &&
             !document.querySelector('#mockSend svg').style.visibility")=="true","Turning off motion must restore the original send icon");
