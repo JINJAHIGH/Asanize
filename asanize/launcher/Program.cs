@@ -106,6 +106,7 @@ internal sealed class LaunchIntro
                 BackColor = dark ? Color.Black : Color.White, TopMost = true
             }) {
                 var flower = new OpeningAnimation(dark, true);
+                form.HandleCreated += delegate { OpeningAnimation.SetBorder(form.Handle, false); };
                 form.Controls.Add(flower);
                 form.Shown += async delegate {
                     // Raise just once. Other applications can cover the splash
@@ -119,6 +120,8 @@ internal sealed class LaunchIntro
                     if (form.IsDisposed) return;
                     flower.Disposed += delegate {
                         if (form.Disposing) return;
+                        if (flower.DraggedLocation.HasValue)
+                            AppDomain.CurrentDomain.SetData(OpeningAnimation.LocationKey, flower.DraggedLocation.Value);
                         activateBrowser = !switchedAway && form.WindowState != FormWindowState.Minimized;
                         form.Close();
                     };

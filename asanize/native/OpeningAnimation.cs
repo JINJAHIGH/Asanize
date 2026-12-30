@@ -2,11 +2,28 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-// Compiled into both the standalone launcher and the browser's opening preview.
+// Compiled into both the launcher and the browser.
 internal sealed class OpeningAnimation : Control
 {
+    // The launcher and host share an AppDomain, but each compiles this control.
+    internal const string LocationKey = "Asanize.OpeningLocation";
+    internal Point? DraggedLocation { get; private set; }
+    Size? dragOffset;
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int size);
+
+    internal static void SetBorder(IntPtr handle, bool visible)
+    {
+        // Older versions of Windows ignore this Windows 11 attribute.
+        const int DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = -2, DWMWA_COLOR_DEFAULT = -1;
+        int color = visible ? DWMWA_COLOR_DEFAULT : DWMWA_COLOR_NONE;
+        DwmSetWindowAttribute(handle, DWMWA_BORDER_COLOR, ref color, sizeof(int));
+    }
+
     const int PetalIntervalMs = 160, PetalTravelMs = 620;
     const int GatherMs = 5 * PetalIntervalMs + PetalTravelMs;
     const int SpinMs = 1500, HoldMs = 140, FallMs = 1800;
@@ -41,6 +58,46 @@ internal sealed class OpeningAnimation : Control
         pulse.Start();
     }
 
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        var form = FindForm();
+        if (e.Button != MouseButtons.Left || form == null || form.WindowState != FormWindowState.Normal) return;
+        var point = PointToScreen(e.Location);
+        dragOffset = new Size(point.X - form.Left, point.Y - form.Top);
+        Capture = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragOffset.HasValue || !Capture) return;
+        var form = FindForm();
+        if (form == null || form.WindowState != FormWindowState.Normal) return;
+        var position = PointToScreen(e.Location) - dragOffset.Value;
+        // A drag from the middle can otherwise leave the entire title bar
+        // off screen once the animation disappears. Allow spanning monitors.
+        int row = 40 * DeviceDpi / 96;
+        var area = Screen.FromPoint(new Point(position.X + form.Width/2, position.Y + row/2)).WorkingArea;
+        int visible = Math.Min(form.Width/2, 5 * row);
+        position.X = Math.Max(area.Left + visible - form.Width, Math.Min(position.X, area.Right - visible));
+        position.Y = Math.Max(area.Top, Math.Min(position.Y, area.Bottom - row));
+        form.Location = position;
+        DraggedLocation = form.Location;
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) dragOffset = null;
+        base.OnMouseUp(e);
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        if (!Capture) dragOffset = null;
+        base.OnMouseCaptureChanged(e);
+    }
+
     void Advance(double elapsedMs)
     {
         double next = startAt + elapsedMs;
@@ -48,8 +105,15 @@ internal sealed class OpeningAnimation : Control
         // turn once before handing off to the browser.
         if (loop && next >= spreadAt && frameMs < spreadAt - HoldMs)
             next = spreadAt - HoldMs;
+        double end = spreadAt + (loop ? 0 : SpreadMs);
+        // Never tear down the window under a held pointer. Keep the last
+        // pose until release, even if the browser has already signalled ready.
+        if (next >= end) {
+            if (!dragOffset.HasValue || !Capture) { Dispose(); return; }
+            if (frameMs == end) return;
+            next = end;
+        }
         frameMs = next;
-        if (frameMs >= spreadAt + (loop ? 0 : SpreadMs)) { Dispose(); return; }
         if (loop && cycle != (int)(frameMs / CycleMs)) {
             cycle = (int)(frameMs / CycleMs);
             for (int i = 0; i < flights.Length; i++) flights[i] = new PetalFlight(random, i);

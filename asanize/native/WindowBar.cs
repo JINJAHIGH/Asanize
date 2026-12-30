@@ -130,6 +130,12 @@ internal sealed partial class BrowserForm
             return;
         }
         if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero) {
+            // Paint the animation right to the edges, including the 1px
+            // caption line. Keep the normal work-area inset when maximized.
+            if (opening != null && !IsZoomed(m.HWnd)) {
+                m.Result = IntPtr.Zero;
+                return;
+            }
             int left = Marshal.ReadInt32(m.LParam);
             int top = Marshal.ReadInt32(m.LParam, sizeof(int));
             base.WndProc(ref m);

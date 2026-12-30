@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 
 internal static class FeatureTests
@@ -420,6 +421,37 @@ internal static class FeatureTests
         Program.Log("verify-hub-privacy-template-save-favorite-edit-cancel-delete");
     }
 
+    static void VerifyOpeningDrag(OpeningAnimation overlay)
+    {
+        var form = overlay.FindForm();
+        var original = form.Location;
+        Check(form.ClientSize == form.Size, "Opening left a non-client frame");
+        // Drive just this overlay's handlers without moving the desktop pointer.
+        Action<string,int,int> mouse = (method,x,y) =>
+            typeof(Control).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(overlay, new object[] { new MouseEventArgs(MouseButtons.Left, method=="OnMouseMove" ? 0 : 1, x, y, 0) });
+        try {
+            var area = Screen.FromControl(form).WorkingArea;
+            form.Location = new System.Drawing.Point(area.Left+30, area.Top+30);
+            var start = form.Location;
+            mouse("OnMouseDown", 80, 100);
+            mouse("OnMouseMove", 106, 84);
+            var moved = form.Location;
+            Check(moved.X == start.X+26 && moved.Y == start.Y-16, "Opening drag lost the pointer offset");
+            mouse("OnMouseUp", 80, 100);
+            mouse("OnMouseMove", 120, 130);
+            Check(form.Location == moved, "Opening drag continued after release");
+
+            mouse("OnMouseDown", 80, 100);
+            overlay.Capture = false;
+            mouse("OnMouseMove", 120, 130);
+            Check(form.Location == moved, "Opening drag continued after losing capture");
+        } finally {
+            overlay.Capture = false;
+            form.Location = original;
+        }
+    }
+
     static async Task VerifyHubPreferences(WebView2 hub, AppSession session)
     {
         var core=hub.CoreWebView2;
@@ -506,12 +538,14 @@ internal static class FeatureTests
                     getComputedStyle(badge).backgroundColor==='rgb(8, 199, 184)';
             })()")=="true","Developer mode badge missing or wrong colors");
             await CaptureSettings(hub,"developer");
+            var originalClient = hub.FindForm().ClientSize;
             var openingTime = System.Diagnostics.Stopwatch.StartNew();
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=developer]').click();page.querySelector('button').click()");
             await Task.Delay(350);
             var overlay=hub.FindForm().Controls.OfType<OpeningAnimation>().SingleOrDefault();
             Check(overlay!=null && overlay.Visible && overlay.Bounds==hub.FindForm().ClientRectangle, "Opening overlay " + (overlay==null ? "missing" : overlay.Bounds.ToString()+" vs "+hub.FindForm().ClientRectangle));
             Check(overlay.Region == null, "Opening should start fully covered");
+            VerifyOpeningDrag(overlay);
             bool sawCenter = false, sawExpansion = false;
             while (!overlay.IsDisposed && openingTime.ElapsedMilliseconds < 5500) {
                 if (openingTime.ElapsedMilliseconds < 3060)
@@ -529,6 +563,7 @@ internal static class FeatureTests
                   "Opening should finish after the complete turn, pause and spread");
             Check(sawExpansion, "Opening should reveal the center, then the sides, then the corners");
             Check(overlay.IsDisposed && hub.Visible, "Opening should restore settings");
+            Check(hub.FindForm().ClientSize == originalClient, "Opening did not restore the normal frame");
             await core.ExecuteScriptAsync("nav.querySelector('[data-page=info]').click()");
             Program.Log("verify-opening-preview");
             await core.ExecuteScriptAsync("for(let i=0;i<5;i++) byId('about-logo').click()");
