@@ -300,23 +300,7 @@ internal sealed partial class BrowserForm : Form
     async Task CompleteStartup()
     {
         if (waitingForIntro) {
-            bool activate = await Program.FinishIntro();
-            if (closing || IsDisposed) return;
-            waitingForIntro = false;
-            // A full turn leaves the flower at its initial angle. Continue
-            // from that same pose over the live browser for the circular reveal.
-            PlayOpening(true);
-            var revealed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            opening.Disposed += delegate { revealed.TrySetResult(true); };
-            if (activate) Reveal();
-            else {
-                // The user switched away while the splash was visible.
-                backgroundStart = true;
-                Show();
-                Program.Log("window-shown-background");
-            }
-            // In particular, do not put the restore prompt over the opening.
-            await revealed.Task;
+            await ShowAfterIntro();
             if (closing || IsDisposed) return;
         }
         Program.Signal(false);

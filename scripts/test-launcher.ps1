@@ -9,16 +9,33 @@ Add-Type -TypeDefinition @'
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 public static class Program {
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     public static void Main() { Environment.ExitCode = 1; }
     public static bool RunInLauncher(string[] args, Func<Task<bool>> ready) {
         string path = Assembly.GetExecutingAssembly().Location;
         string folder = Path.GetDirectoryName(path);
         bool first = Path.GetFileName(path) == "Asanize_v1.10.0.exe";
-        if (first) Thread.Sleep(3900); // Signal during the fall, before the reverse turn.
-        ready().GetAwaiter().GetResult();
+        if (first) {
+            Thread.Sleep(3900); // Older host signals during the fall, before the reverse turn.
+            ready().GetAwaiter().GetResult();
+        } else {
+            var shown = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var domain = AppDomain.CurrentDomain;
+            domain.SetData("Asanize.BrowserShown", shown.Task);
+            IntPtr splash;
+            try {
+                if (!ready().Wait(10000)) return false;
+                splash = (IntPtr)(domain.GetData("Asanize.OpeningWindow") ?? IntPtr.Zero);
+                if (!IsWindowVisible(splash)) return false;
+            } finally {
+                shown.TrySetResult(true);
+            }
+            if (!SpinWait.SpinUntil(() => !IsWindowVisible(splash), 3000)) return false;
+        }
         File.WriteAllText(path+".ok", Assembly.GetEntryAssembly().Location);
         if (first) File.Move(Path.Combine(folder,"new.tmp"),Path.Combine(folder,"Asanize_v1.10.1.exe"));
         return first;
@@ -50,7 +67,7 @@ for version in ('1.10.0', '1.10.1'):
         raise RuntimeError(marker)
 '@ | & .venv-build/Scripts/python.exe - $folder
     if ($LASTEXITCODE) { throw '模擬EXEの起動に失敗しました' }
-    Write-Output 'ランチャー内での最新版の読み込みと再起動後の版切り替えに成功（模擬EXE）'
+    Write-Output '最新版の読み込み、再起動後の版切り替え、本体の表示通知までの起動画面の維持に成功（模擬EXE）'
 } finally {
     Pop-Location
 }

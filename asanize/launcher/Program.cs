@@ -84,12 +84,12 @@ internal static class LaunchProgram
 internal sealed class LaunchIntro
 {
     readonly TaskCompletionSource<bool> ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly TaskCompletionSource<bool> hidden = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource<bool> handoff = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal Task<bool> Finish()
     {
         ready.TrySetResult(true);
-        return hidden.Task;
+        return handoff.Task;
     }
 
     internal void Show()
@@ -118,20 +118,26 @@ internal sealed class LaunchIntro
                     form.Activated += delegate { switchedAway = false; };
                     await ready.Task;
                     if (form.IsDisposed) return;
-                    flower.Disposed += delegate {
-                        if (form.Disposing) return;
-                        if (flower.DraggedLocation.HasValue)
-                            AppDomain.CurrentDomain.SetData(OpeningAnimation.LocationKey, flower.DraggedLocation.Value);
-                        activateBrowser = !switchedAway && form.WindowState != FormWindowState.Minimized;
-                        form.Close();
-                    };
-                    flower.Finish();
+                    await flower.Finish();
+                    if (form.IsDisposed || form.Disposing) return;
+                    var domain = AppDomain.CurrentDomain;
+                    if (flower.DraggedLocation.HasValue)
+                        domain.SetData(OpeningAnimation.LocationKey, flower.DraggedLocation.Value);
+                    activateBrowser = !switchedAway && form.WindowState != FormWindowState.Minimized;
+                    // Older hosts and startup errors do not promise a browser window.
+                    var shown = domain.GetData(OpeningAnimation.BrowserShownKey) as Task;
+                    if (shown != null) {
+                        domain.SetData(OpeningAnimation.WindowKey, form.Handle);
+                        handoff.TrySetResult(activateBrowser);
+                        await shown;
+                    }
+                    if (!form.IsDisposed) form.Close();
                 };
                 Application.Run(form);
             }
         } catch (Exception error) {
             // Cosmetic failure must not terminate a healthy browser on the other STA.
             Debug.WriteLine(error);
-        } finally { hidden.TrySetResult(activateBrowser); }
+        } finally { handoff.TrySetResult(activateBrowser); }
     }
 }

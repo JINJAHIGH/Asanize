@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 // Compiled into both the launcher and the browser.
@@ -10,6 +11,8 @@ internal sealed class OpeningAnimation : Control
 {
     // The launcher and host share an AppDomain, but each compiles this control.
     internal const string LocationKey = "Asanize.OpeningLocation";
+    internal const string WindowKey = "Asanize.OpeningWindow";
+    internal const string BrowserShownKey = "Asanize.BrowserShown";
     internal Point? DraggedLocation { get; private set; }
     Size? dragOffset;
 
@@ -33,6 +36,7 @@ internal sealed class OpeningAnimation : Control
     readonly Stopwatch clock = new Stopwatch();
     readonly Timer pulse = new Timer { Interval = 15 };
     readonly bool loop;
+    TaskCompletionSource<bool> finalPose;
     readonly Random random = new Random();
     readonly PetalFlight[] flights = new PetalFlight[6];
     int cycle = -1;
@@ -109,7 +113,13 @@ internal sealed class OpeningAnimation : Control
         // Never tear down the window under a held pointer. Keep the last
         // pose until release, even if the browser has already signalled ready.
         if (next >= end) {
-            if (!dragOffset.HasValue || !Capture) { Dispose(); return; }
+            if (!dragOffset.HasValue || !Capture) {
+                if (!loop) { Dispose(); return; }
+                // Keep the final flower painted until the browser takes its place.
+                pulse.Stop();
+                finalPose.TrySetResult(true);
+                return;
+            }
             if (frameMs == end) return;
             next = end;
         }
@@ -123,13 +133,16 @@ internal sealed class OpeningAnimation : Control
         Invalidate();
     }
 
-    internal void Finish()
+    internal Task Finish()
     {
-        if (!double.IsPositiveInfinity(spreadAt)) return;
+        if (!loop) throw new InvalidOperationException();
+        if (finalPose != null) return finalPose.Task;
+        finalPose = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Use the current frame so a ready signal during the pause can still
         // take this turn. Once a fall starts, wait for the next complete turn.
         spreadAt = frameMs - CycleTime + FallStartMs;
         if (CycleTime > FallStartMs) spreadAt += CycleMs;
+        return finalPose.Task;
     }
 
     // Resume the launcher's final pose on the actual browser's surface.
