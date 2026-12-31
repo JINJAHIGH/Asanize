@@ -90,13 +90,19 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 ### ビルド時の指定と個人データの保存先
 
-`scripts/build.py` は両モードで `requirements-build.txt` にある全ライブラリの指定版と導入状況を一覧表示する。未導入または版が異なるものがあれば、インストール前に一括で確認する。単体試験はビルドとは別に実行できる。
+`scripts/build.py` は両モードで `requirements-build.txt` にある全ライブラリの指定版と導入状況を詳細ログに記録する。未導入または版が異なるものがあれば、インストール前に一括で確認する。単体試験はビルドとは別に実行できる。
+
+`scripts/build_log.py` は子プロセスの標準出力と標準エラーを同じパイプから読み、PyInstallerのINFO出力を工程に対応付ける。同じ工程の繰り返しや順序が前後した出力で計時をやり直さない。ログは認証情報と端末制御コードを除いて `build/logs` に保存する。
+
+`scripts/build_console.py` と `scripts/title.txt` は [DIVE 7de9d28](https://github.com/JINJAHIGH/DIVE/tree/7de9d28) の表示処理と終了演出をAsanize向けに調整した。DIVEはCopyright (c) 2026 JINJAHIGH、[本リポジトリと同じMITライセンス](../LICENSE)。CRT風の消灯演出のデザインは [BadgeMaxxer](https://github.com/ItzMeShadow999/BadgeMaxxer) を参考にした。グラデーションの基準色はEXEアイコンの赤 `#F73847`。終了演出は別画面に描画し、実際のプロセスを終了させる処理は行わない。
 
 ローカルとUNC共有のどちらでも、子プロセスの一時ファイルとPyInstallerの中間ファイルは `build/staging` に置き、成功・中止・失敗のいずれでも最後に削除する。PyInstallerとpipのキャッシュは `build` 内に残す。C#ホストを生成し、`scripts/Asanize.spec` でPythonの依存解析後にホストを組み込む。`dist` に `Asanize.exe`、版別フォルダー、`build-info.json` を配置する。開発モードではここまでで完了する。
 
-リリースモードはビルドに入る前に `releaseFolder` の同名EXEの有無を確認し、存在すればエラーで停止する。成功時は次の2か所へ出力する。
+配置前に、同梱したホスト、DLL、公開設定が生成元と一致することを確認する。さらに仮配置したEXEを `--check-build` で起動し、版別フォルダーからホストを解決できることを確認する。この検査ではWebView2や配布ランチャーを起動しない。
 
-- `releaseFolder` に `Asanize_v0.6.27/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.27.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
+リリースモードでは、開始時に同じ版のEXEとDLLのファイル情報を記録する。公開時は版別の一時フォルダーを排他的に作成し、転送が終わってから最初の情報と照合する。同じ版でも、途中で変更がなければ元のファイルを退避して置き換える。成功時は次の2か所へ出力する。
+
+- `releaseFolder` に `Asanize_v0.6.28/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.28.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
 - `distributionFolder` に `Asanize.exe` がない場合だけ、`scripts/build-launcher.ps1` でランチャーを生成する。ホストと区別するためアセンブリ名は `AsanizeLauncher` とする。版別EXEの公開後、配布先で一時ファイルの名前を変更して配置する。別のビルドが先に配置しても既存ファイルを上書きしない。
 
 ランチャーに埋め込む `release.txt` は作成時の `releaseFolder` の絶対パス。リリース先を変える場合やランチャーのコードを更新する場合は、配布担当者が別途ランチャーを入れ替える。

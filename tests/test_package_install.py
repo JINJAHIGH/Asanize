@@ -59,7 +59,7 @@ class PackageInstallTests(unittest.TestCase):
         previous.write_text('keep')
         self.delivery.mkdir()
         (self.delivery / 'other').write_text('preserve')
-        self.publish().assert_called_once_with(self.stage, history)
+        self.publish().assert_called_once_with(self.stage, history, report=None)
         self.assertEqual(self.versioned, history / f'Asanize_v{__version__}.exe')
         self.assertEqual(set(history.iterdir()), {previous, self.versioned, self.versioned.with_suffix('')})
         loader = self.versioned.with_suffix('') / 'WebView2Loader.dll'
@@ -71,8 +71,108 @@ class PackageInstallTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.delivery.iterdir()}, {'other', 'Asanize.exe'})
         self.assertEqual((self.delivery / 'Asanize.exe').read_bytes(), b'launcher')
         self.assertEqual((self.delivery / 'other').read_text(), 'preserve')
-        with self.assertRaisesRegex(FileExistsError, 'リリース済み'):
+
+    def existing_release(self):
+        loader = self.versioned.with_suffix('') / 'WebView2Loader.dll'
+        loader.parent.mkdir(parents=True)
+        loader.write_text('old loader')
+        self.versioned.write_text('old host')
+        self.publication = release_paths(self.paths, self.dist)
+        return loader
+
+    def test_same_version_replaces_only_the_host_and_loader(self):
+        loader = self.existing_release()
+        settings = loader.with_name('settings.json')
+        settings.write_text('preserve')
+        self.delivery.mkdir()
+        launcher = self.delivery / 'Asanize.exe'
+        launcher.write_bytes(b'original')
+
+        self.publish().assert_not_called()
+
+        self.assertEqual(launcher.read_bytes(), b'original')
+        self.assertEqual(self.versioned.read_text(), 'host')
+        self.assertEqual(loader.read_text(), 'loader')
+        self.assertEqual(settings.read_text(), 'preserve')
+        self.assertEqual(set(self.versioned.parent.iterdir()), {self.versioned, loader.parent})
+
+    def test_locked_release_preserves_host_and_rolls_back_loader_and_dist(self):
+        loader = self.existing_release()
+        replace = Path.replace
+
+        def locked(path, target):
+            if target == self.versioned:
+                self.assertEqual(loader.read_text(), 'loader')
+                self.assertEqual(self.versioned.read_text(), 'old host')
+                raise PermissionError('host in use')
+            return replace(path, target)
+
+        with patch.object(Path, 'replace', locked), self.assertRaisesRegex(PermissionError, 'host in use'):
+            self.publish()
+
+        self.assertEqual(loader.read_text(), 'old loader')
+        self.assertEqual(self.versioned.read_text(), 'old host')
+        self.assertEqual((self.dist / 'Asanize.exe').read_text(), 'old')
+        self.assertEqual(set(self.versioned.parent.iterdir()), {self.versioned, loader.parent})
+        self.assertFalse(self.delivery.exists())
+
+    def test_launcher_failure_restores_existing_release_and_dist(self):
+        loader = self.existing_release()
+        rename = Path.rename
+
+        def locked(path, target):
+            if target == self.delivery / 'Asanize.exe':
+                self.assertEqual(self.versioned.read_text(), 'host')
+                raise PermissionError('launcher denied')
+            return rename(path, target)
+
+        with patch.object(Path, 'rename', locked), self.assertRaisesRegex(PermissionError, 'launcher denied'):
+            self.publish()
+
+        self.assertEqual(loader.read_text(), 'old loader')
+        self.assertEqual(self.versioned.read_text(), 'old host')
+        self.assertEqual((self.dist / 'Asanize.exe').read_text(), 'old')
+        self.assertFalse(self.delivery.exists())
+
+    def test_changed_release_is_not_overwritten_during_build(self):
+        loader = self.existing_release()
+        loader.write_text('another version')
+        with self.assertRaises(FileExistsError):
+            self.publish()
+        self.assertEqual(loader.read_text(), 'another version')
+        self.assertEqual(self.versioned.read_text(), 'old host')
+        self.assertEqual((self.dist / 'Asanize.exe').read_text(), 'old')
+
+    def test_identical_loader_is_left_in_place(self):
+        loader = self.existing_release()
+        (self.package / self.versioned.stem / 'native/WebView2Loader.dll').write_text('old loader')
+        before = loader.stat()
+        self.publish()
+        self.assertEqual(self.versioned.read_text(), 'host')
+        self.assertEqual(loader.stat().st_ino, before.st_ino)
+        self.assertEqual(loader.stat().st_mtime_ns, before.st_mtime_ns)
+
+    def test_rollback_failure_keeps_previous_loader_outside_staging(self):
+        loader = self.existing_release()
+        replace = Path.replace
+
+        def locked(path, target):
+            if target == self.versioned or (target == loader and 'previous' in path.parts):
+                raise PermissionError('busy')
+            return replace(path, target)
+
+        with patch.object(Path, 'replace', locked), self.assertRaisesRegex(RuntimeError, '退避先'):
+            self.publish()
+        recovery, = self.versioned.parent.glob('recovery-*')
+        self.assertEqual((recovery / self.versioned.stem / loader.name).read_text(), 'old loader')
+        self.assertEqual(self.versioned.read_text(), 'old host')
+        self.assertEqual((self.dist / 'Asanize.exe').read_text(), 'old')
+
+    def test_non_file_at_release_path_is_never_replaced(self):
+        self.versioned.mkdir(parents=True)
+        with self.assertRaises(IsADirectoryError):
             release_paths(self.paths, self.dist)
+        self.assertTrue(self.versioned.is_dir())
 
     def test_competing_release_and_existing_launcher_are_preserved(self):
         self.delivery.mkdir()

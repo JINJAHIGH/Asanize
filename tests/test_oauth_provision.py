@@ -98,7 +98,7 @@ class OAuthBuildTests(unittest.TestCase):
                     self.assertNotIn('-EmbedOAuth', run.call_args.args[0])
                 self.assertFalse(private.exists())
 
-            def failed_compiler(args):
+            def failed_compiler(args, *, report=None):
                 self.assertIn('-EmbedOAuth', args)
                 self.assertNotIn('OnlyATestSecret', str(args))
                 self.assertEqual(json.loads((native / 'paths.public.json').read_text()), self.paths)

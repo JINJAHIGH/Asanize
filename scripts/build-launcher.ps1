@@ -1,5 +1,8 @@
-param([Parameter(Mandatory)][string]$OutputDirectory)
+﻿param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
+if ($env:ASANIZE_BUILD_VERSION -and [Console]::IsOutputRedirected) {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+}
 $root = Split-Path $PSScriptRoot -Parent
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $env:TEMP = $env:TMP = $output
@@ -30,6 +33,9 @@ try {
     $result = $compiler.CompileAssemblyFromFile($parameters, [string[]]$sources)
     if ($result.Errors.HasErrors -or $result.NativeCompilerReturnValue -ne 0) {
         throw ($result.Output -join [Environment]::NewLine)
+    }
+    foreach ($diagnostic in $result.Errors) {
+        if ($diagnostic.IsWarning) { Write-Output ("WARNING: " + $diagnostic) }
     }
 } finally {
     $compiler.Dispose()

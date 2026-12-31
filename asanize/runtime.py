@@ -68,6 +68,10 @@ def main():
         frozen = getattr(sys, 'frozen', False)
         root = Path(sys.executable).parent if frozen else Path(__file__).resolve().parents[1]
         host = host_path()
+        if frozen and sys.argv[1:] == ['--check-build']:
+            # Verify that the bootloader resolved the staged payload without opening a window.
+            from asanize import __version__
+            return 0 if host.is_file() and host.parent.parent == root / f'Asanize_v{__version__}' else 1
         settings = None
         if frozen and '--test-mode' not in sys.argv:
             stage = '配布設定の読み込み'

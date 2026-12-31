@@ -2,6 +2,9 @@
       [switch]$EmbedOAuth, [switch]$Prepared)
 $ErrorActionPreference = 'Stop'
 if ($EmbedOAuth -and ($TransferTests -or !$Prepared)) { throw 'OAuth設定の埋め込みにはビルド用BATを使用してください。' }
+if ($env:ASANIZE_BUILD_VERSION -and [Console]::IsOutputRedirected) {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+}
 $root = Split-Path $PSScriptRoot -Parent
 $output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
 $configPath = Join-Path $output 'paths.public.json'
@@ -103,6 +106,9 @@ try {
     $result = $compiler.CompileAssemblyFromFile($parameters, [string[]]$sources)
     if ($result.Errors.HasErrors -or $result.NativeCompilerReturnValue -ne 0) {
         throw ($result.Output -join [Environment]::NewLine)
+    }
+    foreach ($diagnostic in $result.Errors) {
+        if ($diagnostic.IsWarning) { Write-Output ("WARNING: " + $diagnostic) }
     }
 } finally {
     $compiler.Dispose()
