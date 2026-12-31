@@ -118,8 +118,6 @@ class BuildReport:
         if not code:
             self.percent = 100
         self.finish(status if code else '')
-        if not code and self.secrets:
-            self.warning('OAuth クライアント情報を含みます。配布先を限定してください。')
         total = f'所要時間 {duration(seconds)}'
         self.console.line('ビルド' + status, self.console.tint(total, GRAY), color)
         self.record(f'ビルド{status}  {total}')

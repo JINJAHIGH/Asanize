@@ -27,6 +27,15 @@ class BuildLogTests(unittest.TestCase):
         self.assertEqual(duration(59.99), '1分 0.0秒')
         self.assertEqual(duration(72.345), '1分 12.3秒')
 
+    def test_oauth_configuration_does_not_warn_on_success(self):
+        self.report.secrets = ('test-client', 'test-secret')
+        self.report.start(97, '成果物の配置')
+        self.report.result(self.root, 0, 1.2, {})
+        for text in (self.output.getvalue(), self.path.read_text(encoding='utf-8')):
+            self.assertIn('ビルド完了', text)
+            self.assertNotIn('警告', text)
+            self.assertNotIn('OAuth', text)
+
     def test_streams_keep_order_without_repeating_or_leaking(self):
         child = self.root / 'fixture.py'
         child.write_text(r'''
