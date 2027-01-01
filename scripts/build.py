@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from asanize import __version__
 from asanize.release import build_settings, write_host_inputs, write_version
+from asanize.runtime import DEVELOPMENT_HOST
 from scripts import prepare_webview2
 from scripts.build_console import Console, ERROR, terminal_colors
 from scripts.build_log import BuildReport
@@ -154,12 +155,20 @@ def build_launcher(stage, release_folder, *, report=None):
 
 def assemble(package, mode):
     exe = package / 'Asanize.exe'
+    native = package / f'Asanize_v{__version__}' / 'native'
     info = {'version': __version__, 'mode': mode, 'webview2_sdk': prepare_webview2.VERSION, 'architecture': 'x64',
             'runtime': 'installed Evergreen only', 'exe_bytes': exe.stat().st_size,
             'exe_sha256': hashlib.sha256(exe.read_bytes()).hexdigest()}
     if mode == 'release':
-        host = package / f'Asanize_v{__version__}' / 'native/Asanize.exe'
+        host = native / 'Asanize.exe'
         info.update(release_exe_bytes=host.stat().st_size, release_exe_sha256=hashlib.sha256(host.read_bytes()).hexdigest())
+    else:
+        # Test mode keeps using the versioned payload. Normal dev launches and
+        # taskbar shortcuts must always see the same executable and loader paths.
+        host = package / DEVELOPMENT_HOST
+        host.parent.mkdir()
+        for name in (host.name, 'WebView2Loader.dll'):
+            shutil.copyfile(native / name, host.parent / name)
     (package / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
 
 
@@ -204,11 +213,17 @@ def release_paths(config, dist):
             raise ValueError(f'asanize_config.py の {key} には絶対パスまたは dist 内の相対パスを指定してください。')
         folders.append((dist / path).resolve())
     releases, distribution = folders
+    check_dev_folder(dist, distribution)
     local_package = (dist / f'Asanize_v{__version__}').resolve()
     if releases == distribution or dist.resolve() in folders or any(p.is_relative_to(local_package) for p in folders):
         raise ValueError('リリース先、配布先、dist には別々のフォルダーを指定してください。')
     versioned = releases / f'Asanize_v{__version__}.exe'
     return ReleasePaths(versioned, distribution)
+
+
+def check_dev_folder(dist, distribution):
+    if (dist / distribution).resolve() == (dist / DEVELOPMENT_HOST.parent).resolve():
+        raise ValueError('配布先には開発用ホストと別のフォルダーを指定してください。')
 
 
 def remove_empty_directory(folder):
@@ -350,6 +365,11 @@ def publish(dist, publication, launcher):
 
 def install_package(package, dist, stage, publication=None, *, report=None):
     launcher = None
+    if not publication and (package / DEVELOPMENT_HOST).is_file():
+        # Never replace an existing distribution launcher from a previous configuration.
+        host = dist / DEVELOPMENT_HOST
+        if host.exists() and not host.with_name('WebView2Loader.dll').is_file():
+            raise FileExistsError(f'開発用ホストの出力先に別の EXE があります。 {host}')
     if publication:
         versioned, distribution = publication
         if report:
@@ -365,13 +385,16 @@ def install_package(package, dist, stage, publication=None, *, report=None):
             publish(dist, publication, launcher)
 
 
-def verify_package(package, stage, report):
+def verify_package(package, stage, report, mode):
     """Check the payload before touching dist. Do not open the UI or connect to Asana."""
     native = package / f'Asanize_v{__version__}' / 'native'
     for name in ('Asanize.exe', 'WebView2Loader.dll', 'paths.public.json'):
         data = (native / name).read_bytes()
         if not data or data != (stage / 'native' / name).read_bytes():
             raise RuntimeError(f'配布ファイル {name} が生成元と一致しません。')
+        if mode == 'development' and name != 'paths.public.json':
+            if (package / DEVELOPMENT_HOST.parent / name).read_bytes() != data:
+                raise RuntimeError(f'開発用ホストの {name} が生成元と一致しません。')
     run([package / 'Asanize.exe', '--check-build'], report=report)
 
 
@@ -398,6 +421,7 @@ def build(mode, report=None):
         if versioned.exists():
             report.finish('同じ版を上書き')
     else:
+        check_dev_folder(dist, config.get('distributionFolder', 'distribution'))
         config['distributionFolder'] = ''
 
     # Only clean up a staging directory created by this invocation.
@@ -416,7 +440,7 @@ def build(mode, report=None):
         package = stage / 'package/Asanize'
         assemble(package, mode)
         report.start(91, 'EXE の起動と同梱物の検証')
-        verify_package(package, stage, report)
+        verify_package(package, stage, report, mode)
         install_package(package, dist, stage, publication, report=report)
     finally:
         shutil.rmtree(stage)

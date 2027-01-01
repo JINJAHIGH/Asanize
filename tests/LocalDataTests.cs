@@ -143,7 +143,8 @@ internal static class LocalDataTests
             "{"+retired+"\"rocket\":true,\"clipboard\":false,\"privacy\":false,\"compact\":false,\"vertical\":true,\"autoName\":true}");
         var a = new LocalData(p);
         Check(a.Settings.windowsNotifications && a.Settings.backgroundNotifications && a.Settings.autoUpdate &&
-            a.Settings.rocket && a.Settings.vertical && !a.Settings.clipboard && String.IsNullOrEmpty(a.Warning), "Upgrade defaults");
+            a.Settings.rocket && a.Settings.vertical && !a.Settings.compact && !a.Settings.clipboard &&
+            String.IsNullOrEmpty(a.Warning), "Upgrade must retain the pinned vertical tab bar");
         var id = a.Save(null,"タイトル","カテゴリ","## Body");
         a.Favorite(id);
         var file = Path.Combine(root,"prefs.json");

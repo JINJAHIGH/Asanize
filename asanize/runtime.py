@@ -11,6 +11,7 @@ import sys
 
 UPDATE_EXIT_CODE = 0x415742
 RESTART_EXIT_CODE = 0x415741  # Explicitly requested by the native host after a clean exit.
+DEVELOPMENT_HOST = Path('Asanize.dev/Asanize.exe')
 
 
 def host_path():
@@ -87,6 +88,9 @@ def main():
                     return 1
                 subprocess.Popen([str(launcher)], cwd=launcher.parent, creationflags=subprocess.CREATE_NO_WINDOW)
                 return 0
+            # The Windows pin belongs to the process that owns the windows.
+            # Keep that process out of the versioned PyInstaller directory.
+            host = root / DEVELOPMENT_HOST
 
         stage = 'UIホストの起動'
         environment = dict(os.environ, ASANIZE_PAYLOAD_DIR=str(host.parent), ASANIZE_APP_DIR=str(root))

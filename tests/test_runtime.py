@@ -97,6 +97,26 @@ class RuntimeTests(unittest.TestCase):
             child.wait.assert_called_once()
             self.assertEqual(spawn.call_args.args[0], [str(folder / 'Asanize_v1.10.4.exe')])
 
+    def test_version_change_preserves_the_window_owners_for_each_build_mode(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(runtime.sys, 'frozen', True, create=True), \
+             patch.object(runtime.sys, 'argv', ['Asanize.exe']), \
+             patch.object(runtime.subprocess, 'Popen') as spawn:
+            root = Path(directory).resolve()
+            spawn.return_value.__enter__.return_value.wait.return_value = 0
+            launcher = root / 'distribution' / 'Asanize.exe'
+            for version in ('0.6.30', '0.6.31'):
+                payload = root / f'Asanize_v{version}'
+                with patch.object(runtime.sys, 'executable', str(root / 'Asanize.exe')), \
+                     patch.object(runtime.sys, '_MEIPASS', str(payload), create=True):
+                    paths = runtime.host_path().with_name('paths.public.json')
+                    paths.parent.mkdir(parents=True)
+                    for folder, expected in [('', root / 'Asanize.dev/Asanize.exe'), (str(launcher.parent), launcher)]:
+                        paths.write_text(json.dumps({'distributionFolder': folder}))
+                        self.assertEqual(runtime.main(), 0)
+                        self.assertEqual(spawn.call_args.args[0], [str(expected)])
+                        self.assertEqual(spawn.call_args.kwargs['cwd'], expected.parent)
+
     def test_frozen_host_path_does_not_depend_on_current_directory(self):
         with patch.object(runtime.sys, 'frozen', True, create=True), patch.object(runtime.sys, '_MEIPASS', 'C:/bundle', create=True):
             self.assertEqual(runtime.host_path(), Path('C:/bundle/native/Asanize.exe'))

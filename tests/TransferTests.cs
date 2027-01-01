@@ -120,6 +120,33 @@ internal static class TransferTests
         }
     }
 
+    static void VerifyTrayBadge(Icon original)
+    {
+        foreach (int side in new[] { 16, 20, 24, 32 }) {
+            var samples = new HashSet<string>();
+            foreach (int count in new[] { 1, 2, 9, 10, 42, 99, 100, 999 }) {
+                using (var icon = TrayBadge.Create(original, count, side))
+                using (var image = icon.ToBitmap()) {
+                    Check(image.Size == new Size(side, side), "Bad tray size " + side);
+                    int red = 0, blue = 0, white = 0;
+                    var pixels = new System.Text.StringBuilder();
+                    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+                        Color c = image.GetPixel(x, y);
+                        pixels.Append((char)c.G);
+                        if (c.A < 160) continue;
+                        if (y < side / 2 && c.R > 190 && c.G < 130 && c.B < 130) red++;
+                        if (y > side / 2 && c.R < 70 && c.G < 90 && c.B > c.R) blue++;
+                        if (y > side / 2 && c.R > 200 && c.G > 200 && c.B > 200) white++;
+                    }
+                    Check(red >= 4 && blue >= 6 && white >= 4 && image.GetPixel(0, 0).A < 16,
+                        "Missing flower, badge, text or transparency at " + side + "px / " + count);
+                    Check(samples.Add(pixels.ToString()) == (count <= 100), "Wrong badge digits or 99+ limit");
+                }
+            }
+        }
+        Program.Log("verify-tray-badge-16-20-24-32");
+    }
+
     static void VerifyNotificationIcon()
     {
         const string registration = @"Software\Classes\AppUserModelId\Asanize.Desktop.Test";
@@ -573,6 +600,7 @@ internal static class TransferTests
     {
         InboxDeltaTests.Verify();
         ApiFeedTests.Run();
+        VerifyTrayBadge(session.Icon);
         var first = session.Windows.Single();
         Program.Log("verify-start");
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);

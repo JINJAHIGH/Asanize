@@ -35,10 +35,17 @@ internal static class Program
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        // Opening the versioned EXE directly must use the same taskbar owner.
-        if (ReleaseFiles.ParseVersion(Path.GetFileName(Application.ExecutablePath)) != null) {
+        // A pinned development host may outlive a switch to a release build.
+        // Route the pin through the current entry point, just like a direct
+        // launch of a versioned release. The Python parent sets PAYLOAD_DIR.
+        var folder = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+        bool devPin = folder.Name.Equals("Asanize.dev", StringComparison.OrdinalIgnoreCase) &&
+            Environment.GetEnvironmentVariable("ASANIZE_PAYLOAD_DIR") == null &&
+            Path.GetFileName(Application.ExecutablePath).Equals("Asanize.exe", StringComparison.OrdinalIgnoreCase);
+        if (devPin || ReleaseFiles.ParseVersion(Path.GetFileName(Application.ExecutablePath)) != null) {
             try {
-                string launcher = StoragePaths.DistributionLauncher();
+                string launcher = devPin ? Path.Combine(folder.Parent.FullName, "Asanize.exe") :
+                    StoragePaths.DistributionLauncher();
                 var start = new System.Diagnostics.ProcessStartInfo(launcher,
                     Array.IndexOf(args, "--test-mode") >= 0 ? "--test-mode" : "") {
                     WorkingDirectory = Path.GetDirectoryName(launcher), UseShellExecute = false

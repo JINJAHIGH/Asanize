@@ -90,15 +90,19 @@ internal static class AsanaApiTests
             });
         }
 
-        internal void NotificationPage(string rows, int status = 200)
+        internal void NotificationPage(string rows, int status = 200, string next = null, string offset = null)
         {
             steps.Enqueue((r, content) => {
                 Check(r.Method == HttpMethod.Get && r.RequestUri.AbsoluteUri.StartsWith(
                     "https://app.asana.com/api/1.0/users/me/notifications?workspace=789&") &&
                     r.Headers.Authorization.Parameter == "access-one", "poll destination and token");
+                Check(offset == null ? !r.RequestUri.Query.Contains("&offset=") :
+                    r.RequestUri.Query.EndsWith("&offset=" + offset) && !r.RequestUri.Query.Contains("story."),
+                    "request only lightweight fields for badge history");
                 Polls++;
                 return new HttpResponseMessage((HttpStatusCode)status) {
-                    Content = new StringContent("{\"data\":[" + rows + "]}")
+                    Content = new StringContent("{\"data\":[" + rows + "],\"next_page\":" +
+                        (next == null ? "null" : "{\"offset\":\"" + next + "\"}") + "}")
                 };
             });
         }
@@ -268,6 +272,60 @@ internal static class AsanaApiTests
         Program.Log("verify-api-notification-click-mark-read");
     }
 
+    static async Task VerifyBadge(OAuthStore store, AppSession session)
+    {
+        var stub = new Stub();
+        var counts = new List<int?>();
+        var delivered = new List<ApiNotice>();
+        const string head = "{\"gid\":\"42\",\"is_read\":false,\"created_at\":\"2026-01-01T00:00:03Z\"}";
+        const string old = "{\"gid\":\"41\",\"is_read\":false,\"created_at\":\"2026-01-01T00:00:02Z\"}";
+        var tray = (NotifyIcon)typeof(AppSession).GetField("tray",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(session);
+        var menu = tray.ContextMenuStrip;
+        using (var notify = new ApiNotifications(store, new AsanaApi(store, NoPrompt, stub), delivered.Add)) {
+            session.Notifications.AttachApi(notify);
+            notify.PollSeconds = 60;
+            notify.UnreadCountChanged += counts.Add;
+            notify.Start(true, false);
+            stub.Profile("access-one");
+            stub.NotificationPage(head, next: "page2");
+            stub.NotificationPage(old, next: "page3", offset: "page2");
+            await notify.Poll();
+            Check(stub.Polls == 2 && counts.Count == 0 && tray.Icon == session.Icon, "at most one extra page per tick");
+            stub.NotificationPage(head, next: "page2");
+            stub.NotificationPage("", offset: "page3");
+            await notify.Poll();
+            Check(counts.Single() == 2 && delivered.Count == 0, "pre-existing unread count without replay");
+            var two = tray.Icon;
+            Check(two != session.Icon && tray.Visible && tray.Text == "Asanize.exe",
+                "unread badge on existing tray icon before the first toast");
+            stub.MarkRead(403);
+            await notify.MarkReadAsync("789", "42");
+            Check(notify.UnreadCount == 2 && tray.Icon == two, "failed read must not change the count");
+            stub.MarkRead();
+            await notify.MarkReadAsync("789", "42");
+            Check(notify.UnreadCount == 1 && tray.Icon != two && tray.Icon != session.Icon,
+                "confirm a read without waiting for the next poll");
+            stub.NotificationPage("", 503);
+            await notify.Poll();
+            Check(notify.UnreadCount == 1, "retain confirmed count after transient failure");
+            notify.SetEnabled(false);
+            Check(notify.UnreadCount == null && tray.Icon == session.Icon, "turning off API clears count");
+            notify.SetEnabled(true);
+            stub.Profile("access-one");
+            stub.NotificationPage(old);
+            await notify.Poll();
+            Check(notify.UnreadCount == 1, "fresh baseline on enable");
+            stub.NotificationPage("");
+            await notify.Poll();
+            Check(notify.UnreadCount == 0 && tray.Icon == session.Icon && tray.Visible &&
+                tray.ContextMenuStrip == menu, "zero removes only the badge");
+            stub.Complete();
+        }
+        session.Notifications.AttachApi(null);
+        Check(counts.SequenceEqual(new int?[] { 2, 1, null, 1, 0, null }), "only publish changes and clear on dispose");
+    }
+
     internal static async Task Run(AppSession session)
     {
         Check(typeof(OAuthStore).Assembly.GetManifestResourceStream("oauth-client.json") == null,
@@ -382,6 +440,7 @@ internal static class AsanaApiTests
             await Reconnection(store, saved, session);
             saved.Expires = DateTime.UtcNow.AddHours(1).Ticks;
             store.Save(saved);
+            await VerifyBadge(store, session);
             var tick = new Stub();
             var received = new List<ApiNotice>();
             using (var notify = new ApiNotifications(store, new AsanaApi(store, NoPrompt, tick), received.Add)) {

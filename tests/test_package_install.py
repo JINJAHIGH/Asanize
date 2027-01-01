@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
 
-from scripts.build import __version__, build_environment, install_package, release_paths
+from scripts.build import __version__, assemble, build_environment, install_package, release_paths
 
 
 class BuildFolderTests(unittest.TestCase):
@@ -46,11 +46,26 @@ class PackageInstallTests(unittest.TestCase):
         history = self.dist / 'releases'
         history.mkdir()
         (history / 'old.zip').write_bytes(b'keep')
+        assemble(self.package, 'development')
         install_package(self.package, self.dist, self.stage)
+        self.assertEqual((self.dist / 'Asanize.dev/Asanize.exe').read_text(), 'host')
+        self.assertEqual((self.dist / 'Asanize.dev/WebView2Loader.dll').read_text(), 'loader')
         self.assertEqual((self.dist / 'Asanize.exe').read_text(), 'next')
         self.assertEqual((self.previous / 'Asanize.exe').read_text(), 'old')
         self.assertEqual((history / 'old.zip').read_bytes(), b'keep')
         self.assertFalse(self.delivery.exists())
+
+    def test_development_host_cannot_replace_a_distribution_launcher(self):
+        self.paths['distributionFolder'] = 'Asanize.dev'
+        with self.assertRaises(ValueError):
+            release_paths(self.paths, self.dist)
+        launcher = self.dist / 'Asanize.dev/Asanize.exe'
+        launcher.parent.mkdir()
+        launcher.write_bytes(b'old launcher')
+        assemble(self.package, 'development')
+        with self.assertRaises(FileExistsError):
+            install_package(self.package, self.dist, self.stage)
+        self.assertEqual(launcher.read_bytes(), b'old launcher')
 
     def test_release_keeps_history_and_installs_launcher_once(self):
         history = self.dist / 'releases'

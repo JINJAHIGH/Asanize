@@ -24,9 +24,9 @@ WinFormsとMicrosoft WebView2を使い、タブごとにWebView2を保持して�
 
 WebView2の管理DLLは本体に埋め込み、`WebView2Loader.dll` は版別EXEと同名のフォルダーから読み込む。ランチャーは本体やDLLをCドライブにコピーせず、起動用の一時ファイルも作らない。WebView2のプロファイル、OAuthの接続情報、Windows通知のアイコン、スタートアップのショートカットは従来の保存先を使う。
 
-ローカル確認用の `dist/Asanize.exe` はPyInstallerのonedir/windowed形式。リリース版の通常起動では、配布先のランチャーを起動して終了する。開発版とローカル試験モードでは `Asanize_vX.Y.Z/native` 内のWinFormsホストを別プロセスで起動し、終了を待つ。この構成ではホストと同じ場所から `WebView2Loader.dll` を読み込む。開発版の通常起動と「開発」のプレビューでは、本体側で最初の回転から展開までの約4.2秒を再生する。
+ローカル確認用の `dist/Asanize.exe` はPyInstallerのonedir/windowed形式。リリース版の通常起動では、配布先のランチャーを起動して終了する。開発版の通常起動では固定の `Asanize.dev/Asanize.exe`、ローカル試験モードでは `Asanize_vX.Y.Z/native/Asanize.exe` を別プロセスで起動し、終了を待つ。この構成ではホストと同じ場所から `WebView2Loader.dll` を読み込む。開発ホストのピンから直接起動したときは、モード変更後に旧版が常駐しないよう、親フォルダーの `Asanize.exe` を介して起動する。開発版の通常起動と「開発」のプレビューでは、本体側で最初の回転から展開までの約4.2秒を再生する。
 
-配布版はランチャーのプロセス内で `AppSession` が `NotifyIcon` を1つだけ作成する。通知領域とウィンドウのアイコンはエントリアセンブリ（配布先の `Asanize.exe`）に埋め込んだ `app.ico` を使い、ツールチップを `Asanize.exe` に固定する。本体の版番号は設定画面で表示する。更新時はランチャーのパスと従来の登録方法を維持する。通知領域の固定はWindowsのユーザー設定に従い、アプリから変更しない。
+配布版はランチャーのプロセス内で `AppSession` が最初に `NotifyIcon` を1つだけ作成する。ツールチップは `Asanize.exe` に固定し、エントリアセンブリに埋め込んだ `app.ico` を使う。更新時も同じランチャーパス、既存のタスクバー識別方式と通知領域のアイコンIDを維持する。Windowsの固定設定や並び順は書き換えない。未読件数が変わっても同じ `NotifyIcon` の画像だけを更新する。差し替え後に旧画像を破棄し、各ウィンドウの共有アイコンは終了まで保持する。
 
 ×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。明示的な「終了」と「再起動」が各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
@@ -104,7 +104,7 @@ Windows通知を送る直前に、通知全体とバックグラウンドの有�
 
 リリースモードでは、開始時に同じ版のEXEとDLLのファイル情報を記録する。公開時は版別の一時フォルダーを排他的に作成し、転送が終わってから最初の情報と照合する。同じ版でも、途中で変更がなければ元のファイルを退避して置き換える。成功時は次の2か所へ出力する。
 
-- `releaseFolder` に `Asanize_v0.6.30/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.30.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
+- `releaseFolder` に `Asanize_v0.6.31/WebView2Loader.dll` を配置してから、C#ホストを `Asanize_v0.6.31.exe` として公開する。`build-info.json` の `release_exe_sha256` はこの本体、`exe_sha256` はローカル確認用の起動部のハッシュ。旧版のEXE、既存のZIPやCMDは保持し、新しいZIPやCMDは作成しない。
 - `distributionFolder` に `Asanize.exe` がない場合だけ、`scripts/build-launcher.ps1` でランチャーを生成する。ホストと区別するためアセンブリ名は `AsanizeLauncher` とする。版別EXEの公開後、配布先で一時ファイルの名前を変更して配置する。別のビルドが先に配置しても既存ファイルを上書きしない。
 
 ランチャーに埋め込む `release.txt` は作成時の `releaseFolder` の絶対パス。リリース先を変える場合やランチャーのコードを更新する場合は、配布担当者が別途ランチャーを入れ替える。
@@ -200,6 +200,12 @@ WebView2内のクリックはWinFormsのメニューに届かない場合があ�
 - `GET /users/me` のワークスペースを対象に `ApiFeed.cs` が `GET /users/me/notifications` を既定で1秒に1回、順番に取得する。通知の設定で取得間隔（apiPollSeconds）を変更すると、既読判定や再試行の待機状態を保ったままタイマーに反映する。初回は過去分を除外し、次回以降はワークスペースごとの時刻とIDで新しい未読分だけを送る。1回50件。必要なら次の順番で続きのページを取り、サーバーから返ったURIにはアクセスしない。429ではRetry-Afterを優先し、その他の一時障害には待機時間を延ばして対応する。
 - 対象はOAuthで許可した本人。タブを切り替えても変わらない。投稿本文がなければ定型文、リンク先は数値IDを検査したタスクかプロジェクト。API 由来の Windows 通知をクリックしたときだけ、既定オンの markReadOnClick に従って通知のワークスペースと通知 ID 1件を /users/me/notifications/markRead に送る。HTTP 200 でも failed_gids を検査する。個別のAPI失敗は設定ページに表示し、応答本文や本人情報はログに残さない。
 - [OAuth仕様](https://developers.asana.com/docs/oauth)、[通知API](https://developers.asana.com/reference/getnotificationsforuser)、[呼び出し制限](https://developers.asana.com/docs/rate-limits)を参照。
+
+### 常駐アイコンの未読件数
+
+`ApiFeed` は新着の送信判定と別に、ワークスペースごとに未読の通知IDと作成時刻をメモリに保持する。先頭50件の応答を再利用し、続きが必要なら通常の取得1回につき最大1ページだけ、ID、作成時刻、既読状態を追加取得する。古いページの再集計は完了から30秒以上空ける。新着の追跡で続きを取得する場合はその応答も共用する。未確定の途中経過は表示せず、合計100件で表示を `99+` にする。既読化の成功後は該当IDを除き、進行中の取得が古い既読状態を返しても戻さない。
+
+件数の変更は `ApiNotifications` から `NotificationBridge` を通して全ウィンドウ共通の `AppSession` へ渡す。バナーの表示設定と連動させず、API停止、認証やり直し、接続解除の際はバッジを消す。`TrayBadge` はWindowsがデコードした花のアイコンを元に、濃紺の地に白い数字を描く。16pxではドット文字を使う。
 
 ### 受信トレイを読み取って通知
 
