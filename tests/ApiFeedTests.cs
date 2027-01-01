@@ -53,71 +53,9 @@ internal static class ApiFeedTests
         Check(Body("future", @"{""text"":""本文""}") == "A\n本文", "unknown subtype");
     }
 
-    static void UnreadCounts()
-    {
-        var feed = new ApiFeed(new[] { "10", "10", "20" });
-        Check(feed.UnreadCount == null, "unknown until inboxes have loaded");
-        Expect(feed, Page(Row("8", 8) + "," + Row("7", 7, true), "a+/&="));
-        Check(feed.UnreadCount == null && feed.NextUnreadPath() ==
-            "/users/me/notifications?workspace=10&limit=50&opt_fields=gid,created_at,is_read&offset=a%2B%2F%26%3D",
-            "only the cursor is reused to count older notifications");
-        feed.AcceptUnread(Page(Row("8", 8) + "," + Row("6", 6), "deep"));
-        Check(feed.UnreadCount == null, "do not publish a page subtotal");
-        Expect(feed, Page(Row("2", 2)));
-        Check(feed.UnreadCount == null && feed.NextUnreadPath() == null, "independent workspace cursors");
-        Expect(feed, Page(Row("9", 9) + "," + Row("8", 8, true), "other"), "9");
-        Check(feed.NextUnreadPath().EndsWith("&offset=deep"), "new arrivals do not restart the scan");
-        feed.AcceptUnread(Page(Row("6", 6) + "," + Row("5", 5, true) + "," + Row("4", 4)));
-        Check(feed.UnreadCount == 4, "count baseline and live arrivals once across workspaces");
-        Expect(feed, Page(""));
-        Check(feed.UnreadCount == 3, "archive clears an inbox");
-        feed.MarkRead("10", "4");
-        feed.MarkRead("10", "4");
-        Check(feed.UnreadCount == 2, "successful read removes only its own ID once");
-        feed.NextPath();
-        feed.MarkRead("10", "9");
-        Expect(feed, Page(Row("9", 9), "other"));
-        Check(feed.UnreadCount == 1 && feed.NextUnreadPath() == null, "late poll cannot undo a read or rescan history");
-        feed.Skip();
-        feed.NextPath();
-        Expect(feed, Page(Row("9", 9)));
-        Check(feed.UnreadCount == 1, "later unread change and removed historical items");
-
-        feed = new ApiFeed(new[] { "10", "20" }, "20");
-        Expect(feed, Page(Row("1", 1)));
-        Check(feed.UnreadCount == 1, "selected workspace only");
-        Expect(feed, Page(Row("4", 4), "burst"));
-        Check(feed.NextUnreadPath() == null && feed.UnreadCount == 1, "catch-up uses the existing page request");
-        Expect(feed, Page(Row("3", 3) + "," + Row("1", 1)), "3", "4");
-        Check(feed.UnreadCount == 3 && feed.NextUnreadPath() == null, "no duplicate history request");
-        Expect(feed, Page(Row("4", 4) + "," + Row("3", 3), "older"));
-        feed.SkipUnread();
-        Check(feed.UnreadCount == 3 && feed.NextUnreadPath() == null, "keep committed count after history failure");
-        Expect(feed, Page(""));
-        Check(feed.UnreadCount == 0, "zero after clearing inbox");
-
-        feed = new ApiFeed(new[] { "10" });
-        Expect(feed, Page(Row("1", 1), "loop"));
-        feed.AcceptUnread(Page(Row("1", 1), "loop"));
-        Check(feed.NextUnreadPath() == null && feed.UnreadCount == null, "never loop or commit an incomplete count");
-        string fifty = String.Join(",", Enumerable.Range(1, 50).Select(i => Row(i.ToString(), 1)));
-        string more = String.Join(",", Enumerable.Range(51, 50).Select(i => Row(i.ToString(), 0)));
-        feed = new ApiFeed(new[] { "10" });
-        Expect(feed, Page(fifty, "second"));
-        feed.AcceptUnread(Page(more, "third"));
-        Check(feed.UnreadCount == 100 && feed.NextUnreadPath() == null, "99+ needs no further pages");
-        feed.MarkRead("10", "1");
-        feed.NextPath();
-        Expect(feed, Page(fifty.Replace(Row("1", 1), Row("1", 1, true)), "again"));
-        Check(feed.UnreadCount == 100 && feed.NextUnreadPath() != null, "recount after leaving 99+");
-        feed.AcceptUnread(Page(more));
-        Check(feed.UnreadCount == 99, "exact count restored");
-    }
-
     internal static void Run()
     {
         Wording();
-        UnreadCounts();
         var feed = new ApiFeed(new[] { null, "12#3", "" });
         Check(feed.NextPath() == null, "empty workspace list");
         feed.Skip();

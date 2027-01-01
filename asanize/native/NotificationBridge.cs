@@ -51,7 +51,6 @@ internal sealed class NotificationBridge : IDisposable
     ApiNotifications api;
     bool disconnected;
     internal event Action ApiConnectionChanged;
-    internal event Action<int?> UnreadCountChanged;
     internal bool NeedsReconnect { get { return api != null && api.NeedsReconnect; } }
     internal bool Reconnecting { get { return api != null && api.Reconnecting; } }
     internal string ApiStatus { get { return api == null ? (Program.TestMode ? "試験モード・外部通信なし" : "準備中") : api.Status; } }
@@ -82,7 +81,6 @@ internal sealed class NotificationBridge : IDisposable
     {
         if (api != null) {
             api.ConnectionChanged -= ReportApiConnection;
-            api.UnreadCountChanged -= ReportUnreadCount;
             api.Dispose();
         }
         api = service;
@@ -91,17 +89,8 @@ internal sealed class NotificationBridge : IDisposable
             api.WorkspaceId = paths.NotificationWorkspaceId;
             api.PollSeconds = pollSeconds;
             api.ConnectionChanged += ReportApiConnection;
-            api.UnreadCountChanged += ReportUnreadCount;
         }
-        ReportUnreadCount(api == null ? null : api.UnreadCount);
         ReportApiConnection();
-    }
-
-    void ReportUnreadCount(int? count)
-    {
-        // Windows banner preferences do not affect the Asana Inbox count.
-        var changed = UnreadCountChanged;
-        if (changed != null) changed(storiesEnabled ? count : null);
     }
 
     void ReportApiConnection()
@@ -628,11 +617,7 @@ internal sealed class NotificationBridge : IDisposable
 
     public void Dispose()
     {
-        if (api != null) {
-            api.ConnectionChanged -= ReportApiConnection;
-            api.UnreadCountChanged -= ReportUnreadCount;
-            api.Dispose();
-        }
+        if (api != null) api.Dispose();
         expiry.Dispose();
         debounce.Dispose();
         foreach (var inbox in inboxes.Values) if (inbox.Reader != null) inbox.Reader.Dispose();

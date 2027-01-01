@@ -34,8 +34,6 @@ internal sealed class ApiNotifications : IDisposable
     internal bool NeedsReconnect { get; private set; }
     internal bool Reconnecting { get; private set; }
     internal event Action ConnectionChanged;
-    internal int? UnreadCount { get; private set; }
-    internal event Action<int?> UnreadCountChanged;
 
     internal ApiNotifications(OAuthStore vault, AsanaApi service, Action<ApiNotice> send)
     {
@@ -50,14 +48,6 @@ internal sealed class ApiNotifications : IDisposable
     {
         State = state;
         Status = message;
-    }
-
-    void SetUnreadCount(int? count)
-    {
-        if (UnreadCount == count) return;
-        UnreadCount = count;
-        var changed = UnreadCountChanged;
-        if (changed != null) changed(count);
     }
 
     internal static ApiNotifications Create(CoreWebView2Environment env, Action<ApiNotice> send, Func<BrowserForm> owner)
@@ -99,7 +89,6 @@ internal sealed class ApiNotifications : IDisposable
     void ResetPolling()
     {
         feed = null;
-        SetUnreadCount(null);
         ReadError = null;
         failures = 0;
         resume = DateTime.MinValue;
@@ -208,12 +197,7 @@ internal sealed class ApiNotifications : IDisposable
         var cancel = polling.Token;
         try {
             await api.MarkRead(workspace, notification, cancel);
-            if (cancel.IsCancellationRequested) return;
-            ReadError = null;
-            if (feed != null) {
-                feed.MarkRead(workspace, notification);
-                SetUnreadCount(feed.UnreadCount);
-            }
+            if (!cancel.IsCancellationRequested) ReadError = null;
         } catch (Exception error) {
             if (cancel.IsCancellationRequested) return;
             var failure = error as ApiFailure;
@@ -227,7 +211,7 @@ internal sealed class ApiNotifications : IDisposable
     {
         if (busy || disposed || !connected || !enabled || DateTime.UtcNow < resume) return;
         busy = true;
-        bool rejected = false, counting = false;
+        bool rejected = false;
         var cancel = polling.Token;
         try {
             if (feed == null) {
@@ -247,37 +231,17 @@ internal sealed class ApiNotifications : IDisposable
             awaitingValidation = false;
             failures = 0;
             SetStatus("online", "オンライン　最終確認 " + DateTime.Now.ToString("HH:mm:ss"));
-            SetUnreadCount(feed.UnreadCount);
             foreach (var notice in notices) {
                 if (cancel.IsCancellationRequested) return;
                 try { deliver(notice); }
                 catch (Exception) { SetStatus("error", "Windowsに通知を送れませんでした"); }
-            }
-            // Give new notifications priority. At most one additional page of
-            // IDs and read states per tick, on the same cancellation and quota.
-            if (cancel.IsCancellationRequested) return;
-            string history = feed.NextUnreadPath();
-            if (history != null) {
-                counting = true;
-                string older = await api.Get(history, cancel);
-                cancel.ThrowIfCancellationRequested();
-                feed.AcceptUnread(older);
-                SetUnreadCount(feed.UnreadCount);
             }
         } catch (Exception error) {
             if (cancel.IsCancellationRequested) return;
             var failure = error as ApiFailure;
             rejected = failure != null && failure.Code == 401;
             if (!rejected) {
-                if (failure == null || failure.Code != 429) {
-                    if (counting) {
-                        // A stale history cursor must not skip the next workspace's new notices.
-                        feed.SkipUnread();
-                        SetStatus("error", "未読件数の確認に失敗しました。" + Explain(error));
-                        return;
-                    }
-                    if (feed != null) feed.Skip();
-                }
+                if (feed != null && (failure == null || failure.Code != 429)) feed.Skip();
                 int wait = failure != null && failure.Delay > 0 ? failure.Delay : 1 << Math.Min(++failures, 6);
                 resume = DateTime.UtcNow.AddSeconds(wait);
                 SetStatus("error", Explain(error) + "　再試行 " + resume.ToLocalTime().ToString("HH:mm:ss"));
@@ -298,7 +262,6 @@ internal sealed class ApiNotifications : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        SetUnreadCount(null);
         ReadError = null;
         timer.Dispose();
         lifetime.Cancel();

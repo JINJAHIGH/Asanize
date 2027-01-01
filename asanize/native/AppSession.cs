@@ -30,8 +30,6 @@ internal sealed partial class AppSession : ApplicationContext
     // Keep the first and only NotifyIcon for the entire launcher lifetime.
     // The existing Windows pin uses the launcher path and WinForms icon ID 1.
     readonly NotifyIcon tray = new NotifyIcon();
-    Icon unreadIcon;
-    int badgeCount;
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly Timer activation = new Timer();
     Task<CoreWebView2Environment> initialization;
@@ -62,7 +60,6 @@ internal sealed partial class AppSession : ApplicationContext
             if (tab == null) Reveal();
             else if (!tab.Closed) { tab.Owner.Reveal(); if (UiTheme.Tabs) tab.Owner.SelectTab(tab); }
         });
-        Notifications.UnreadCountChanged += UpdateTrayBadge;
         menu.Items.Add("Asanizeを表示", null, delegate { Reveal(); });
         menu.Items.Add("Asanize 設定", null, delegate { var w = Reveal(); if (w != null) w.ShowHub("settings"); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
@@ -102,27 +99,6 @@ internal sealed partial class AppSession : ApplicationContext
         };
         maintenance.Start();
         CreateWindow(false).StartMainWindow();
-    }
-
-    void UpdateTrayBadge(int? unread)
-    {
-        int count = Math.Min(100, Math.Max(0, unread.GetValueOrDefault()));
-        if (count == badgeCount || !tray.Visible) return;
-        // Only replace the image. Removing and re-adding the icon can move it.
-        Icon next = null;
-        try {
-            if (count > 0) next = TrayBadge.Create(Icon, count, SystemInformation.SmallIconSize.Width);
-            tray.Icon = next ?? Icon;
-        } catch (Exception) {
-            // A rendering failure must not interrupt API delivery or mark-read.
-            if (next != null && tray.Icon != next) next.Dispose();
-            Program.Log("tray-icon-update-failed");
-            return;
-        }
-        var previous = unreadIcon;
-        unreadIcon = next;
-        badgeCount = count;
-        if (previous != null) previous.Dispose();
     }
 
     internal void SetTemplateIcon(bool comments, DateTime until)
@@ -237,10 +213,8 @@ internal sealed partial class AppSession : ApplicationContext
     {
         if (disposing) {
             maintenance.Dispose(); Updates.Dispose(); activation.Dispose();
-            Notifications.UnreadCountChanged -= UpdateTrayBadge;
             if (!notificationsDisposed) Notifications.Dispose();
             tray.Visible = false; tray.Dispose();
-            if (unreadIcon != null) unreadIcon.Dispose();
             menu.Dispose(); Icon.Dispose();
         }
         base.Dispose(disposing);

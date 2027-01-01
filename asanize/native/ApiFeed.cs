@@ -56,7 +56,6 @@ internal sealed class ApiFeed
         internal readonly HashSet<string> AtLatest = new HashSet<string>();
         internal readonly HashSet<string> Cursors = new HashSet<string>();
         internal readonly List<Row> Pending = new List<Row>();
-        internal readonly UnreadSnapshot Unread = new UnreadSnapshot();
         internal string Offset;
 
         internal void ClearPages()
@@ -67,89 +66,9 @@ internal sealed class ApiFeed
         }
     }
 
-    // Notification delivery only needs the latest rows. A badge also includes
-    // older, still active rows. Never publish the subtotal of an unfinished scan.
-    sealed class UnreadSnapshot
-    {
-        Dictionary<string, DateTimeOffset> current, pending;
-        readonly HashSet<string> cursors = new HashSet<string>();
-        DateTime refresh;
-        bool truncated;
-        internal string Offset { get; private set; }
-        internal int? Count { get { return current == null ? (int?)null : truncated ? 100 : current.Count; } }
-
-        internal void MarkRead(string id)
-        {
-            if (current != null && current.Remove(id) && truncated) refresh = DateTime.MinValue;
-            if (pending != null) pending.Remove(id);
-        }
-
-        internal void ResetScan()
-        {
-            Offset = null;
-            pending = null;
-            cursors.Clear();
-            refresh = DateTime.UtcNow.AddSeconds(30);
-        }
-
-        static void Update(Dictionary<string, DateTimeOffset> unread, Row[] rows, bool first)
-        {
-            // An archived item disappears from the response. Retain earlier
-            // items, including ties at the page boundary, until the next scan.
-            if (first && unread.Count != 0 && rows.Length != 0) {
-                var oldest = rows.Min(r => r.Time);
-                foreach (var id in unread.Where(p => p.Value > oldest).Select(p => p.Key).ToArray())
-                    unread.Remove(id);
-            }
-            foreach (var row in rows) {
-                if (row.is_read.Value) unread.Remove(row.gid);
-                else unread[row.gid] = row.Time;
-            }
-        }
-
-        internal void ObserveHead(Page page, bool catchingUp)
-        {
-            if (page.next_page == null || catchingUp) {
-                // A burst spanning several pages already requires these requests
-                // for delivery. Reuse those pages and discard any obsolete cursor.
-                ResetScan();
-                pending = new Dictionary<string, DateTimeOffset>();
-            } else {
-                if (current != null) {
-                    Update(current, page.data, true);
-                    if (truncated && current.Count < 100) refresh = DateTime.MinValue;
-                }
-                if (pending != null) {
-                    Update(pending, page.data, true);
-                    return;
-                }
-                if (DateTime.UtcNow < refresh) return;
-                pending = new Dictionary<string, DateTimeOffset>();
-            }
-            ObserveTail(page);
-            if (page.next_page == null) refresh = DateTime.MinValue;
-        }
-
-        internal void ObserveTail(Page page)
-        {
-            Update(pending, page.data, false);
-            if (page.next_page != null && pending.Count < 100) {
-                Offset = page.next_page.offset;
-                if (String.IsNullOrEmpty(Offset) || Offset.Length > 4096 || !cursors.Add(Offset))
-                    ResetScan();
-                return;
-            }
-            current = pending;
-            truncated = page.next_page != null;
-            ResetScan();
-        }
-    }
-
     readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
     readonly Inbox[] inboxes;
     readonly string userId;
-    readonly HashSet<string> readDuringPoll = new HashSet<string>();
-    Inbox lastPoll;
     int index;
 
     internal ApiFeed(IEnumerable<string> workspaceGids, string workspaceId = null, string userId = null)
@@ -166,7 +85,6 @@ internal sealed class ApiFeed
 
     internal string NextPath()
     {
-        readDuringPoll.Clear();
         if (inboxes.Length == 0) return null;
         var inbox = inboxes[index];
         // Never use a next_page URI as the destination of an authenticated request.
@@ -175,41 +93,6 @@ internal sealed class ApiFeed
             "story.text,story.html_text,story.assignee.gid,story.created_by.name,work_objects.gid,work_objects.name,work_objects.resource_type" +
             (inbox.Offset == null ? "" : "&offset=" + Uri.EscapeDataString(inbox.Offset));
     }
-
-    internal int? UnreadCount
-    {
-        get {
-            if (inboxes.Length == 0) return null;
-            int total = 0;
-            bool complete = true;
-            foreach (var inbox in inboxes) {
-                var count = inbox.Unread.Count;
-                if (!count.HasValue) complete = false;
-                else total += count.Value;
-                if (total >= 100) return 100;
-            }
-            return complete ? (int?)total : null;
-        }
-    }
-
-    internal void MarkRead(string workspace, string id)
-    {
-        var inbox = inboxes.FirstOrDefault(i => i.Workspace == workspace);
-        if (inbox == null) return;
-        // A GET already in flight may return the status preceding this write.
-        readDuringPoll.Add(id);
-        inbox.Unread.MarkRead(id);
-    }
-
-    internal string NextUnreadPath()
-    {
-        if (lastPoll == null || lastPoll.Offset != null || lastPoll.Unread.Offset == null) return null;
-        return "/users/me/notifications?workspace=" + lastPoll.Workspace +
-            "&limit=50&opt_fields=gid,created_at,is_read&offset=" + Uri.EscapeDataString(lastPoll.Unread.Offset);
-    }
-
-    internal void AcceptUnread(string json) { lastPoll.Unread.ObserveTail(ParsePage(json)); }
-    internal void SkipUnread() { lastPoll.Unread.ResetScan(); }
 
     internal void Skip()
     {
@@ -220,27 +103,17 @@ internal sealed class ApiFeed
         index = (index + 1) % inboxes.Length;
     }
 
-    Page ParsePage(string json)
+    internal List<ApiNotice> Accept(string json)
     {
+        var inbox = inboxes[index];
         var page = serializer.Deserialize<Page>(json);
         if (page == null || page.data == null) throw new FormatException();
+        bool reachedHistory = !inbox.Ready;
         foreach (var row in page.data) {
             if (row == null || String.IsNullOrEmpty(row.gid) || !row.is_read.HasValue ||
                 !DateTimeOffset.TryParse(row.created_at, CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out row.Time))
                 throw new FormatException();
-            if (readDuringPoll.Contains(row.gid)) row.is_read = true;
-        }
-        return page;
-    }
-
-    internal List<ApiNotice> Accept(string json)
-    {
-        var inbox = inboxes[index];
-        var page = ParsePage(json);
-        string offsetUsed = inbox.Offset;
-        bool reachedHistory = !inbox.Ready;
-        foreach (var row in page.data) {
             if (row.Time < inbox.Latest || inbox.AtLatest.Contains(row.gid)) reachedHistory = true;
             else inbox.Pending.Add(row);
         }
@@ -266,9 +139,6 @@ internal sealed class ApiFeed
             inbox.Ready = true;
             inbox.ClearPages();
         }
-        if (offsetUsed == null) inbox.Unread.ObserveHead(page, inbox.Offset != null);
-        else if (offsetUsed == inbox.Unread.Offset) inbox.Unread.ObserveTail(page);
-        lastPoll = inbox;
         index = (index + 1) % inboxes.Length;
         return result;
     }

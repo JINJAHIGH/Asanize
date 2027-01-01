@@ -1219,7 +1219,7 @@ function settingsPage() {
   const inbox = group('受信トレイ');
   toggle(inbox,'unread','notification','indigo','受信トレイの新着マークを通知',unreadDescription(),data.inbox.stories || data.inbox.reader);
   toggle(inbox,'reader','history','green','受信トレイを読み取って通知',readerDescription(),data.inbox.stories);
-  toggle(inbox,'stories','text','aqua','API経由で通知取得','新着を定期的に確認し、常駐アイコンに未読件数を表示');
+  toggle(inbox,'stories','text','aqua','API経由で通知取得','Asana に接続して新着を定期的に確認');
   const interval=name(element('select'),'APIの通知取得間隔');
   interval.dataset.setting='apiPollSeconds';
   for (const seconds of data.pollIntervals) {
